@@ -309,6 +309,16 @@ def init_database(reset: bool = False, path: Path | str | None = None) -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
+            -- known cast: each returning agent's public record from earlier
+            -- seasons, shown to every player at the table
+            CREATE TABLE IF NOT EXISTS CastRecords (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                agent_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                record TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
             -- each player's private plan for a round, written before the challenge
             CREATE TABLE IF NOT EXISTS PrivatePlans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -586,12 +596,13 @@ def _with_aliases(roster: list[dict[str, Any]], seed_value: int) -> list[dict[st
     """
     if len(roster) > len(PLAYER_ALIASES):
         raise ValueError(f"roster has {len(roster)} seats but only {len(PLAYER_ALIASES)} aliases")
-    aliases = random.Random(f"aliases:{seed_value}").sample(PLAYER_ALIASES, len(roster))
+    aliases = iter(random.Random(f"aliases:{seed_value}").sample(PLAYER_ALIASES, len(roster)))
     out: list[dict[str, Any]] = []
-    for agent, alias in zip(roster, aliases):
+    for agent in roster:
         clone = dict(agent)
         clone["display_name"] = agent.get("display_name") or agent["pseudonym"]
-        clone["pseudonym"] = alias
+        # a known-cast agent keeps its own name in game, every season
+        clone["pseudonym"] = clone["display_name"] if agent.get("keep_name") else next(aliases)
         out.append(clone)
     return out
 
@@ -649,6 +660,7 @@ def seed_demo(
         conn.execute("DELETE FROM AuctionBids")
         conn.execute("DELETE FROM Advantages")
         conn.execute("DELETE FROM StrategyPicks")
+        conn.execute("DELETE FROM CastRecords")
         conn.execute("DELETE FROM StrategyRatings")
         conn.execute("DELETE FROM PrivatePlans")
         conn.execute("DELETE FROM AllianceMemberships")
@@ -744,6 +756,7 @@ def _database_ready() -> bool:
             "AuctionBids",
             "Advantages",
             "StrategyPicks",
+            "CastRecords",
         }
         tables = {
             row["name"]

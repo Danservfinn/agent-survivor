@@ -24,7 +24,7 @@ from typing import Any
 from . import database, prompt_log, rules_changelog
 from .benchmark_scoring import score_season
 from .database import seed_demo
-from . import playbooks
+from . import careers, integrity, playbooks
 from .model_rosters import EntryError, entry_agents, table_agents, validate_entry
 from .demo_harness import _run_lock as _shared_run_lock
 from .llm_config import PROVIDER_OPENROUTER, live_llm_provider, should_use_live_llm
@@ -133,7 +133,11 @@ def _table_record(db_path: Path, seats: list[dict[str, Any]], season_seed: int) 
     out = []
     for seat in seats:
         agent_id, alias = rows.get((seat["model_id"], seat["name"]), (None, None))
-        keep = ("seat", "entry_id", "agent_ref", "version", "name", "model_id", "playbook_sha256") if seat["seat"] == "entry" else ("seat", "name", "model_id")
+        keep = (
+            ("seat", "entry_id", "agent_ref", "version", "owner_ref", "name", "model_id", "playbook_sha256")
+            if seat["seat"] == "entry"
+            else ("seat", "name", "model_id")
+        )
         out.append({"agent_id": agent_id, "alias": alias, **{k: seat.get(k) for k in keep}})
     return {"season_seed": season_seed, "seats": out}
 
@@ -146,6 +150,8 @@ def run_live_season(
     max_live_calls: int | None = None,
     entry: dict[str, Any] | None = None,
     entries: list[dict[str, Any]] | None = None,
+    rated: bool | None = None,
+    known_cast: bool = False,
 ) -> dict[str, Any]:
     """Run one full live season. Operator-only; never call from public routes.
 
@@ -163,6 +169,8 @@ def run_live_season(
         return {"ok": False, "error": f"roster must be one of {ALLOWED_ROSTERS}"}
     if entry is not None and entries is not None:
         return {"ok": False, "error": "pass entry or entries, not both"}
+    if known_cast and entries is None:
+        return {"ok": False, "error": "a known-cast season seats a table: pass entries"}
     if entry is not None or entries is not None:
         if roster != "lab_mix_openrouter":
             return {"ok": False, "error": "an entry plays the lab_mix_openrouter roster"}
@@ -175,6 +183,11 @@ def run_live_season(
                     raise EntryError(f"{item['model_id']} has a variable price")
         except (EntryError, playbooks.PlaybookError) as exc:
             return {"ok": False, "error": f"entry: {exc}"}
+        # known cast is an unranked format; any other entry season is rated
+        rated = False if known_cast else (True if rated is None else rated)
+        problems = integrity.check_table([entry] if entry is not None else entries, rated=rated)
+        if problems:
+            return {"ok": False, "error": "integrity: " + "; ".join(p["message"] for p in problems), "problems": problems}
         if season_seed is None:
             # the seat an entry takes is chosen by the seed, so fix one now
             season_seed = secrets.randbelow(2**31 - 1) + 1
@@ -219,9 +232,12 @@ def run_live_season(
             if entry.get("playbook") and entry_record.get("agent_id"):
                 playbooks.register(entry_record["agent_id"], entry["playbook"], entry.get("playbook_sha256"))
         elif entries is not None:
-            agents, seats = table_agents(entries, season_seed)
+            agents, seats = table_agents(entries, season_seed, known_cast=known_cast)
             seed_demo(reset=True, path=db_path, roster_preset=roster, agents=agents)
             table_record = _table_record(db_path, seats, season_seed)
+            table_record.update(rated=rated, known_cast=known_cast)
+            if known_cast:
+                careers.store_cast_records(db_path, table_record["seats"], SEASONS_DIR)
             (season_dir / "entries.json").write_text(json.dumps(table_record, indent=2))
             by_name = {seat["name"]: seat["agent_id"] for seat in table_record["seats"]}
             for item in entries:
@@ -269,6 +285,15 @@ def run_live_season(
             scorecard["entry"] = entry_record
         if table_record is not None:
             scorecard["entries"] = table_record
+            # pairs that may have played as one: for review, never penalised here
+            try:
+                audit = integrity.audit_season(db_path, table_record["seats"])
+                (season_dir / "integrity.json").write_text(json.dumps(audit, indent=2))
+                scorecard["integrity"] = {"flagged": audit["flagged"], "baseline_covote": audit["baseline_covote"]}
+            except Exception as exc:  # noqa: BLE001 - an audit failure never fails the season
+                print(f"integrity audit failed: {exc}")
+        if entry_record is not None or table_record is not None:
+            scorecard["rated"] = bool(rated)
         if scorecard["finished"]:
             # judges score each player's strategy for the report; a failure here
             # never fails the season

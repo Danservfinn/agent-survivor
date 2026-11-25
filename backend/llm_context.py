@@ -5,6 +5,7 @@ from typing import Any
 
 from .database import row_to_dict
 from .advantages import receipt_id
+from .careers import cast_records
 from .strategy_challenge import rules_line as strategy_rules_line, strategy_challenges_enabled
 from .inner_life import context_entries as inner_life_entries
 from .llm_config import advantages_enabled, feelings_enabled, host_questions_enabled, inner_life_enabled, jury_rule, prompt_profile, secret_ballot
@@ -917,6 +918,8 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
             "can_be_voted_out": [names[agent["agent_id"]] for agent in active if not agent["has_immunity"]],
             "finale_when_players_left": 3,
         },
+        # known cast: returning agents' public records from earlier seasons
+        **({"cast_records": cast} if (cast := cast_records(conn)) else {}),
         "other_players_by_threat": players,
         **({} if secret else {"voting_together": voting_together}),
         "votes_against_you": votes_against_you,

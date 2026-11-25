@@ -354,14 +354,19 @@ def entry_agents(entry: dict[str, Any], season_seed: int) -> tuple[list[dict[str
 TABLE_SEATS = len(LAB_MIX_OPENROUTER_MODELS)
 
 
-def table_agents(entries: list[dict[str, Any]], season_seed: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def table_agents(
+    entries: list[dict[str, Any]], season_seed: int, *, known_cast: bool = False
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Seats for a table of entries. House models fill the rest, from labs no
     entry's model represents; when there are more such labs than seats the
     season seed picks, and when there are too few the seed picks among the
     others. Returns the seat list and, per seat, its record (no playbook text)."""
     if not 1 <= len(entries) <= TABLE_SEATS:
         raise EntryError(f"a table holds 1 to {TABLE_SEATS} entries")
-    checked = [{**validate_entry(entry), **{k: entry.get(k) for k in ("agent_ref", "version", "playbook_sha256")}} for entry in entries]
+    checked = [
+        {**validate_entry(entry), **{k: entry.get(k) for k in ("agent_ref", "version", "playbook_sha256", "owner_ref")}}
+        for entry in entries
+    ]
     names = [c["name"].lower() for c in checked]
     if len(set(names)) != len(names):
         raise EntryError("two entries at one table have the same name")
@@ -378,4 +383,10 @@ def table_agents(entries: list[dict[str, Any]], season_seed: int) -> tuple[list[
     seats = [{"seat": "entry", **c} for c in checked] + [
         {"seat": "house", "name": m["display_name"], "model_id": m["model_id"]} for m in house
     ]
-    return _agents_for_models(models), seats
+    agents = _agents_for_models(models)
+    if known_cast:
+        # known cast: agents play under their own names every season; house
+        # seats keep drawing fresh tree names (database._with_aliases)
+        for agent in agents[: len(checked)]:
+            agent["keep_name"] = True
+    return agents, seats
