@@ -41,7 +41,11 @@ REASONING_SETTINGS = {"effort": "high", "exclude": True}
 # top: enough that a 1,500-token challenge reply still fits beside high
 # reasoning. Capped at the model's own output limit (Command R7B allows 4,000,
 # Nova Micro 5,120). Was 4,000 at medium.
-REASONING_TOKEN_HEADROOM = 8000
+# 16,000 since 2026-11-26 (was 8,000, and 4,000 at medium): MiDM K 3.0 Pro
+# used 8,754 reasoning tokens on a puzzle call and only finished on the
+# doubled-room retry. 16,000 is what that retry gave, now on the first try;
+# unused room costs nothing.
+REASONING_TOKEN_HEADROOM = 16000
 
 # OpenRouter spreads a model's calls across providers whose speed differs
 # several-fold (a Gemma 4 26B call took 14 s on one, 87 s on another, and one
@@ -1960,6 +1964,18 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                 raise
         raise ProviderOutage(str(last_exc or "OpenRouter request failed after retries")[:300])
 
+    def _why(response: dict[str, Any]) -> str:
+        """What a reply that triggered a fallback looked like, for the prompt log."""
+        choice = (response.get("choices") or [{}])[0]
+        usage = response.get("usage") or {}
+        reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        content = (choice.get("message") or {}).get("content")
+        return (
+            f"finish {choice.get('finish_reason')}, native {choice.get('native_finish_reason')}, "
+            f"{len(content) if isinstance(content, str) else 0} chars, {usage.get('completion_tokens')} tokens out"
+            f"{f' ({reasoning} reasoning)' if reasoning is not None else ''}, provider {response.get('provider')}"
+        )
+
     def _empty(response: dict[str, Any]) -> bool:
         """No usable text: empty, or cut off at the token limit. A cut-off reply
         is half a JSON object (Ling 3.0 Flash stopped mid-field after 4,400
@@ -2007,7 +2023,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                 if bigger <= room:
                     break  # already at the model's output limit
                 room = bigger
-                used.append("double_room")
+                used.append(f"double_room after: {_why(response_payload)}")
                 response_payload = _post_with_retries(dict(outbound_payload, max_tokens=room))
             if _empty(response_payload) and model not in _RUNAWAY_REASONING_MODELS:
                 # Still empty at double the room: this one call runs with hidden
@@ -2016,7 +2032,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                 # one switched off Gemma's reasoning for a whole season, though it
                 # runs away only on some prompts. A model that makes reasoning
                 # mandatory rejects this (HTTP 400) and keeps the empty reply.
-                used.append("reasoning_off")
+                used.append(f"reasoning_off after: {_why(response_payload)}")
                 retried = _no_hidden_reasoning()
                 if retried is None:
                     # reasoning is mandatory for this model (MiniMax M3.1 ran to

@@ -71,14 +71,16 @@ class FirstTryRequestTest(unittest.TestCase):
 
     def test_an_empty_reply_records_the_fallback_it_needed(self) -> None:
         response = self._run("org/json-reasoner", [_ok(""), _ok('{"ok": true}')])
-        self.assertEqual(response["_fallbacks"], ["double_room"])
+        [stage] = response["_fallbacks"]
+        # the record says what the first reply looked like
+        self.assertTrue(stage.startswith("double_room after: finish stop"), stage)
         # the doubled-room retry still asks for JSON mode
         self.assertEqual(self.sent[1]["response_format"], {"type": "json_object"})
 
     def test_a_model_without_reasoning_never_gets_the_reasoning_off_retry_parameter(self) -> None:
         response = self._run("org/plain-small", [_ok(""), _ok(""), _ok('{"ok": true}')])
         self.assertTrue(all("reasoning" not in sent for sent in self.sent))
-        self.assertIn("reasoning_off", response["_fallbacks"])
+        self.assertTrue(any(stage.startswith("reasoning_off") for stage in response["_fallbacks"]))
 
 
 class PromptLogStrictnessTest(unittest.TestCase):

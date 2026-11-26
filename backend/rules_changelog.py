@@ -252,6 +252,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "5db51fbaefbc8234",
     },
+    {
+        "version": 21,
+        "since": "2026-11-26T17:52",
+        "title": "Room to think on the first try",
+        "changes": [
+            "Every call gets 16,000 extra tokens of room for hidden reasoning (was 8,000), the room the doubled retry used to give: a puzzle call that needed 8,754 reasoning tokens had to be asked twice. Unused room costs nothing. The prompt log now records why any fallback fired.",
+        ],
+        "fingerprint": "e744655d801536d4",
+    },
 ]
 
 
