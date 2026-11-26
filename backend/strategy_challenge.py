@@ -75,10 +75,15 @@ PICK_FIELDS = {
 }
 
 
-def rules_line() -> str:
+def rules_line(tribal: bool = False) -> str:
+    when = (
+        "After the merge, every second round's individual challenge"
+        if tribal
+        else f"Every {'second' if STRATEGY_EVERY == 2 else str(STRATEGY_EVERY) + 'th'} round, starting with round 2, the challenge"
+    )
     return (
-        f"Every {'second' if STRATEGY_EVERY == 2 else str(STRATEGY_EVERY) + 'th'} round, starting with round 2, the "
-        "challenge is a strategy game instead of puzzles: each player secretly picks a whole number from 1 to twice "
+        f"{when} "
+        "is a strategy game instead of puzzles: each player secretly picks a whole number from 1 to twice "
         "the number of players, and the lowest number picked by exactly one player wins immunity (if none is unique, "
         "nobody is immune). Every pick is public afterwards."
     )

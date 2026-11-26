@@ -59,6 +59,12 @@ CHEAP_RECENT_OPENROUTER_MODELS = [
         "display_name": "Command R7B",
         "status": "cheap_recent",
     },
+    # seats 10 to 12, added 2026-11-25 so the cheap roster is two tribes of six.
+    # Each passed a vote, a talk line, a strategy pick and a level-1 ladder
+    # through the engine's call path first.
+    {"model_id": "minimax/minimax-m3.1-flash", "display_name": "MiniMax M3.1 Flash", "status": "cheap_recent"},
+    {"model_id": "nvidia/nemotron-3.5-super-vl", "display_name": "Nemotron 3.5 Super", "status": "cheap_recent"},
+    {"model_id": "kt/midm-k-3.0-pro", "display_name": "Mi:dm K 3.0 Pro", "status": "cheap_recent"},
     {
         "model_id": "google/gemma-4-26b-a4b-it:free",
         "display_name": "Gemma 4 26B A4B Free",
@@ -97,6 +103,12 @@ LAB_MIX_OPENROUTER_MODELS = [
     # vote, a talk line, a strategy pick and a level-3 ladder (5/5) correctly
     # through the engine's call path for $0.07 in total before it was added.
     {"model_id": "typesafe/jev-router", "display_name": "Jev Router", "status": "lab_mix"},
+    # seats 11 and 12 (Danny, 2026-11-25): twelve players make two tribes of
+    # six. Both answered a vote, a talk line and a strategy pick through the
+    # engine's call path. On a level-3 ladder Mistral returned an empty reply
+    # after 460 seconds (as Grok and GLM have) and Cohere scored 0 of 5.
+    {"model_id": "mistralai/mistral-large-4-0", "display_name": "Mistral Large 4", "status": "lab_mix"},
+    {"model_id": "cohere/command-a-plus", "display_name": "Command A+", "status": "lab_mix"},
 ]
 
 

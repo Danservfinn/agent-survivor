@@ -25,7 +25,10 @@ from typing import Any
 # 2026-11-24, billed about $10.5 and the newer prompt is a little dearer, so the
 # cap leaves room for a season to finish. Raised to $25 on 2026-11-25 when
 # every call moved to medium reasoning (estimate about $11-12 a season).
-PUBLIC_RUN_MAX_COST_CENTS = 2500  # $25 of real spend (estimates are scaled to the bill by live_cost.BILL_FACTOR)
+# $50 of real spend (estimates are scaled to the bill by live_cost.BILL_FACTOR).
+# Raised from $25 on 2026-11-25: twelve players in two tribes need about a third
+# more calls than ten in one group.
+PUBLIC_RUN_MAX_COST_CENTS = 5000
 PUBLIC_ROSTER = "lab_mix_openrouter"
 
 _LEDGER_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "public_live_ledger.json"

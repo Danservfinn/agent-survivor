@@ -171,6 +171,20 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "5f22a3d21d77946b",
     },
+    {
+        "version": 14,
+        "since": "2026-11-25T23:46",
+        "title": "Two tribes, swaps and a merge",
+        "changes": [
+            "Twelve players start in two tribes of six, Ember and Tide. Before the merge the tribes live apart: talks, whispers and listening in stay inside a tribe, and a tribe learns only who the other voted out.",
+            "Each round before the merge is a tribe challenge, and the losing tribe goes to council and votes out one of its own; there is no individual immunity. Three kinds take turns: everyone solves the five puzzles (tribe average), a relay (a huddle, then one member per puzzle), and three battlefields (a huddle, then each member splits 12 points; the tribe's move is the average).",
+            "After a tribe council the tribes are redrawn when one leads by two or more, and otherwise about one time in three (twice a season at most).",
+            "The tribes merge at eight players. From then on the game is individual as before, and only the five players voted out after the merge sit on the jury. The auction and the second game plan move to the first round after the merge.",
+            "Idols: one is hidden at each tribe's camp from round 1, found by searching; the gift idol of rounds 1 and 2 is gone.",
+            "Two more models join, Mistral Large 4 and Cohere Command A+, to make twelve. Survivor Index v7 counts only the councils a player's tribe sat at. The public cost cap is $50.",
+        ],
+        "fingerprint": "ee38d720d9795d70",
+    },
 ]
 
 
@@ -224,6 +238,7 @@ def switches_in_force() -> dict[str, Any]:
     """The switches as this process reads them (a season may run with one turned off)."""
     from . import llm_config as c
     from .strategy_challenge import strategy_challenges_enabled
+    from .tribes import tribes_enabled
 
     return {
         "secret_ballot": c.secret_ballot(),
@@ -231,6 +246,7 @@ def switches_in_force() -> dict[str, Any]:
         "advantages": c.advantages_enabled(),
         "host_questions": c.host_questions_enabled(),
         "strategy_challenges": strategy_challenges_enabled(),
+        "tribes": tribes_enabled(),
         "feelings": c.feelings_enabled(),
         "jury_rule": c.jury_rule(),
         "prompt_profile": c.prompt_profile(),
@@ -244,7 +260,7 @@ def default_switches() -> dict[str, Any]:
 
 def rule_material() -> dict[str, Any]:
     """Everything that decides how the game plays, in one comparable structure."""
-    from . import advantages, auction, benchmark_scoring, challenge_bank, llm_context, model_rosters, openrouter_client, public_gate, strategy_challenge
+    from . import advantages, auction, benchmark_scoring, challenge_bank, llm_context, model_rosters, openrouter_client, public_gate, strategy_challenge, tribe_challenge, tribes
     from . import turn_controller as tc
 
     with _default_switches():
@@ -269,6 +285,13 @@ def rule_material() -> dict[str, Any]:
             "first_level_by_roster": tc.FIRST_LEVEL_BY_ROSTER,
             "scoring": code_hash(tc._ensure_challenge_result, tc._ladder_level),
         },
+        "tribes": [
+            tribes.TRIBES, tribes.MIN_CAST, tribes.FORCED_SWAP_LEAD, tribes.SWAP_CHANCE, tribes.MAX_CHANCE_SWAPS,
+            tribes.merge_at(12), tribe_challenge.KINDS, tribe_challenge.POINTS, tribe_challenge.FIELDS, tc.CAMP_IDOL_FIND_CHANCE,
+            code_hash(tribes.council_ids, tribes.attended, tribes.swap_reason, tribes.jury_ids, tribes.merge_due),
+            code_hash(tribe_challenge.kind_for_round, tribe_challenge.assign_relay, tribe_challenge.relay_winner, tribe_challenge.battle),
+            code_hash(tc._tribe_ladder_result, tc._relay_result, tc._battle_result, tc._tribe_shuffle_events),
+        ],
         "strategy_challenge": [
             strategy_challenge.STRATEGY_EVERY,
             code_hash(strategy_challenge.is_strategy_round, strategy_challenge.highest_pick, strategy_challenge.lowest_unique_winner, strategy_challenge.clean_pick),

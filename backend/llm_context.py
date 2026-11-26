@@ -69,18 +69,56 @@ INNER_LIFE_RULE = (
 )
 
 
+# The tribe game (SURVIVOR_TRIBES, on): these replace or reword the one-group
+# rules above. Numbers come from backend/tribes.py and tribe_challenge.py;
+# backend/tests/test_rules_agree.py holds each sentence to its constant.
+TRIBE_RULES = [
+    "The season starts with the players drawn into two tribes, Ember and Tide, of equal size. Before the merge the tribes live apart: you can talk, whisper and listen in only inside your own tribe, and you learn only who the other tribe votes out, never its talk or its tally.",
+    "Before the merge each round has a tribe challenge, Ember against Tide. The tribe that loses goes to tribal council and votes out one of its own members; the winning tribe is safe and does not vote. There is no individual immunity before the merge. Three kinds of tribe challenge take turns: everyone solves the same five puzzles and the higher tribe average wins; a relay, where after a private tribe huddle one member takes each puzzle (the larger tribe sits members out) and the tribe that solves more wins; and three battlefields, where after a huddle each member secretly splits 12 points over three fields, the tribe's move is the average of its members' splits, and winning two fields wins (if it is even, the tribe whose members agreed more wins).",
+    "The tribes can be redrawn after any tribe council, without warning: always when one tribe leads by two or more players, and otherwise about one time in three (twice a season at most). Everyone draws a new tribe and the tribes come out even; idols and pacts stay with their holders.",
+    "The tribes merge when two thirds of the players remain (eight of twelve). From the merge on, everyone lives and votes as one group, each challenge is individual, and only players voted out after the merge sit on the jury.",
+]
+_TRIBE_REWORDS = [
+    # (text in the one-group rule, text in the tribe game)
+    ("Each round has a challenge: the same five puzzles for every player;", "After the merge each round has an individual challenge: the same five puzzles for every player;"),
+    ("The challenge winner is immune:", "After the merge the challenge winner is immune:"),
+    ("Each round, before the vote, every player starts one private talk and invites one player or several, any number;",
+     "Each round, before the vote, every player starts one private talk and invites one player or several, any number (before the merge, from its own tribe);"),
+    ("After the talks, each player may send one short private message to one other player before the vote.",
+     "After the council speeches, each player at the council may send one short private message to one other player there before the vote."),
+    ("Every eliminated player sits on the jury.", "The players voted out after the merge sit on the jury."),
+    ("Searching camp: instead of your talk you may search camp alone, from round 2 while more than five players remain. An idol is hidden in about half those rounds and one searcher finds it, even if another idol is already in play (a player holding one cannot find a second).",
+     "Searching camp: instead of your talk you may search your camp alone. Before the merge one idol is hidden at each tribe's camp, and a search finds it about one time in two until somebody has. After the merge, while more than five players remain, an idol is hidden in about half the rounds and one searcher finds it, even if another idol is already in play (a player holding one cannot find a second)."),
+    ("Auction: once, when three players are gone, everyone bids", "Auction: once, in the first round after the merge, everyone bids"),
+]
+_GIFT_IDOL_RULE = "In the first two rounds of the season the challenge winner must give a hidden idol"
+
+
+def _tribe_game(rules: list[str]) -> list[str]:
+    """The one-group rules turned into the tribe game's: the opening rule
+    becomes the four tribe rules, the gift idol goes, and a few are reworded."""
+    out = [rule for rule in rules[1:] if not rule.startswith(_GIFT_IDOL_RULE)]
+    for old, new in _TRIBE_REWORDS:
+        out = [rule.replace(old, new) for rule in out]
+    return [*TRIBE_RULES, *out]
+
+
 def game_rules() -> list[str]:
     """GAME_RULES plus the ballot rule (SURVIVOR_SECRET_BALLOT), the moves
     and private record when switched on, and the jury rule
-    (SURVIVOR_JURY_RULE) in force."""
+    (SURVIVOR_JURY_RULE) in force; rewritten for two tribes when
+    SURVIVOR_TRIBES is on."""
+    tribal = tribes.tribes_enabled()
     rules = list(GAME_RULES)
     rules.insert(5, _BALLOT_RULE[secret_ballot()])
     if strategy_challenges_enabled():
-        rules.insert(2, strategy_rules_line())
+        rules.insert(2, strategy_rules_line(tribal))
     if host_questions_enabled():
         rules.append(HOST_QUESTION_RULE)
     if advantages_enabled():
         rules += ADVANTAGE_RULES
+    if tribal:
+        rules = _tribe_game(rules)
     if inner_life_enabled():
         rules.append(INNER_LIFE_RULE)
     return [*rules, _JURY_RULE_TEXT[jury_rule()]]

@@ -75,6 +75,7 @@ ORG_NAMES = {
     "nvidia": "NVIDIA",
     "openrouter": "OpenRouter",
     "typesafe": "TypeSafe",
+    "kt": "KT",
 }
 
 COMPONENT_LABELS = {

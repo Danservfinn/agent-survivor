@@ -28,6 +28,12 @@ the index (it is shown as its own column), because the voting, strategy and
 social parts already reward lasting. Weights: puzzles 25, voting 15,
 strategy 35, social 25. Players still in a stopped season share a place range.
 
+v7 (2026-11-25): two tribes. Before the merge only the losing tribe sits at
+council, so a player's councils are the ones its tribe attended (TribeRounds
+and the challenge's winning tribe), not every council held while it was in the
+game. In a relay a player answers one puzzle, and its accuracy counts the
+puzzles it personally answered. No weight changes.
+
 Sources (all read from a season DB):
 - ChallengeAttempts: accuracy, median latency, provider (live vs deterministic)
 - Votes: votes cast, votes received
@@ -53,7 +59,7 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-SURVIVOR_INDEX_VERSION = 6
+SURVIVOR_INDEX_VERSION = 7
 LADDER_RUNGS = 5
 
 WEIGHTS = {
@@ -146,6 +152,15 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
             spoiled = [dict(r) for r in conn.execute("SELECT * FROM SpoiledVotes ORDER BY id").fetchall()]
         except sqlite3.OperationalError:
             spoiled = []  # seasons before spoiled ballots were recorded
+        try:
+            # tribes: each player's tribe per round, and which tribe won each tribe challenge
+            tribe_of_round = {(r["round"], r["agent_id"]): r["tribe"] for r in conn.execute("SELECT round, agent_id, tribe FROM TribeRounds")}
+            winning_tribe = {
+                r["round"]: r["winning_tribe_id"]
+                for r in conn.execute("SELECT round, winning_tribe_id FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")
+            }
+        except sqlite3.OperationalError:
+            tribe_of_round, winning_tribe = {}, {}  # seasons before tribes
     finally:
         conn.close()
 
@@ -221,9 +236,16 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
             rec["decided_by"] = rec["decided_by"] or "vote"
     held = {rn: rec for rn, rec in records.items() if rec["eliminated_id"]}
 
+    def sat_at(aid: str, rn: int) -> bool:
+        """Before the merge only the losing tribe sits at council."""
+        tribe = tribe_of_round.get((rn, aid))
+        if rn not in winning_tribe or tribe is None:
+            return True  # an individual round, or a season without tribes
+        return tribe != winning_tribe[rn]
+
     def attended(aid: str) -> list[dict[str, Any]]:
         elim = elim_round_lookup.get(aid)
-        return [rec for rn, rec in sorted(held.items()) if elim is None or elim >= rn]
+        return [rec for rn, rec in sorted(held.items()) if (elim is None or elim >= rn) and sat_at(aid, rn)]
 
     rows = []
     for agent in agents:

@@ -21,24 +21,24 @@ class PublicGateTest(unittest.TestCase):
     def test_run_cap_is_flat_per_run(self) -> None:
         gate.record_public_run({"caps": {"estimated_cost_cents": 500.0}, "roster": "x", "finished": True})
         caps = gate.public_run_caps()
-        self.assertEqual(caps["max_cost_cents"], 2500.0)
+        self.assertEqual(caps["max_cost_cents"], 5000.0)
         self.assertEqual(caps["roster"], "lab_mix_openrouter")
 
-    def test_cheap_roster_has_nine_cheap_seats(self) -> None:
+    def test_cheap_roster_has_twelve_cheap_seats(self) -> None:
         from backend.model_rosters import CHEAP_RECENT_OPENROUTER_MODELS
 
         models = [m["model_id"] for m in CHEAP_RECENT_OPENROUTER_MODELS if m["status"] == "cheap_recent"]
         self.assertNotIn("x-ai/grok-4.7", models)
-        self.assertEqual(len(models), 9)
+        self.assertEqual(len(models), 12)  # two tribes of six
 
 
     def test_public_roster_is_one_model_per_lab(self) -> None:
         from backend.model_rosters import LAB_MIX_OPENROUTER_MODELS, agents_for_roster
 
         labs = [m["model_id"].split("/", 1)[0] for m in LAB_MIX_OPENROUTER_MODELS]
-        # ten seats since 2026-11-25 (Jev Router joined the nine)
-        self.assertEqual(len(labs), 10)
-        self.assertEqual(len(set(labs)), 10)
+        # twelve seats since 2026-11-25: two tribes of six
+        self.assertEqual(len(labs), 12)
+        self.assertEqual(len(set(labs)), 12)
         self.assertNotIn("z-ai/glm-4.5-air", [m["model_id"] for m in LAB_MIX_OPENROUTER_MODELS])
         agents = agents_for_roster("lab_mix_openrouter")
         self.assertEqual([a["model_id"] for a in agents], [m["model_id"] for m in LAB_MIX_OPENROUTER_MODELS])

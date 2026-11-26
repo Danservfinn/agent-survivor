@@ -209,20 +209,21 @@ def estimate_step_cost_usd(
 
 
 # ---------------------------------------------------------------- paid entries
-# Calls per seat in a season, by kind: the mean of a simulated nine-seat,
-# seven-round season with every mechanic on (measured 2026-11-25). A seat that
-# reaches the finale made about 1.55 times the mean; an entry is priced as if
-# it does. The host made 39 calls.
+# Calls per seat in a season, by kind: the mean over three simulated
+# twelve-seat seasons with two tribes and every mechanic on (measured
+# 2026-11-25: 72 calls a seat, 110 for the busiest; ten seats in one group
+# measured 63). A seat that reaches the finale makes about 1.53 times the
+# mean; an entry is priced as if it does. The host made 58 calls.
 SEASON_CALLS_PER_SEAT = {
-    "conversation": 15.7 + 15.3 + 4.3 + 4.3 + 0.9,  # speeches, talk lines, whispers, talk picks, gift/immunity
-    "vote": 7.1,
-    "jury_vote": 0.7,
-    "finale_pitch": 0.3,
-    "challenge": 2.3,
-    "confessional": 12.2,  # private writing: plans, notebooks, picks, bids
+    "conversation": 13.6 + 20.7 + 4.2 + 6.0 + 0.4,  # speeches and huddles, talk lines, whispers, talk picks, immunity
+    "vote": 5.5,
+    "jury_vote": 0.4,
+    "finale_pitch": 0.2,
+    "challenge": 3.9,
+    "confessional": 17.2,  # private writing: plans, notebooks, picks, claims, splits, bids
 }
-FINALIST_CALL_FACTOR = 1.55
-HOST_CALLS_PER_SEASON = 39
+FINALIST_CALL_FACTOR = 1.53
+HOST_CALLS_PER_SEASON = 58
 
 
 def _profile_seat_usd(model_id: str, table: dict[str, dict[str, float]], factor: float = 1.0) -> float:

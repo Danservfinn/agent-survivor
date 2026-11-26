@@ -311,6 +311,28 @@ class SeasonTest(unittest.TestCase):
         self.assertFalse(jurors & early)
         self.assertEqual(self.conn.execute("SELECT MIN(round) FROM AuctionBids").fetchone()[0], merged_after + 1)
 
+    def test_the_index_counts_only_councils_a_players_tribe_sat_at(self) -> None:
+        from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, score_season
+
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 7)
+        db = self.conn.execute("PRAGMA database_list").fetchone()[2]
+        rows = {row["agent_id"]: row for row in score_season(db)["rows"]}
+        spared = 0
+        for agent_id, row in rows.items():
+            part = row["components"]["vote_participation"]
+            self.assertTrue(0.0 <= part <= 1.0)
+            alive = self.conn.execute(
+                "SELECT COUNT(*) FROM TribeRounds WHERE agent_id = ?", (agent_id,)
+            ).fetchone()[0]
+            voted = self.conn.execute(
+                "SELECT COUNT(DISTINCT round) FROM Votes WHERE voter_id = ? AND COALESCE(is_extra, 0) = 0", (agent_id,)
+            ).fetchone()[0]
+            # full marks although it voted in fewer rounds than it played: its
+            # tribe's safe rounds are not held against it
+            if part == 1.0 and voted < alive:
+                spared += 1
+        self.assertGreater(spared, 0)
+
     def test_the_merge_and_the_individual_game(self) -> None:
         cast = self.conn.execute("SELECT COUNT(*) FROM Agents").fetchone()[0]
         merge = [json.loads(r["payload"]) for r in self.conn.execute("SELECT payload FROM TribeEvents WHERE kind = 'merge'")]

@@ -30,6 +30,8 @@ from . import (
     rules_changelog,
     season_character,
     strategy_challenge,
+    tribe_challenge,
+    tribes,
     strategy_judging,
 )
 from . import turn_controller as tc
@@ -91,6 +93,19 @@ def _code_facts() -> dict[str, Any]:
             "levels": [list(level) for level in challenge_bank.LADDER_LEVELS],
             "rung_weights": list(challenge_bank.RUNG_WEIGHTS),
             "first_level": tc.FIRST_LEVEL_BY_ROSTER.get(public_gate.PUBLIC_ROSTER, tc.FIRST_LADDER_LEVEL),
+        },
+        "tribes": {
+            "names": list(tribes.TRIBES),
+            "size": len(roster) // 2,
+            "merge_at_players": tribes.merge_at(len(roster)),
+            "jurors": tribes.merge_at(len(roster)) - 3,
+            "tribe_councils": len(roster) - tribes.merge_at(len(roster)),
+            "forced_swap_lead": tribes.FORCED_SWAP_LEAD,
+            "swap_chance": tribes.SWAP_CHANCE,
+            "max_chance_swaps": tribes.MAX_CHANCE_SWAPS,
+            "challenge_kinds": list(tribe_challenge.KINDS),
+            "battlefields": {"fields": tribe_challenge.FIELDS, "points": tribe_challenge.POINTS},
+            "camp_idol_find_chance": tc.CAMP_IDOL_FIND_CHANCE,
         },
         "strategy": {
             "every": strategy_challenge.STRATEGY_EVERY,

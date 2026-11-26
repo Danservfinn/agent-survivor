@@ -5,7 +5,7 @@ confessional, vote, jury decision, and challenge attempt is a live model
 call, graded by the deterministic challenge bank. Hard caps:
 
   MAX_LIVE_CALLS       (default 2500)
-  MAX_COST_CENTS       (default 2500 = $25)
+  MAX_COST_CENTS       (default 5000 = $50)
 
 Seasons run on a dedicated per-season database under artifacts/seasons/ and
 write a scorecard via benchmark_scoring. The public demo button cannot reach
@@ -35,7 +35,7 @@ SEASONS_DIR = Path(__file__).resolve().parent.parent / "artifacts" / "seasons"
 MAX_ROUNDS = 20
 MAX_TURNS = 2500
 MAX_LIVE_CALLS = 2500
-MAX_COST_CENTS = float(os.environ.get("SURVIVOR_MAX_COST_CENTS", "2500"))
+MAX_COST_CENTS = float(os.environ.get("SURVIVOR_MAX_COST_CENTS", "5000"))
 
 ALLOWED_ROSTERS = ("frontier_live_8", "cheap_recent_openrouter", "lab_mix_openrouter")
 
