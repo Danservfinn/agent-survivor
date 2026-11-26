@@ -88,7 +88,9 @@ def train_of_thought(conn, actor_id: str, round_number: int, current_step: str) 
         "SELECT step, text FROM RoundThoughts WHERE round = ? AND agent_id = ? AND step != ? ORDER BY id",
         (round_number, actor_id, current_step),
     ).fetchall()
-    return [{"step": row["step"], "thought": row["text"]} for row in rows[-THOUGHTS_SHOWN:]]
+    # labelled "decision", not "thought": Claude Opus 5.5 refused prompts that
+    # fed its "train of thought" back to it (rules v18, 2026-11-26)
+    return [{"step": row["step"], "decision": row["text"]} for row in rows[-THOUGHTS_SHOWN:]]
 
 
 def own_lies(conn, actor_id: str, round_number: int) -> list[dict[str, Any]]:
@@ -216,7 +218,7 @@ def context_entries(conn, actor_id: str, round_number: int, current_step: str) -
     entries: dict[str, Any] = {}
     thoughts = train_of_thought(conn, actor_id, round_number, current_step)
     if thoughts:
-        entries["your_train_of_thought_this_round"] = thoughts
+        entries["your_earlier_decisions_this_round"] = thoughts
     lies = own_lies(conn, actor_id, round_number)
     if lies:
         entries["your_lies_and_what_followed"] = lies

@@ -137,8 +137,10 @@ class _Stub:
                 for k in (0, 4)
             },
             "mood": ("confident", "cornered")[h % 2],
-            # the auction: sealed bids (some over budget, so void)
-            "bids": {"extra_vote": h % 7, "idol": (h >> 3) % 6, "vote_peek": (h >> 6) % 5},
+            # the auction: sealed bids (some over budget, so void). A wide range
+            # keeps top bids from tying (a tie wins nothing): with 0-6 all three
+            # items tied once a prompt wording changed, and nobody won anything
+            "bids": {"extra_vote": h % 19, "idol": (h >> 5) % 17, "vote_peek": (h >> 10) % 13},
             # strategy rounds: a sealed number (some collide, so some rounds have no winner)
             "pick": 1 + h % 6,
             # tribe challenges: a relay claim (0 sits out) and a battlefield split

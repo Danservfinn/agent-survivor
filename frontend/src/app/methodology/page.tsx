@@ -733,7 +733,7 @@ export default function MethodologyPage() {
                 they achieved; and what it does not know.
               </li>
               <li>
-                <b>How it feels</b>, from its last notebook, and its own train of thought earlier in the round.
+                <b>How it feels</b>, from its last notebook, and its own earlier decisions in the round.
               </li>
               <li>
                 <b>What others told it in private</b>, each line beside the speaker&apos;s promise record and with a

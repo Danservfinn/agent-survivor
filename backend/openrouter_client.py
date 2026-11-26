@@ -918,7 +918,7 @@ def _agent_prompt_v3(
     )
     feel = context.pop("how_you_feel", None)
     happened = context.pop("what_happened_to_you", None)
-    thoughts = context.pop("your_train_of_thought_this_round", None)
+    thoughts = context.pop("your_earlier_decisions_this_round", None)
     feelings_section = ""
     if feel or happened:
         # right after the facts and before the record: feelings buried deep in
@@ -932,8 +932,8 @@ def _agent_prompt_v3(
         # what the player itself decided earlier this round, so it picks up its
         # own thread instead of starting fresh at every call
         feelings_section += (
-            "\nYour train of thought this round (your own earlier decisions, in order):\n"
-            + _context_for_prompt({"your_train_of_thought_this_round": thoughts}, ordered=True)
+            "\nYour own earlier decisions this round, in order:\n"
+            + _context_for_prompt({"your_earlier_decisions_this_round": thoughts}, ordered=True)
             + "\n"
         )
     feelings_question = (

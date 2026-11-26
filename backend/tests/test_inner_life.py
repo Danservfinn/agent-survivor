@@ -30,7 +30,7 @@ class TrainOfThoughtTest(_Base):
         )
         round_number = tc._current_round(self.conn)
         later = inner_life.train_of_thought(self.conn, me, round_number, "camp_followup")
-        self.assertEqual(later, [{"step": "camp_talks", "thought": "Pull Fir away from Cedar tonight."}])
+        self.assertEqual(later, [{"step": "camp_talks", "decision": "Pull Fir away from Cedar tonight."}])
         # the same step does not see itself (equal one-at-a-time and in parallel)
         self.assertEqual(inner_life.train_of_thought(self.conn, me, round_number, "camp_talks"), [])
         # private, and only this round
@@ -49,9 +49,12 @@ class TrainOfThoughtTest(_Base):
             step="vote", scene_context="Vote.", episode_context=context, target_lines="", response_kind="vote",
             strategic_priorities="",
         )
-        self.assertIn("Your train of thought this round", prompt)
+        self.assertIn("Your own earlier decisions this round", prompt)
+        # Claude Opus 5.5 refused prompts that called this its train of thought
+        self.assertNotIn("train of thought", prompt)
+        self.assertNotIn('"thought"', prompt)
         self.assertIn("Ask Ash for her vote.", prompt)
-        self.assertLess(prompt.index("Your train of thought"), prompt.index("Game record visible to you"))
+        self.assertLess(prompt.index("Your own earlier decisions"), prompt.index("Game record visible to you"))
 
 
 class LieLedgerTest(_Base):

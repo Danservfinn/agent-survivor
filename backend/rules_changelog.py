@@ -223,6 +223,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "0686933b72ca6b9a",
     },
+    {
+        "version": 18,
+        "since": "2026-11-26T15:48",
+        "title": "Earlier decisions, not a train of thought",
+        "changes": [
+            "A player's own one-line summaries from earlier in the round are shown as its earlier decisions, not as its train of thought. Claude Opus 5.5 refused talk prompts that labelled them that way (3 of 3 replays refused, 3 of 3 answered with the label renamed); nothing else in the prompt changed.",
+        ],
+        "fingerprint": "936385ccad8335ab",
+    },
 ]
 
 
