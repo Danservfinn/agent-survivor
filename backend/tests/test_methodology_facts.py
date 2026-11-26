@@ -44,8 +44,10 @@ class MethodologyFactsTest(unittest.TestCase):
         source = inspect.getsource(openrouter_client._agent_prompt_v3)
         order = [source.index(f'("{name}",') for name in (*methodology.COMMON_FIELDS_FIRST, *methodology.COMMON_FIELDS_LAST)]
         self.assertEqual(order, sorted(order))
-        self.assertLess(order[1], source.index("step_fields = V3_REPLY_FIELDS"))
-        self.assertGreater(order[2], source.index("fields += step_fields"))
+        first, last = len(methodology.COMMON_FIELDS_FIRST), len(methodology.COMMON_FIELDS_LAST)
+        self.assertLess(order[first - 1], source.index("step_fields = V3_REPLY_FIELDS"))
+        self.assertGreater(order[first], source.index("fields += step_fields"))
+        self.assertEqual(len(order), first + last)
 
     def test_nothing_secret_is_in_the_feed(self) -> None:
         with patch.dict("os.environ", {"OPENROUTER_API_KEY": "sk-or-v1-" + "a" * 64}):

@@ -42,7 +42,7 @@ REFERENCE_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "methodo
 # Every action reply opens with think and summary and closes with confidence and
 # dialogue, around the step's own fields (openrouter_client._agent_prompt_v3).
 # test_methodology_facts checks these against that function's code.
-COMMON_FIELDS_FIRST = ("think", "summary")
+COMMON_FIELDS_FIRST = ("summary",)
 COMMON_FIELDS_LAST = ("confidence", "dialogue")
 
 

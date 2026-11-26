@@ -214,6 +214,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "ac54585d4edcf005",
     },
+    {
+        "version": 17,
+        "since": "2026-11-26T14:42",
+        "title": "No written-out reasoning",
+        "changes": [
+            "Players are no longer asked to write their private reasoning into the reply (the think field and the line telling them to think there are gone); a reply opens with a one-sentence private summary. Claude Opus 5.5 refused every call that asked for written-out reasoning, on every provider and with reasoning off, so it could not talk; models that reason still do so before they answer.",
+        ],
+        "fingerprint": "0686933b72ca6b9a",
+    },
 ]
 
 
@@ -305,6 +314,8 @@ def rule_material() -> dict[str, Any]:
         },
         "switches": default_switches(),
         "reply_fields": {kind: [name for name, _ in fields] for kind, fields in openrouter_client.V3_REPLY_FIELDS.items()},
+        # the fields every reply shares and how the player prompt is put together (from v17)
+        "player_prompt": code_hash(openrouter_client._agent_prompt_v3),
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
         "challenge": {
             "tiers": challenge_bank.DIFFICULTY_TIERS,

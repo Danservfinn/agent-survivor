@@ -894,8 +894,10 @@ def _agent_prompt_v3(
     strategic_priorities: str,
     allowed_targets: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Facts first, a strategist's checklist, private thinking before the
-    decision, and only the reply fields the step needs."""
+    """Facts first, a strategist's checklist, and only the reply fields the
+    step needs. There is no written-out private reasoning field (rules v17):
+    Claude Opus 5.5 refused every call that asked for one, on every provider
+    and with reasoning off, and answered once it was gone (2026-11-26)."""
     context = dict(episode_context or {})
     if isinstance(context.get("actor_private_memory"), list):
         # the notebook has its own line below; it was also sent here, twice per prompt
@@ -939,8 +941,7 @@ def _agent_prompt_v3(
         if feel is not None or happened is not None
         else ""
     )
-    fields = [("think", "your private reasoning, up to 300 words; never shown to other players or kept in the game record")]
-    fields.append(("summary", "one private sentence: what you decided and why"))
+    fields = [("summary", "one private sentence: what you decided and why")]
     step_fields = V3_REPLY_FIELDS.get(response_kind, [("target_id", "an allowed target id if your action names one, otherwise null")])
     if not inner_life_enabled():
         step_fields = [(name, text) for name, text in step_fields if name not in INNER_LIFE_FIELDS]
@@ -1057,10 +1058,10 @@ def _request_agent_action_with_model(
             allowed_targets=allowed_targets,
         )
         system = (
-            "Return only one valid JSON object with the fields in the order given. Think privately in the "
-            "think field before you decide; write dialogue last, as first-person spoken words."
+            "Return only one valid JSON object with the fields in the order given. Write dialogue last, as "
+            "first-person spoken words."
         )
-        # room for up to ~150 words of private thinking before the decision
+        # the reply's own room; hidden reasoning gets REASONING_TOKEN_HEADROOM on top
         max_tokens = 800
     payload = {
         "model": model_id,
@@ -1140,7 +1141,8 @@ def _request_agent_action_with_model(
         target_id = None
     dialogue = _normalize_spoken_dialogue(str(data.get("dialogue") or "").strip(), actor)
     strategic_summary = _normalize_actor_first_person_text(
-        # v3 "summary"; v2 "strategic_summary". The v3 "think" field is never stored.
+        # v3 "summary"; v2 "strategic_summary". A "think" field (asked for until
+        # rules v17, still sent by some models) is never stored.
         str(data.get("summary") or data.get("strategic_summary") or data.get("inner_thought") or "").strip(),
         actor,
         fallback=None,
@@ -1979,8 +1981,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                 response_payload = _post_with_retries(dict(outbound_payload, max_tokens=room))
             if _empty(response_payload) and model not in _RUNAWAY_REASONING_MODELS:
                 # Still empty at double the room: this one call runs with hidden
-                # reasoning off (the reply's own "think" field is where it
-                # reasons then). A model is remembered for the run only after
+                # reasoning off. A model is remembered for the run only after
                 # RUNAWAY_STREAK such calls in a row; before 2026-11-25 a single
                 # one switched off Gemma's reasoning for a whole season, though it
                 # runs away only on some prompts. A model that makes reasoning

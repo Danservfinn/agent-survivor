@@ -306,8 +306,8 @@ function PromptFold({ family, facts, label = "The prompt and a real reply" }: { 
                 playing as <b>{example.player}</b>
               </>
             ) : null}
-            . The model saw only this text. Its private <code>think</code> field is removed from the reply, as players
-            are told it is never kept.
+            . The model saw only this text. In seasons before rules v17 the reply&apos;s private <code>think</code>{" "}
+            field is removed, as players were told it is never kept.
           </p>
           {example.messages.map((m, i) => (
             <div key={i}>
@@ -757,8 +757,9 @@ export default function MethodologyPage() {
               </li>
               <li>
                 <b>The reply.</b> One JSON object with the step&apos;s fields in order (the builders&apos; fold under
-                each step lists them): private <code>think</code> first, which is never kept, and the spoken words
-                last. Spoken lines are capped at {facts?.prompt?.spoken_line_max_words ?? 80} words, or fewer where a
+                each step lists them): a one-sentence private summary first and the spoken words last. Players are
+                not asked to write out their reasoning: until rules v17 a private <code>think</code> field came first,
+                and Claude Opus 5.5 refused every call that asked for it. Spoken lines are capped at {facts?.prompt?.spoken_line_max_words ?? 80} words, or fewer where a
                 step says so. A ballot carries a written reason of up to{" "}
                 {facts?.prompt?.ballot_reason_max_words ?? 25} words that no other player reads.
               </li>
