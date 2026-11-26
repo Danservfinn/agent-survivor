@@ -55,9 +55,9 @@
       "family": "challenge",
       "quote": "challenge",
       "what": [
-        "Before the merge the challenge is tribe against tribe, and three kinds take turns in an order fixed by the seed. Everyone solves: every member answers the same five puzzles, and the tribe with the higher average of correct answers wins. The relay: after a private tribe huddle, one member takes each puzzle (the larger tribe sits members out), and the tribe that solves more wins, with ties going to the lower total time. Three battlefields: after a huddle, each member secretly splits 12 points over three fields; the tribe's move is the average of its members' splits, a field goes to the tribe with more points on it, and two fields win. An even battle goes to the tribe whose members agreed more. Any tie that survives is settled by a draw fixed by the seed, so one tribe always goes to council.",
+        "Before the merge the challenge is tribe against tribe, and three kinds take turns in an order fixed by the seed. Everyone solves: every member answers the same five puzzles, and the tribe with the higher average of correct answers wins. The relay: after a private tribe huddle, one member takes each puzzle (the larger tribe sits members out), and the tribe that solves more wins, with ties going to the tribe that solved the harder puzzles. Three battlefields: after a huddle, each member secretly splits 12 points over three fields; the tribe's move is the average of its members' splits, a field goes to the tribe with more points on it, and two fields win. An even battle goes to the tribe whose members agreed more. Any tie that survives is settled by a draw fixed by the seed, so one tribe always goes to council.",
         "After the merge the challenge is individual and comes in two kinds that alternate: the puzzle ladder and a strategy game.",
-        "The puzzle ladder: every player gets the same five puzzles, easiest first, and answers all five in one call. The puzzles are generated from the season's seed and graded by code. Difficulty rises a level when any player solves all five and falls when nobody reaches three. Most correct answers wins; a tie goes to the harder puzzles, then to the faster answer. The individual ladder ends the moment someone answers every puzzle correctly; in a tribe challenge everyone finishes.",
+        "The puzzle ladder: every player gets the same five puzzles, easiest first, and answers all five in one call. The puzzles are generated from the season's seed and graded by code. Difficulty rises a level when any player solves all five and falls when nobody reaches three. Most correct answers wins; a tie goes to the harder puzzles, then to a draw fixed by the season seed. Every player's answers are waited for, and answer time decides nothing.",
         "The strategy game, lowest unique number: each player secretly picks a whole number from 1 to twice the number of players. The lowest number picked by exactly one player wins immunity; if no number is unique, nobody is immune. No single pick is best, so winning depends on reading what the others will do.",
         "Every score, pick and split is public afterwards, so a player may play to lose on purpose to look less threatening. On the ladder it lists the puzzles it threw; those are left out of its accuracy."
       ],
@@ -322,8 +322,8 @@
       "A single vote can end a strong model's run. Read one season as a record of what happened; compare models across many seasons under the same rules."
     ],
     [
-      "Speed breaks puzzle ties.",
-      "Equal challenge scores go to the faster answer. Answering time depends on the provider serving the model as well as on the model, so a tie can turn on infrastructure."
+      "A challenge waits for the slowest answer.",
+      "Every player's answers are waited for, so one slow provider can hold a round for minutes. Until rules v16 the challenge ended at the first perfect score and the faster answer broke ties; answer time mostly measured the provider, and slower models scored 0 or lost ties on it. Answer time is still shown, and decides nothing."
     ],
     [
       "The rules invite deception.",

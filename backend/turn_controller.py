@@ -8,7 +8,7 @@ import os
 import random
 import time
 from collections import Counter
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -438,6 +438,7 @@ class ChallengeAttemptDecision:
     thrown: bool = False
     sudden_death: bool = False
     # still answering when another player's perfect score ended the challenge
+    # (rules v13-v15 only; from v16 every player is waited for)
     did_not_finish: bool = False
 
 
@@ -3583,7 +3584,8 @@ def _challenge_intro_event(conn, round_number: int, turn_id: int) -> dict[str, A
     active_names = ", ".join(agent["pseudonym"] for agent in _active_agent_rows(conn))
     stakes = (
         f"Every player gets the same {len(ladder)} puzzles, easiest to hardest. Most correct answers wins immunity; "
-        "a tie goes to the harder puzzles, then to whoever answered fastest."
+        "a tie goes to the harder puzzles, then to a draw fixed by the season seed. Every answer is waited for, and "
+        "answer time decides nothing."
     )
     tribe_kind = _tribe_kind(conn, round_number)
     intent = "Introduce the puzzle ladder, how it is scored, the active players, and what the winner gets."
@@ -3594,8 +3596,8 @@ def _challenge_intro_event(conn, round_number: int, turn_id: int) -> dict[str, A
         stakes = (
             f"Tribe challenge, Ember against Tide: a relay over {len(ladder)} puzzles. Each tribe huddles in private, then "
             "one member takes each puzzle; a larger tribe sits members out. The tribe that solves more puzzles wins "
-            "immunity, and a tie goes to the lower total time. The other tribe goes to tribal council and votes one of its "
-            "own out."
+            "immunity; a tie goes to the tribe that solved the harder puzzles, then to a draw fixed by the season seed. "
+            "The other tribe goes to tribal council and votes one of its own out."
         )
         intent = "Introduce the tribe relay, how it is scored, the two tribes, and what the losing tribe faces."
         opening = "This round starts with a tribe relay."
@@ -3677,7 +3679,8 @@ def _challenge_intro_event(conn, round_number: int, turn_id: int) -> dict[str, A
 # three battlefields. The last two open with a private huddle in each tribe.
 RELAY_FORMAT = (
     "- This is a tribe relay: your tribe assigned you this one puzzle, and nobody else on your tribe gets it.\n"
-    "- The tribe that solves more of its puzzles wins immunity; a tie goes to the tribe with the lower total time. "
+    "- The tribe that solves more of its puzzles wins immunity; a tie goes to the tribe that solved the harder "
+    "puzzles, then to a draw fixed by the season seed. Answer time decides nothing. "
     "The losing tribe goes to council and votes out one of its own.\n"
     "- Whether you solved it is public afterwards, to both tribes."
 )
@@ -3909,8 +3912,11 @@ def _relay_result(conn, round_number: int) -> dict[str, Any]:
              "rung": row["rung_index"]}
         )
     solved = {tribe: sum(run["correct"] for run in runs[tribe]) for tribe in tribes.TRIBES}
-    total_ms = {tribe: int(sum(run["seconds"] for run in runs[tribe]) * 1000) for tribe in tribes.TRIBES}
-    winner, decided_by = tribe_challenge.relay_winner(solved, total_ms, f"relay-tie:{_season_seed()}:{round_number}")
+    weighted = {
+        tribe: sum(RUNG_WEIGHTS[min(run["rung"], len(RUNG_WEIGHTS) - 1)] for run in runs[tribe] if run["correct"])
+        for tribe in tribes.TRIBES
+    }
+    winner, decided_by = tribe_challenge.relay_winner(solved, weighted, f"relay-tie:{_season_seed()}:{round_number}")
     ran = {run["agent_id"] for tribe in tribes.TRIBES for run in runs[tribe]}
     return _store_tribe_result(
         conn, round_number, "tribe_relay", ladder[-1]["puzzle_id"], winner,
@@ -4041,7 +4047,7 @@ def _tribe_sealed_event(conn, round_number: int, turn_id: int, kind: str) -> dic
 TRIBE_LADDER_FORMAT = (
     "- This is a tribe challenge: every member of both tribes gets these same puzzles.\n"
     "- The tribe with the higher average number of correct answers wins immunity; the other tribe goes to council "
-    "and votes out one of its own. A tie goes to the tribe that solved the harder puzzles, then to the faster tribe.\n"
+    "and votes out one of its own. A tie goes to the tribe that solved the harder puzzles, then to a draw fixed by the season seed.\n"
     "- Every player's score is public afterwards, to both tribes. You may answer wrong on purpose (list those ids in "
     "\"thrown\"), but your tribe pays for it tonight."
 )
@@ -4051,7 +4057,8 @@ def _tribe_ladder_result(
     conn, round_number: int, scores: dict[str, dict[str, int]], times: dict[str, int | None]
 ) -> tuple[str, dict[str, Any]]:
     """Everyone-solves tribe challenge: the higher average of correct answers
-    wins; ties go to the weighted average, the lower average time, then the seed."""
+    wins; ties go to the weighted average, then the seed. Time decides nothing
+    (rules v16; before that the lower average time came before the seed)."""
     summary: dict[str, Any] = {}
     for tribe in tribes.TRIBES:
         ids = [agent_id for agent_id in scores if tribes.tribe_in_round(conn, agent_id, round_number) == tribe]
@@ -4063,12 +4070,11 @@ def _tribe_ladder_result(
             "average_seconds": round(sum((times.get(a) or 0) for a in ids) / n / 1000, 1),
         }
     ember, tide = summary[tribes.EMBER], summary[tribes.TIDE]
-    key = lambda t: (t["average_correct"], t["average_weighted"], -t["average_seconds"])  # noqa: E731
+    key = lambda t: (t["average_correct"], t["average_weighted"])  # noqa: E731
     if key(ember) != key(tide):
         winner = tribes.EMBER if key(ember) > key(tide) else tribes.TIDE
         decided_by = (
-            "average correct" if ember["average_correct"] != tide["average_correct"]
-            else "harder puzzles" if ember["average_weighted"] != tide["average_weighted"] else "time"
+            "average correct" if ember["average_correct"] != tide["average_correct"] else "harder puzzles"
         )
     else:
         winner = random.Random(f"tribe-tie:{_season_seed()}:{round_number}").choice(tribes.TRIBES)
@@ -4096,7 +4102,7 @@ def _challenge_attempt_events(conn, round_number: int, turn_id: int) -> list[dic
         tribal = tribes.round_is_tribal(conn, round_number)
         attempts = (
             _live_challenge_attempts(
-                conn, round_number, ladder, players, race=not tribal, challenge_format=TRIBE_LADDER_FORMAT if tribal else None
+                conn, round_number, ladder, players, challenge_format=TRIBE_LADDER_FORMAT if tribal else None
             )
             if should_use_live_llm()
             else _deterministic_challenge_attempts(round_number, ladder, players)
@@ -4233,7 +4239,10 @@ def _challenge_result_event(conn, round_number: int, turn_id: int) -> dict[str, 
     tied = result_payload.get("tied") or []
     on_ladder = result_payload.get("tied_on_ladder") or []
     time_line = ""
-    if on_ladder:
+    drawn = bool(result_payload.get("drawn"))
+    if on_ladder and drawn:
+        time_line = " Tied on the puzzles: " + ", ".join(_agent_name(conn, agent_id) for agent_id in on_ladder) + "."
+    elif on_ladder:  # seasons before rules v16: answer time broke the tie
         by_id = {row["agent_id"]: row for row in standings}
         time_line = " Tied on the puzzles; answer times: " + ", ".join(
             f"{by_id[agent_id]['name']} {by_id[agent_id]['seconds']}s" for agent_id in on_ladder if agent_id in by_id
@@ -4249,7 +4258,7 @@ def _challenge_result_event(conn, round_number: int, turn_id: int) -> dict[str, 
             f"votes one of its own out. Scores: {score_line}."
         )
     elif winner_id:
-        tiebreak = " by answering fastest" if on_ladder else ""
+        tiebreak = " on a draw of lots" if drawn else " by answering fastest" if on_ladder else ""
         dialogue = f"{winner_name} wins immunity{tiebreak}. Scores: {score_line}.{time_line}{barred_line}"
     elif tied:
         dialogue = (
@@ -4909,8 +4918,8 @@ def _ladder_level(conn, round_number: int) -> int:
     if not scores:
         return level
     rungs = len(LADDER_TIERS)
-    # Since the challenge ends at the first perfect score, a second perfect
-    # score is never seen: anyone acing the ladder raises it (was: two or more).
+    # Anyone acing the ladder raises it (was two or more until 2026-11-25,
+    # when the challenge began ending at the first perfect score; kept in v16).
     if any(correct == rungs for correct in scores):
         level += 1
     elif max(scores) < 3:
@@ -4951,30 +4960,20 @@ def _deterministic_challenge_attempts(
     return attempts
 
 
-def _perfect(solution: ChallengeSolution, puzzles: list[dict[str, Any]]) -> bool:
-    return all(
-        solution.answers.get(puzzle["puzzle_id"]) is not None
-        and grade_answer(solution.answers[puzzle["puzzle_id"]], puzzle["answer"])
-        for puzzle in puzzles
-    )
-
-
 def _live_challenge_attempts(
     conn,
     round_number: int,
     puzzles: list[dict[str, Any]],
     players: list[dict[str, Any]],
     *,
-    race: bool = True,
     challenge_format: str | None = None,
 ) -> list[ChallengeAttemptDecision]:
-    """One call per player answering every puzzle, all at once. In a tribe
-    challenge (race False) every player is waited for. Otherwise the challenge
-    ends the moment a player returns a perfect score (operator, 2026-11-25):
-    equal scores go to the fastest answer, so nobody still working can beat it.
-    Without a perfect score every player is waited for. Players still working
-    when it ends are recorded as not finished; their calls run on in the
-    background and their replies are discarded."""
+    """One call per player answering every puzzle, all at once, and every
+    player is waited for (operator, 2026-11-26, rules v16). From 2026-11-25
+    the individual ladder ended at the first perfect score and equal scores
+    went to the fastest answer; answer time mostly measured the provider, so
+    slow providers scored 0 or lost ties. A call that fails or times out still
+    counts as no answer."""
     contexts = {
         agent["agent_id"]: build_agent_episode_context(
             conn,
@@ -5002,48 +5001,15 @@ def _live_challenge_attempts(
             return agent, None, int((time.perf_counter() - started) * 1000), error_category(exc)
 
     max_workers = 1 if live_llm_provider() == "ollama" else max(1, len(players))
-    executor = ThreadPoolExecutor(max_workers=max_workers)
-    started = time.perf_counter()
-    futures = [executor.submit(call_model, agent) for agent in players]
-    finished: dict[str, tuple[dict[str, Any], ChallengeSolution | None, int, str | None]] = {}
-    fastest_perfect_ms: int | None = None
-    pending = set(futures)
-    while pending:
-        done, pending = wait(pending, timeout=1.0, return_when=FIRST_COMPLETED)
-        for future in done:
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [executor.submit(call_model, agent) for agent in players]
+        finished: dict[str, tuple[dict[str, Any], ChallengeSolution | None, int, str | None]] = {}
+        for future in futures:
             agent, solution, response_ms, error = future.result()
             finished[agent["agent_id"]] = (agent, solution, response_ms, error)
-            if solution is not None and _perfect(solution, puzzles):
-                own_ms = solution.solve_ms if solution.solve_ms is not None else response_ms
-                fastest_perfect_ms = own_ms if fastest_perfect_ms is None else min(fastest_perfect_ms, own_ms)
-        # a perfect score is in, and everyone still working has already taken
-        # longer than it: none of them can answer faster, so the race is won
-        if race and pending and fastest_perfect_ms is not None and (time.perf_counter() - started) * 1000 >= fastest_perfect_ms:
-            break
-    stopped_ms = int((time.perf_counter() - started) * 1000)
-    executor.shutdown(wait=False, cancel_futures=True)
 
     attempts: list[ChallengeAttemptDecision] = []
     for order, agent in enumerate(players):
-        if agent["agent_id"] not in finished:
-            for position, puzzle in enumerate(puzzles):
-                attempts.append(
-                    ChallengeAttemptDecision(
-                        agent_id=agent["agent_id"],
-                        tribe_id=None,
-                        provider="did_not_finish",
-                        model_id=agent.get("model_id"),
-                        answer="",
-                        explanation="",
-                        is_correct=False,
-                        response_ms=stopped_ms,
-                        attempt_order=order,
-                        context_digest=context_digest(contexts[agent["agent_id"]]),
-                        rung_index=int(puzzle.get("rung", position)),
-                        did_not_finish=True,
-                    )
-                )
-            continue
         _, solution, response_ms, error = finished[agent["agent_id"]]
         for position, puzzle in enumerate(puzzles):
             rung = int(puzzle.get("rung", position))
@@ -5129,7 +5095,8 @@ def _insert_challenge_attempt(
 
 def _ensure_challenge_result(conn, round_number: int) -> dict[str, Any]:
     """Score the ladder: most correct answers wins; ties go to the rung-weighted
-    total, then to the fastest answer. Last round's winner cannot win."""
+    total, then to a draw fixed by the season seed (rules v16; before that the
+    fastest answer). Back-to-back wins are allowed."""
     existing = row_to_dict(
         conn.execute("SELECT * FROM ChallengeResults WHERE round = ?", (round_number,)).fetchone()
     )
@@ -5209,15 +5176,12 @@ def _ensure_challenge_result(conn, round_number: int) -> dict[str, Any]:
         leaders = sorted(
             agent_id for agent_id, score in eligible.items() if (score["correct"], score["weighted"]) == best_eligible
         )
-        # equal scores: the fastest answer wins (the model's own answering time)
-        fastest = min(times.get(agent_id) or 0 for agent_id in leaders)
-        quickest = sorted(agent_id for agent_id in leaders if (times.get(agent_id) or 0) == fastest)
-        if len(quickest) == 1:
-            winning_agent_id = quickest[0]
-            status = live_llm_provider() if should_use_live_llm() else "deterministic"
-        else:
-            tied = quickest
-            status = "no_winner_tied"
+        # equal scores: a draw fixed by the season seed (answer time decides nothing)
+        winning_agent_id = (
+            leaders[0] if len(leaders) == 1
+            else random.Random(f"ladder-tie:{_season_seed()}:{round_number}").choice(leaders)
+        )
+        status = live_llm_provider() if should_use_live_llm() else "deterministic"
 
     immunity_agent_ids = [winning_agent_id] if winning_agent_id else []
     conn.execute("UPDATE Agents SET has_immunity = 0 WHERE status = 'active'")
@@ -5249,6 +5213,8 @@ def _ensure_challenge_result(conn, round_number: int) -> dict[str, Any]:
                     ),
                     "barred_last_winner": barred,
                     "tied_on_ladder": leaders if len(leaders) > 1 else [],
+                    # rules v16: a tie on the puzzles is settled by the seeded draw
+                    "drawn": len(leaders) > 1,
                     "tied": tied,
                     "top_score": best[0],
                 }

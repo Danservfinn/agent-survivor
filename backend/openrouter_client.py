@@ -45,8 +45,9 @@ REASONING_TOKEN_HEADROOM = 8000
 
 # OpenRouter spreads a model's calls across providers whose speed differs
 # several-fold (a Gemma 4 26B call took 14 s on one, 87 s on another, and one
-# talk line 319 s). The fastest answer breaks challenge ties, so routing by
-# price handed out speed at random. Every call prefers the providers with the
+# talk line 319 s). The fastest answer broke challenge ties until rules v16,
+# so routing by price handed out speed at random; speed still sets how long a
+# season takes. Every call prefers the providers with the
 # highest throughput (tokens per second), for every model alike. Speed alone
 # picked a 4-bit Gemma every time, and 4-bit versions can reason worse, so
 # providers serving 4- or 6-bit (or int8) versions are skipped; closed models
@@ -563,8 +564,8 @@ def request_challenge_solution(
     episode_context = {key: episode_context[key] for key in CHALLENGE_CONTEXT_KEYS if key in episode_context}
     challenge_rules = challenge_format or (
         f"- Every player gets these same {len(puzzles)} puzzles, easiest first.\n"
-        "- Most correct answers wins immunity. A tie goes to whoever solved the harder puzzles, then to whoever answered fastest.\n"
-        "- It is a race: the challenge ends the moment someone answers every puzzle correctly, and anyone still working then does not finish.\n"
+        "- Most correct answers wins immunity. A tie goes to whoever solved the harder puzzles, then to a draw fixed by the season seed.\n"
+        "- Every player's answers are waited for. Answer time decides nothing, so take the time you need.\n"
         "- Every player sees each player's score afterwards, so your score is part of your image. You may answer puzzles wrong on purpose: to look weaker and less threatening, to avoid being the obvious strong player, or to make someone else look like the threat. Or play to win: immunity protects you this round, but a player who keeps winning becomes the obvious target the first round they lose. Decide what image you want. If you answer any wrong on purpose, list their ids in \"thrown\". That list is private and never changes your score."
     )
     prompt = f"""

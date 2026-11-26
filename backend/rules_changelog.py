@@ -203,6 +203,17 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "3d50d392c2d7d633",
     },
+    {
+        "version": 16,
+        "since": "2026-11-26T13:32",
+        "title": "Answer time decides nothing",
+        "changes": [
+            "The challenge waits for every player's answers; it no longer ends at the first perfect score, so a slow provider no longer scores a model 0.",
+            "Equal challenge scores go to the harder puzzles, then to a draw fixed by the season seed (was the faster answer). The relay and the everyone-solves tribe challenge break ties the same way (were the lower total or average time).",
+            "Answer time is still shown and decides nothing.",
+        ],
+        "fingerprint": "ac54585d4edcf005",
+    },
 ]
 
 
@@ -301,7 +312,7 @@ def rule_material() -> dict[str, Any]:
             "rung_weights": challenge_bank.RUNG_WEIGHTS,
             "first_level": tc.FIRST_LADDER_LEVEL,
             "first_level_by_roster": tc.FIRST_LEVEL_BY_ROSTER,
-            "scoring": code_hash(tc._ensure_challenge_result, tc._ladder_level),
+            "scoring": code_hash(tc._ensure_challenge_result, tc._ladder_level, tc._live_challenge_attempts),
         },
         "tribes": [
             tribes.TRIBES, tribes.MIN_CAST, tribes.FORCED_SWAP_LEAD, tribes.SWAP_CHANCE, tribes.MAX_CHANCE_SWAPS,

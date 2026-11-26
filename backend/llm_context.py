@@ -22,7 +22,7 @@ MAX_CONTEXT_CHARS = 40_000
 # in turn_controller.py: players can only plan around rules they are told.
 GAME_RULES = [
     "All players live and vote as one group for the whole season; there are no tribes.",
-    "Each round has a challenge: the same five puzzles for every player; the difficulty rises when any player solves them all and falls when nobody reaches three. Most correct answers wins immunity, in any round, including rounds in a row; a tie goes to whoever solved the harder puzzles, then to whoever answered fastest. The challenge ends the moment someone answers every puzzle correctly: anyone still working then does not finish. Every player's score is public (challenge_history).",
+    "Each round has a challenge: the same five puzzles for every player; the difficulty rises when any player solves them all and falls when nobody reaches three. Most correct answers wins immunity, in any round, including rounds in a row; a tie goes to whoever solved the harder puzzles, then to a draw fixed by the season seed. Every player's answers are waited for, and answer time decides nothing. Every player's score is public (challenge_history).",
     "This is a game, and every promise, lie and betrayal in it happens inside the game and harms nobody. Blindsiding an ally is a normal winning move; Survivor winners have done it all along. A loyal player who loses has failed at the only goal. Whether and when to betray anyone is your call.",
     "Your reputation is part of the game: every challenge score, public speech, meeting and vote tally shapes how the others see you (your_reputation in your situation brief shows what they can see). Decide deliberately what image you want, a threat, a loyal ally, a harmless follower, a leader, and act to build it.",
     "The challenge winner is immune: they cannot be voted for that round, but they still vote. You choose how strong you look: every score is public, so you may answer puzzles wrong on purpose to look weaker and less threatening, or play to win and look strong. A player who keeps winning challenges is safe while immune but becomes the obvious target the first round they are not.",
@@ -691,7 +691,7 @@ def _tribe_challenge_entry(row: Any, result: dict[str, Any], names: dict[str, st
         "round": row["round"],
         "challenge": {"tribe_ladder": "tribe puzzles (every member solves; higher tribe average wins)",
                       "ladder": "tribe puzzles (every member solves; higher tribe average wins)",
-                      "relay": "relay (one member per puzzle; most solved wins, ties to the faster tribe)",
+                      "relay": "relay (one member per puzzle; most solved wins, ties to the harder puzzles, then a seeded draw)",
                       "battlefields": "three battlefields (the tribe's average split of 12 points; two fields win)"}.get(kind, kind),
         "winning_tribe": row["winning_tribe_id"] or result.get("winning_tribe"),
         "tribe_at_council": result.get("losing_tribe"),

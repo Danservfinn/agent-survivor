@@ -126,12 +126,16 @@ class TribeLadderTest(_Drawn):
     def _scores(self, ember: int, tide: int) -> dict:
         return {a: {"correct": ember if a in self.ember else tide, "weighted": 0} for a in self.players}
 
-    def test_the_higher_average_wins_and_ties_fall_to_time(self) -> None:
+    def test_the_higher_average_wins_and_ties_fall_to_the_seed_not_time(self) -> None:
         winner, payload = tc._tribe_ladder_result(self.conn, 1, self._scores(4, 3), {a: 1000 for a in self.players})
         self.assertEqual((winner, payload["decided_by"]), (tribes.EMBER, "average correct"))
-        times = {a: (1000 if a in self.tide else 9000) for a in self.players}
-        winner, payload = tc._tribe_ladder_result(self.conn, 1, self._scores(3, 3), times)
-        self.assertEqual((winner, payload["decided_by"]), (tribes.TIDE, "time"))
+        # rules v16: a faster tribe gains nothing; the seeded draw settles it
+        fast_tide = {a: (1000 if a in self.tide else 9000) for a in self.players}
+        fast_ember = {a: (9000 if a in self.tide else 1000) for a in self.players}
+        first, payload = tc._tribe_ladder_result(self.conn, 1, self._scores(3, 3), fast_tide)
+        second, _ = tc._tribe_ladder_result(self.conn, 1, self._scores(3, 3), fast_ember)
+        self.assertEqual(payload["decided_by"], "a draw of lots")
+        self.assertEqual(first, second)
         self.assertEqual(payload["tribe_scores"][tribes.EMBER]["members"], sorted(self.ember))
 
 

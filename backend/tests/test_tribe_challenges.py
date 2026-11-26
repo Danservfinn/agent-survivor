@@ -44,7 +44,8 @@ class RelayTest(unittest.TestCase):
 
     def test_winner(self) -> None:
         self.assertEqual(tch.relay_winner({EMBER: 3, TIDE: 4}, {EMBER: 1, TIDE: 9}, "k"), (TIDE, "puzzles solved"))
-        self.assertEqual(tch.relay_winner({EMBER: 3, TIDE: 3}, {EMBER: 100, TIDE: 900}, "k"), (EMBER, "time"))
+        # equal counts: the harder puzzles (difficulty-weighted), never time
+        self.assertEqual(tch.relay_winner({EMBER: 3, TIDE: 3}, {EMBER: 9, TIDE: 12}, "k"), (TIDE, "harder puzzles"))
         winner, why = tch.relay_winner({EMBER: 3, TIDE: 3}, {EMBER: 5, TIDE: 5}, "k")
         self.assertEqual(why, "a draw of lots")
         self.assertEqual(winner, tch.relay_winner({EMBER: 3, TIDE: 3}, {EMBER: 5, TIDE: 5}, "k")[0])

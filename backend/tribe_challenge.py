@@ -3,8 +3,8 @@
 - ladder: every member answers the same five puzzles; the higher tribe
   average wins (scored in turn_controller._tribe_ladder_result).
 - relay: after a private huddle each member claims one puzzle or sits out;
-  one member per puzzle. Most puzzles solved wins; ties go to the lower
-  total time.
+  one member per puzzle. Most puzzles solved wins; ties go to the tribe
+  that solved the harder puzzles (rules v16; before that the lower total time).
 - battlefields: after a huddle each member submits a split of POINTS over
   three fields; the tribe's move is the average. Winning two fields wins;
   ties go to the tribe whose members agreed more.
@@ -74,12 +74,13 @@ def assign_relay(members: list[str], claims: dict[str, int | None], puzzles: int
     return assigned
 
 
-def relay_winner(solved: dict[str, int], total_ms: dict[str, int], seed_key: str) -> tuple[str, str]:
-    """(winning tribe, what decided it)."""
+def relay_winner(solved: dict[str, int], weighted: dict[str, int], seed_key: str) -> tuple[str, str]:
+    """(winning tribe, what decided it). `weighted` is each tribe's solved
+    puzzles weighted by difficulty (RUNG_WEIGHTS)."""
     if solved[EMBER] != solved[TIDE]:
         return (EMBER if solved[EMBER] > solved[TIDE] else TIDE), "puzzles solved"
-    if total_ms[EMBER] != total_ms[TIDE]:
-        return (EMBER if total_ms[EMBER] < total_ms[TIDE] else TIDE), "time"
+    if weighted[EMBER] != weighted[TIDE]:
+        return (EMBER if weighted[EMBER] > weighted[TIDE] else TIDE), "harder puzzles"
     return _draw(seed_key), "a draw of lots"
 
 

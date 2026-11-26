@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import random
 import time
 import unittest
 from pathlib import Path
@@ -90,25 +91,28 @@ class LadderScoringTest(_SeasonDb):
         self.assertEqual(result["winning_agent_id"], b)
         self.assertEqual(result["result_payload"]["tied_on_ladder"], [])
 
-    def test_equal_scores_go_to_the_fastest_answer(self) -> None:
+    def test_equal_scores_go_to_a_seeded_draw_not_to_speed(self) -> None:
         a, b, *_ = self.players
         result = self._run({a: {0, 1, 2}, b: {0, 1, 2}}, times={a: 30000, b: 12000})
-        self.assertEqual(result["winning_agent_id"], b)
-        self.assertEqual(sorted(result["result_payload"]["tied_on_ladder"]), sorted([a, b]))
-        self.assertEqual(result["result_payload"]["times_ms"][b], 12000)
-        # the measured model time is stored, not the wall clock
-        self.assertEqual(
-            self.conn.execute("SELECT DISTINCT response_ms FROM ChallengeAttempts WHERE agent_id = ?", (b,)).fetchone()[0],
-            12000,
-        )
+        payload = result["result_payload"]
+        self.assertEqual(sorted(payload["tied_on_ladder"]), sorted([a, b]))
+        self.assertTrue(payload["drawn"])
+        self.assertIn(result["winning_agent_id"], (a, b))
+        self.assertEqual(self._immune(), [result["winning_agent_id"]])
+        # the draw follows the season seed and round, not the answer times
+        expected = random.Random(f"ladder-tie:{tc._season_seed()}:{ROUND}").choice(sorted([a, b]))
+        self.assertEqual(result["winning_agent_id"], expected)
+        # the measured model time is still stored, for display
+        self.assertEqual(payload["times_ms"][b], 12000)
 
-    def test_same_score_and_same_time_means_nobody_is_immune(self) -> None:
+    def test_a_drawn_tie_says_so(self) -> None:
         a, b, *_ = self.players
         result = self._run({a: {0, 1}, b: {0, 1}}, times={a: 20000, b: 20000})
-        self.assertIsNone(result["winning_agent_id"])
-        self.assertEqual(result["immunity_agent_ids"], [])
-        self.assertEqual(result["result_payload"]["tied"], sorted([a, b]))
-        self.assertEqual(self._immune(), [])
+        self.assertIsNotNone(result["winning_agent_id"])
+        self.assertEqual(result["result_payload"]["tied"], [])
+        narration = tc._challenge_result_event(self.conn, ROUND, 1)["payload"]["host_narration"]
+        self.assertIn("on a draw of lots", narration)
+        self.assertNotIn("fastest", narration)
 
     @patch.dict(os.environ, {"SURVIVOR_STRATEGY_CHALLENGES": "0"})  # round 2 is a puzzle round here
     def test_last_rounds_winner_can_win_again(self) -> None:
@@ -134,7 +138,6 @@ class LadderScoringTest(_SeasonDb):
         self.assertEqual(tuple(p["difficulty"] for p in next_ladder), tc.LADDER_LEVELS[2])
 
     def test_one_perfect_score_raises_the_level(self) -> None:
-        # the challenge ends at the first perfect score, so one is enough
         a, b, *_ = self.players
         self._run({a: {0, 1, 2, 3, 4}, b: {0, 1, 2}})
         self.assertEqual(tc._ladder_level(self.conn, ROUND + 1), tc.FIRST_LADDER_LEVEL + 1)
@@ -144,22 +147,20 @@ class LadderScoringTest(_SeasonDb):
         self._run({a: {0, 1, 2, 3}, b: {0, 1, 2}})
         self.assertEqual(tc._ladder_level(self.conn, ROUND + 1), tc.FIRST_LADDER_LEVEL)
 
-    def test_the_challenge_ends_at_the_first_perfect_score(self) -> None:
-        import time as _time
-
-        fast, *slow = self.players
-        started = _time.perf_counter()
+    def test_a_perfect_score_does_not_end_the_challenge(self) -> None:
+        # rules v16: every answer is waited for, so a slower perfect score counts
+        fast, slow, *rest = self.players
         result = self._run(
-            {fast: {0, 1, 2, 3, 4}, **{agent: {0, 1, 2, 3, 4} for agent in slow}},
-            delays={agent: 3.0 for agent in slow},
-            times={fast: 100, **{agent: 3000 for agent in slow}},
+            {fast: {0, 1, 2, 3, 4}, slow: {0, 1, 2, 3, 4}, **{agent: {0} for agent in rest}},
+            delays={slow: 0.5},
+            times={fast: 100, slow: 90000},
         )
-        self.assertLess(_time.perf_counter() - started, 2.5)  # did not wait for the slow players
-        self.assertEqual(result["winning_agent_id"], fast)
-        self.assertEqual(sorted(result["result_payload"]["did_not_finish"]), sorted(slow))
-        standings = {row["agent_id"]: row for row in tc._challenge_standings(self.conn, result)}
-        self.assertTrue(standings[slow[0]]["did_not_finish"])
-        self.assertFalse(standings[fast]["did_not_finish"])
+        payload = result["result_payload"]
+        self.assertEqual(payload["did_not_finish"], [])
+        self.assertEqual(payload["scores"][slow]["correct"], 5)
+        self.assertEqual(sorted(payload["tied_on_ladder"]), sorted([fast, slow]))
+        rows = self.conn.execute("SELECT COUNT(*) AS n FROM ChallengeAttempts WHERE round = ?", (ROUND,)).fetchone()
+        self.assertEqual(rows["n"], len(self.players) * len(LADDER_TIERS))
 
     def test_without_a_perfect_score_everyone_is_waited_for(self) -> None:
         slow, *rest = self.players

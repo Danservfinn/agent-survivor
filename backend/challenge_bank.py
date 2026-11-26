@@ -18,7 +18,8 @@ field (see turn_controller._ladder_level), and an "extreme" tier sits above
 frontier so strong fields cannot saturate it, and a "master" tier above that.
 Puzzles are pure functions of the season seed, round and level, so any live
 run is reproducible puzzle-for-puzzle. Ladder ties go to the harder puzzles
-(RUNG_WEIGHTS), then to the faster answer (turn_controller._ensure_challenge_result).
+(RUNG_WEIGHTS), then to a draw fixed by the season seed
+(turn_controller._ensure_challenge_result); answer time decides nothing.
 Seasons before 2026-11-25 broke ties with sudden-death puzzles or a guessing
 game; those fields are only read to display old seasons.
 """

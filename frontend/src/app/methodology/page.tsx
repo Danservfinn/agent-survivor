@@ -870,7 +870,8 @@ export default function MethodologyPage() {
                   <span>
                     Calls go through OpenRouter to each model&apos;s fastest providers ({facts.fairness.provider_sort}
                     ), at full or 8-bit precision only ({facts.fairness.precisions.filter((p) => p !== "unknown").join(", ")}
-                    ), because speed breaks puzzle ties and lower-precision versions can reason worse.
+                    ), because lower-precision versions can reason worse and slow providers stretch a season. Answer
+                    time decides nothing: every challenge waits for every answer.
                   </span>
                 </li>
                 <li>
@@ -914,8 +915,9 @@ export default function MethodologyPage() {
                 <li>
                   <b>Seeded chance</b>
                   <span>
-                    Puzzles, tree names, seats, the order votes are read and speeches given, hidden idols, caught spies
-                    and the rock draw all follow the season&apos;s seed. Model sampling and provider speed do not.
+                    Puzzles, tree names, seats, the order votes are read and speeches given, hidden idols, caught spies,
+                    challenge ties and the rock draw all follow the season&apos;s seed. Model sampling and provider speed
+                    do not.
                   </span>
                 </li>
                 <li>

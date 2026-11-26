@@ -116,7 +116,7 @@ class _Stub:
             answers={p["puzzle_id"]: (p["answer"] if (h >> i) % 2 else "x") for i, p in enumerate(kwargs["puzzles"])},
             explanation="e",
             model_id=kwargs["actor"]["model_id"],
-            solve_ms=1000 + h % 9000,  # equal scores go to the fastest answer
+            solve_ms=1000 + h % 9000,  # stored for display; ties go to the seeded draw
         )
 
     def private(self, **kwargs) -> dict:
