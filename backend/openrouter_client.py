@@ -2192,11 +2192,19 @@ def _parse_json_content(content: str) -> dict[str, Any]:
             try:
                 return json.loads(_add_missing_commas(match.group(0)), strict=False)
             except json.JSONDecodeError:
-                return json.loads(_add_missing_commas(_strip_json_comments(match.group(0))), strict=False)
+                # a stray quote after a bare value (Ling 3.0 Flash, 2026-11-26:
+                # "lie_purpose": null",) is dropped with the comments
+                return json.loads(_drop_stray_quotes(_add_missing_commas(_strip_json_comments(match.group(0)))), strict=False)
 
 
 _MISSING_COMMA = re.compile(r'([}\]"]|\d|true|false|null)(\s*\n\s*)(")')
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
+_STRAY_QUOTE = re.compile(r'(:\s*(?:null|true|false|-?\d+(?:\.\d+)?))"(\s*[,}\n])')
+
+
+def _drop_stray_quotes(text: str) -> str:
+    """Drop a quote left after a bare value: "key": null", -> "key": null,"""
+    return _STRAY_QUOTE.sub(r"\1\2", text)
 
 
 def _strip_json_comments(text: str) -> str:

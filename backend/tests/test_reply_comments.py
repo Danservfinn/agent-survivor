@@ -37,6 +37,17 @@ class ReplyCommentsTest(unittest.TestCase):
         self.assertEqual(_strip_json_comments(text).count("//"), 1)
         self.assertEqual(_parse_json_content(text)["dialogue"], 'He said "// stay" twice')
 
+    def test_a_stray_quote_after_a_bare_value(self) -> None:
+        # Ling 3.0 Flash's real tribe-huddle reply, 2026-11-26
+        text = '{\n  "summary": "s",\n  "truth": "true",\n  "lie_purpose": null",\n  "lie_goal_vote": null,\n  "confidence": 0.9",\n  "dialogue": "I am with Willow."\n}'
+        data = _parse_json_content(text)
+        self.assertIsNone(data["lie_purpose"])
+        self.assertEqual(data["confidence"], 0.9)
+        self.assertEqual(data["dialogue"], "I am with Willow.")
+
+    def test_a_quoted_value_ending_in_null_is_not_touched(self) -> None:
+        self.assertEqual(_parse_json_content('{"a": "null", "b": "x: 5"}'), {"a": "null", "b": "x: 5"})
+
     def test_valid_json_is_untouched(self) -> None:
         self.assertEqual(_parse_json_content('{"a": "b, }"}'), {"a": "b, }"})
 
