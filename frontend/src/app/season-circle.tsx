@@ -354,6 +354,39 @@ export function seatLayout(
   return { circle, finale };
 }
 
+/** Tribe colours, the same in the animation, the report and the Methodology page. */
+export const TRIBE_COLOR: Record<string, string> = { Ember: "#EA580C", Tide: "#0284C7" };
+
+/** A cast above ten sits closer together, so its seats are drawn a little smaller. */
+export function seatScale(players: number): number {
+  return players > 10 ? 0.84 : 1;
+}
+
+/** Where each camp's name is written on the stage. */
+export const CAMP_LABEL: Record<string, Point> = { Ember: { x: 137, y: 24 }, Tide: { x: W - 137, y: 24 } };
+
+/**
+ * Seats for the tribe phase: Ember camps on the left of the fire and Tide on
+ * the right, each in two staggered columns. Players already voted out wait in
+ * the middle, above and below the fire.
+ */
+export function campLayout(players: CirclePlayer[], camps: Record<string, string[]>): Record<string, Point> {
+  const seats: Record<string, Point> = {};
+  const column = (ids: string[], outer: number, inner: number) => {
+    ids.forEach((id, i) => {
+      seats[id] = { x: i % 2 === 0 ? outer : inner, y: 80 + 85 * i };
+    });
+  };
+  column(camps.Ember ?? [], 78, 196);
+  column(camps.Tide ?? [], W - 78, W - 196);
+  const gone = players.map((p) => p.id).filter((id) => !seats[id]);
+  const rows = [60, 520, 140, 440];
+  gone.forEach((id, i) => {
+    seats[id] = { x: W / 2, y: rows[i % rows.length] };
+  });
+  return seats;
+}
+
 /** FNV-1a: the same model always gets the same face. */
 function hash(text: string): number {
   let h = 2166136261;

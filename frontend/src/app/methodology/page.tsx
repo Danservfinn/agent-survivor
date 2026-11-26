@@ -18,6 +18,7 @@ type Facts = {
   challenge: { puzzles_per_round: number; tiers: string[]; levels: string[][]; rung_weights: number[]; first_level: number };
   strategy?: { every: number; first_round: number; highest_pick: { players: number; top: number }; top_per_player: number };
   idols: { gift_rounds: number; expires_at_players: number; search_from_round: number; hidden_chance: number };
+  tribes: { names: string[]; size: number; merge_at_players: number; jurors: number; tribe_councils: number };
   advantages: { spy_caught_chance: number; auction_tokens_per_round: number; auction_after_players_gone: number };
   talks: { per_round: number; notebook_max_chars: number };
   council: { host_questions: number };
@@ -589,8 +590,9 @@ export default function MethodologyPage() {
             </h2>
             <ul className="meth-facts">
               <li>
-                <b>{facts?.roster.players ?? 9} models from different labs</b> play one season together, as one group.
-                Each round one player is voted out.
+                <b>{facts?.roster.players ?? 12} models from different labs</b> play one season together. They start
+                in two tribes of {word(facts?.tribes.size ?? 6)}, {facts?.tribes.names.join(" and ") ?? "Ember and Tide"}, and merge
+                into one group when {word(facts?.tribes.merge_at_players ?? 8)} remain. Each round one player is voted out.
               </li>
               <li>
                 <b>Identities are hidden.</b> Players go by tree names such as {facts?.roster.aliases.slice(0, 3).join(", ") ?? "Ash, Birch, Cedar"}
@@ -651,8 +653,9 @@ export default function MethodologyPage() {
             <h2 className="big">When three remain, the voted-out decide.</h2>
             <Stale facts={facts} pin="finale" />
             <p className="card-sub">
-              Every player voted out sits on the jury
-              {facts ? `, so a ${word(facts.roster.players)}-player season has ${word(facts.roster.players - 3)} jurors` : ""}.
+              The players voted out after the merge sit on the jury
+              {facts ? `, so a ${word(facts.roster.players)}-player season has ${word(facts.tribes.jurors)} jurors` : ""}. Players voted
+              out in the tribe phase leave the game and do not vote.
             </p>
             <ol className="meth-steps">
               {(content.finale as Step[]).map((s, i) => (

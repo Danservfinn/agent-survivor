@@ -27,9 +27,10 @@ class CouncilFromTheEngineTest(TieRulesTest):
         a, b, *_ = self.players
         self._deadlock(lambda actor: b)
         rec, _data = self._council()
-        self.assertEqual(sum(rec["first_tally"].values()), 7)  # the seven untied players
+        untied = len(self.players) - 2
+        self.assertEqual(sum(rec["first_tally"].values()), untied)
         self.assertEqual(set(rec["first_tally"]), {a, b})
-        self.assertEqual(sum(rec["revote_tally"].values()), 6)  # the seventh revoter spoiled
+        self.assertEqual(sum(rec["revote_tally"].values()), 6)  # three and three; the rest spoiled
         self.assertEqual(rec["decided_by"], "unanimous")
         self.assertEqual(rec["eliminated_id"], b)
         self.assertEqual(rec["spoiled"][self.players[-1]]["ballot"], "revote")
@@ -54,8 +55,8 @@ class CouncilFromTheEngineTest(TieRulesTest):
         self.assertEqual(rnd["decided_by"], "unanimous")
         self.assertEqual(rnd["eliminated_id"], b)
         revotes = [v for v in rnd["votes"] if v["revote"]]
-        self.assertEqual(len(revotes), 7)
-        self.assertEqual(sum(1 for v in revotes if v["spoiled"]), 1)
+        self.assertEqual(len(revotes), len(self.players) - 2)
+        self.assertEqual(sum(1 for v in revotes if v["spoiled"]), len(self.players) - 8)
         # each voter's deciding ballot is its revote
         for v in revotes:
             if not v["spoiled"]:

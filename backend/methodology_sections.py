@@ -26,6 +26,19 @@ PINS_PATH = Path(__file__).with_name("methodology_sections.json")
 SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "setup": ("Setup and hidden identities", ("database._with_aliases", "database._shuffled_roster", "llm_context._visible_game_state")),
     "round": ("A round, step by step", ("turn_controller._phase_steps", "turn_controller.start_next_round")),
+    "tribes": (
+        "Two tribes, a swap and the merge",
+        (
+            "tribes.draw",
+            "tribes.council_ids",
+            "tribes.attended",
+            "tribes.swap_reason",
+            "tribes.merge_due",
+            "tribes.merge_at",
+            "tribes.jury_ids",
+            "turn_controller._tribe_shuffle_events",
+        ),
+    ),
     "challenge": (
         "The challenge",
         (
@@ -38,6 +51,13 @@ SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
             "strategy_challenge.highest_pick",
             "strategy_challenge.clean_pick",
             "strategy_challenge.lowest_unique_winner",
+            "tribe_challenge.kind_for_round",
+            "tribe_challenge.assign_relay",
+            "tribe_challenge.relay_winner",
+            "tribe_challenge.battle",
+            "turn_controller._tribe_ladder_result",
+            "turn_controller._relay_result",
+            "turn_controller._battle_result",
         ),
     ),
     "idols": (

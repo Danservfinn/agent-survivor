@@ -101,7 +101,8 @@ class StrategyRoundTest(_Base):
         self.assertEqual(stored[players[0]], 1)
         self.assertIsNone(stored[players[1]])
         self.assertIsNone(stored[players[2]])  # out of range
-        self.assertNotIn("1", event["dialogue"].split("players")[0][-3:])  # the event does not reveal picks
+        self.assertNotIn("pick", json.dumps(event["payload"].get("picks") or {}))  # the event does not reveal picks
+        self.assertNotIn("picks", event["payload"])
         self.assertEqual(event["payload"]["challenge_type"], sc.LOWEST_UNIQUE)
 
     def test_ladder_rounds_are_unchanged(self) -> None:

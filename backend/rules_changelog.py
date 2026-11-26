@@ -183,7 +183,7 @@ CHANGES: list[dict[str, Any]] = [
             "Idols: one is hidden at each tribe's camp from round 1, found by searching; the gift idol of rounds 1 and 2 is gone.",
             "Two more models join, Mistral Large 4 and Cohere Command A+, to make twelve. Survivor Index v7 counts only the councils a player's tribe sat at. The public cost cap is $50.",
         ],
-        "fingerprint": "ee38d720d9795d70",
+        "fingerprint": "b4bef11a189029c6",
     },
 ]
 

@@ -36,6 +36,8 @@ TEMPLATE_PATH = Path(__file__).resolve().parent / "report_template.html"
 
 RULES_SOCIAL = "social-game"
 RULES_LEGACY = "legacy"
+# two tribes, swaps and a merge (rules version 14 on): compared only with each other
+RULES_TRIBES = "tribes"
 # seasons with a paid entry: compared only with each other, never with house seasons
 RULES_ENTRY = "entry"
 
@@ -215,7 +217,45 @@ def _load(db: Path) -> dict[str, Any]:
             "spoiled": _rows(conn, "SELECT * FROM SpoiledVotes ORDER BY id"),
             "plans": _rows(conn, "SELECT * FROM PrivatePlans ORDER BY id"),
             "events": _rows(conn, "SELECT * FROM StoryEvents ORDER BY id"),
+            # tribes (seasons from rules version 14): who was in which tribe each
+            # round, and the draw, swaps and merge
+            "tribe_rounds": _optional_rows(conn, "SELECT round, agent_id, tribe FROM TribeRounds ORDER BY id"),
+            "tribe_events": _optional_rows(conn, "SELECT round, kind, payload FROM TribeEvents ORDER BY id"),
         }
+
+
+def _optional_rows(conn: sqlite3.Connection, sql: str) -> list[dict[str, Any]]:
+    """Rows of a table that older season databases do not have."""
+    try:
+        return _rows(conn, sql)
+    except sqlite3.OperationalError:
+        return []
+
+
+def _tribe_round(data: dict[str, Any], rn: int, result: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The tribes as they stood in a round, which one went to council, and
+    any swap or merge that followed it. None for a season without tribes."""
+    rows = [row for row in data.get("tribe_rounds") or [] if row["round"] == rn]
+    if not rows:
+        return None
+    members: dict[str, list[str]] = {}
+    for row in rows:
+        members.setdefault(row["tribe"], []).append(row["agent_id"])
+    tribal = any(tribe != "merged" for tribe in members)
+    payload = _json((result or {}).get("result_payload"), {})
+    after = []
+    for event in data.get("tribe_events") or []:
+        if event["round"] == rn and event["kind"] in ("swap", "merge"):
+            detail = _json(event.get("payload"), {})
+            after.append({"kind": event["kind"], "reason": detail.get("reason"), "tribes": detail.get("tribes"), "players": detail.get("players")})
+    return {
+        "tribal": tribal,
+        "members": {tribe: sorted(ids) for tribe, ids in sorted(members.items())},
+        "winning_tribe": payload.get("winning_tribe") if tribal else None,
+        "losing_tribe": payload.get("losing_tribe") if tribal else None,
+        "decided_by": payload.get("decided_by") if tribal else None,
+        "after": after,
+    }
 
 
 _PROVIDER_TEXT = re.compile(r"\((?:OpenRouter )?HTTP (\d{3}).*$", re.S)
@@ -272,7 +312,23 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
         result = next((r for r in reversed(data["results"]) if r["round"] == rn), None)
         attempts = [a for a in data["attempts"] if a["round"] == rn]
         strategy = _json((result or {}).get("result_payload"), {}) if result else {}
-        if strategy.get("challenge") == "lowest_unique":
+        if strategy.get("challenge") in ("relay", "battlefields"):
+            # a tribe challenge with no ladder standings: the relay's runs, or the battlefield splits
+            challenge = {
+                "type": "tribe_" + strategy["challenge"],
+                "relay": strategy.get("relay"),
+                "solved": strategy.get("solved"),
+                "sat_out": strategy.get("sat_out") or [],
+                "moves": strategy.get("moves"),
+                "fields_won": strategy.get("fields_won"),
+                "member_splits": strategy.get("member_splits"),
+                "difficulties": [],
+                "standings": [],
+                "winner_id": None,
+                "immunity_ids": [],
+                "status": result.get("status"),
+            }
+        elif strategy.get("challenge") == "lowest_unique":
             # a strategy round: sealed number picks, the lowest unique one wins
             challenge = {
                 "type": "lowest_unique",
@@ -319,6 +375,9 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
                 "immunity_ids": _json((result or {}).get("immunity_agent_ids"), []),
                 "status": (result or {}).get("status"),
             }
+            if payload.get("challenge") == "tribe_ladder":
+                challenge["type"] = "tribe_ladder"
+                challenge["tribe_scores"] = payload.get("tribe_scores")
 
         # --- idol
         idol = None
@@ -446,6 +505,8 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
             {
                 "round": rn,
                 "in_play": in_play,
+                # tribes: who was where this round, who went to council, a swap or the merge after it
+                "tribes": _tribe_round(data, rn, result),
                 "challenge": challenge,
                 "idol": idol,
                 "votes": votes_out,
@@ -829,7 +890,9 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
 # ----------------------------------------------------------- cross-season
 
 
-def _rules_of(agents: list[dict[str, Any]]) -> str:
+def _rules_of(agents: list[dict[str, Any]], tribal: bool = False) -> str:
+    if tribal:
+        return RULES_TRIBES
     return RULES_SOCIAL if any(a.get("display_name") for a in agents) else RULES_LEGACY
 
 
@@ -849,13 +912,14 @@ def _season_brief(season_dir: Path) -> dict[str, Any] | None:
         with closing(_connect(db)) as conn:
             game = _rows(conn, "SELECT winner FROM GameState")
             agents = _rows(conn, "SELECT agent_id, display_name FROM Agents")
+            tribal = bool(_optional_rows(conn, "SELECT 1 FROM TribeEvents WHERE kind = 'draw' LIMIT 1"))
             live = conn.execute("SELECT COUNT(*) FROM ChallengeAttempts WHERE provider != 'deterministic'").fetchone()[0]
         stored = _json(_read_text(season_dir / "scorecard.json"), {})
         if game and game[0].get("winner") and live and not stored.get("interrupted"):
             card = score_season(db)
             brief = {
                 "season_id": season_dir.name,
-                "rules": RULES_ENTRY if entry_record(season_dir) else _rules_of(agents),
+                "rules": RULES_ENTRY if entry_record(season_dir) else _rules_of(agents, tribal),
                 "index_version": card.get("index_version"),
                 "rows": card.get("rows") or [],
             }
@@ -956,7 +1020,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         character = {}  # a season from before the tables the character section reads
     for model in models:
         model["character"] = character.get(model["agent_id"])
-    rules = _rules_of(data["agents"])
+    rules = _rules_of(data["agents"], tribal=any(e["kind"] == "draw" for e in data.get("tribe_events") or []))
 
     winner_id = data["game"].get("winner")
     live_attempts = sum(1 for a in data["attempts"] if a.get("provider") in _LIVE_PROVIDERS)

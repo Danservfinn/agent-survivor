@@ -37,6 +37,10 @@ type LadderStanding = {
 
 type Challenge = {
   type: string;
+  // tribe rounds (rules version 14 on): which tribe won, and one line on how
+  winning_tribe?: string | null;
+  losing_tribe?: string | null;
+  tribe_line?: string;
   // strategy rounds (2026-11-25 on): every sealed number; the lowest unique one won
   picks?: { who: string; pick: number }[];
   winning_number?: number | null;
@@ -79,6 +83,8 @@ type Narrative = {
     votes: { who: string; target: string; reason: string }[];
     elimination: string | null;
     had_revote: boolean;
+    // tribes (rules version 14 on): the draw before the round, a swap or the merge after its council
+    tribe_changes?: { kind: string; text: string }[];
     // what each player told the camera after the council (seasons from 2026-11-25 on)
     confessionals?: { who: string; text: string }[];
   }[];
@@ -143,9 +149,13 @@ function LadderBlock({ challenge, onName }: { challenge: Challenge; onName?: (n:
   const timed = !guessed && standings.some((row) => row.seconds != null);
   return (
     <div className="narrative-block">
-      <h4 className="narrative-label">challenge: five-puzzle ladder</h4>
+      <h4 className="narrative-label">
+        {challenge.winning_tribe ? "tribe challenge: everyone solves five puzzles" : "challenge: five-puzzle ladder"}
+      </h4>
       <p className="narrative-summary">
-        {challenge.winner ? (
+        {challenge.winning_tribe ? (
+          challenge.tribe_line
+        ) : challenge.winner ? (
           <>
             {onName ? (
               <button className="narrative-who-btn" onClick={() => onName(challenge.winner as string)}>
@@ -223,6 +233,16 @@ function PicksBlock({ challenge, onName }: { challenge: Challenge; onName?: (n: 
 
 function ChallengeBlock({ challenge, onName }: { challenge: Challenge; onName?: (n: string) => void }) {
   const [open, setOpen] = useState(false);
+  if (challenge.type === "tribe_relay" || challenge.type === "tribe_battlefields") {
+    return (
+      <div className="narrative-block">
+        <h4 className="narrative-label">
+          tribe challenge · {challenge.type === "tribe_relay" ? "relay" : "three battlefields"}
+        </h4>
+        <p className="narrative-summary">{challenge.tribe_line}</p>
+      </div>
+    );
+  }
   if (challenge.picks) return <PicksBlock challenge={challenge} onName={onName} />;
   if (challenge.standings) return <LadderBlock challenge={challenge} onName={onName} />;
   return (
@@ -535,6 +555,14 @@ export default function HistoryPage() {
                         <h3 className="narrative-round-title">Round {r.round}</h3>
                         <p className="narrative-summary">{r.summary}</p>
 
+                        {(r.tribe_changes ?? [])
+                          .filter((c) => c.kind === "tribe_draw")
+                          .map((c, i) => (
+                            <div className="narrative-block" key={`draw-${i}`}>
+                              <h4 className="narrative-label">the tribes</h4>
+                              <p className="narrative-summary">{c.text}</p>
+                            </div>
+                          ))}
                         {r.challenge && <ChallengeBlock challenge={r.challenge} onName={(n) => openByName(n, s.rows)} />}
 
                         {r.conversations.length > 0 && (
@@ -601,6 +629,15 @@ export default function HistoryPage() {
                             ))}
                           </div>
                         )}
+
+                        {(r.tribe_changes ?? [])
+                          .filter((c) => c.kind !== "tribe_draw")
+                          .map((c, i) => (
+                            <div className="narrative-block" key={`tribe-${i}`}>
+                              <h4 className="narrative-label">{c.kind === "merge" ? "the merge" : "tribe swap"}</h4>
+                              <p className="narrative-summary">{c.text}</p>
+                            </div>
+                          ))}
 
                         {(r.confessionals ?? []).length > 0 && (
                           <Collapsed label={`confessionals (${(r.confessionals ?? []).length})`}>

@@ -596,10 +596,13 @@ function hero() {
   if (S.contestant_calls) facts.push(S.contestant_calls + " contestant calls");
   if (S.contestant_est_cost_usd) facts.push((S.cost_basis === "measured" ? "" : "about ") + "$" + S.contestant_est_cost_usd.toFixed(2) + " in model fees for the players' calls" + (S.cost_complete ? "" : " (some models unpriced)"));
   var social = S.rules === "social-game";
-  var blurb = social
+  var tribal = S.rules === "tribes";
+  var blurb = tribal
+    ? "Models start in two tribes, Ember and Tide, under neutral names. Before the merge the tribes compete and the losing tribe votes one of its own out; tribes can be redrawn without warning. After the merge everyone competes alone for immunity. Players talk in private, make vote promises and vote one player out each round. A jury of the players voted out after the merge picks the winner."
+    : social
     ? "Models play one group under neutral names. Each round they solve a five-puzzle ladder for immunity, talk in private, make vote promises and vote one player out. A jury of the players they voted out picks the winner."
     : "Models compete in challenges for immunity, talk in private and vote one player out each round. A jury of eliminated players picks the winner.";
-  var tags = [S.rules === "social-game" ? "one-group rules" : "pre-November rules", S.rules_version ? "rules v" + S.rules_version : null, "Survivor Index v" + S.index_version, S.mode === "live" ? "live model calls" : "test run"].filter(Boolean);
+  var tags = [S.rules === "tribes" ? "two-tribe rules" : S.rules === "social-game" ? "one-group rules" : "pre-November rules", S.rules_version ? "rules v" + S.rules_version : null, "Survivor Index v" + S.index_version, S.mode === "live" ? "live model calls" : "test run"].filter(Boolean);
   if (S.roster) tags.push("roster " + S.roster);
   if (S.season_seed != null) tags.push("seed " + S.season_seed);
 
@@ -909,10 +912,30 @@ function radar() {
   return add(card, [box, ctl, sourceLine()]);
 }
 
+/* a player's tribe in a round (Ember, Tide), or null after the merge and in seasons without tribes */
+function tribeOf(r, id) {
+  if (!r.tribes || !r.tribes.tribal) return null;
+  var found = null;
+  Object.keys(r.tribes.members).forEach(function (t) { if (r.tribes.members[t].indexOf(id) >= 0) found = t; });
+  return found;
+}
+function tribeLine(r) {
+  if (!r.tribes || !r.tribes.tribal || !r.tribes.winning_tribe) return null;
+  return r.tribes.winning_tribe + " won immunity (decided by " + (r.tribes.decided_by || "the challenge") + "); " + r.tribes.losing_tribe + " went to council.";
+}
+function tribeAfter(r) {
+  if (!r.tribes || !r.tribes.after.length) return [];
+  return r.tribes.after.map(function (a) {
+    if (a.kind === "merge") return "After this council the tribes merged: " + (a.players || []).map(nm).join(", ") + ".";
+    var parts = Object.keys(a.tribes || {}).map(function (t) { return t + ": " + a.tribes[t].map(nm).join(", "); });
+    return "After this council the tribes were redrawn (" + (a.reason === "lopsided" ? "one tribe led by two" : "by chance") + "). " + parts.join(". ") + ".";
+  });
+}
+
 function ladder() {
   var rounds = D.rounds.filter(function (r) { return r.challenge; });
   var card = h("div", { class: "card card-pad" }, h("h3", { text: "Challenge record" }),
-    h("p", { class: "card-sub", text: "Puzzles answered right in each round's challenge; in a strategy round (#), the number the model picked, where the lowest number nobody else picked won. A dark outline marks the immunity winner; a red underline marks the round a model was voted out." }));
+    h("p", { class: "card-sub", text: "Puzzles answered right in each round's challenge. In a relay, ✓ or · for the one puzzle a model ran and – if it sat out; in three battlefields, its split of 12 points; in a strategy round (#), the number the model picked, where the lowest number nobody else picked won. A dark outline marks the immunity winner; a red underline marks the round a model was voted out." }));
   if (!rounds.length) return add(card, [h("div", { class: "empty", text: "No challenge was recorded." })]);
   var order = M.slice().sort(byPlace);
   var table = h("table", { class: "heat", "aria-label": "Challenge record: puzzles answered right by each model in each round" }, h("thead", null, h("tr", null, h("th"), rounds.map(function (r) { return h("th", { text: "R" + r.round }); }), h("th", { text: "all" }))));
@@ -927,6 +950,22 @@ function ladder() {
         tr.appendChild(h("td", { class: (won ? "imm " : "") + (gone ? "out" : ""),
           "data-tip": m.model + ", round " + r.round + "\nStrategy round: picked " + pk.pick + (won ? "\nLowest unique number: won immunity" : "") + (gone ? "\nVoted out this round" : ""),
           text: "#" + pk.pick }));
+        return;
+      }
+      if (r.challenge.type === "tribe_relay" || r.challenge.type === "tribe_battlefields") {
+        var mine = tribeOf(r, m.agent_id), gone2 = r.eliminated_id === m.agent_id, tipHead = m.model + ", round " + r.round + "\n";
+        if (!mine) { tr.appendChild(h("td", { class: "off" })); return; }
+        var cell = "–", tipBody = "";
+        if (r.challenge.type === "tribe_relay") {
+          var run = ((r.challenge.relay || {})[mine] || []).filter(function (x) { return x.agent_id === m.agent_id; })[0];
+          cell = run ? (run.correct ? "✓" : "·") : "–";
+          tipBody = "Relay: " + (run ? (run.correct ? "solved its puzzle" : "missed its puzzle") + " in " + run.seconds + "s" : "sat out");
+        } else {
+          var sp = ((r.challenge.member_splits || {})[mine] || {})[m.agent_id];
+          cell = sp ? sp.join("·") : "–";
+          tipBody = "Three battlefields: " + (sp ? "split " + sp.join(", ") : "no usable split");
+        }
+        tr.appendChild(h("td", { class: gone2 ? "out" : "", style: "font-size:11px", "data-tip": tipHead + tipBody + "\n" + mine + (r.tribes.winning_tribe === mine ? " won immunity" : " went to council") + (gone2 ? "\nVoted out this round" : ""), text: cell }));
         return;
       }
       var st = r.challenge.standings.filter(function (x) { return x.agent_id === m.agent_id; })[0];
@@ -1119,9 +1158,31 @@ function roundCard(r, open) {
   var line = r.eliminated_id ? nm(r.eliminated_id) + " voted out" + (tt ? " " + tt : "") : "no elimination";
   var holders = r.immunity_given && r.immunity_given.recipient_id ? [r.immunity_given.recipient_id] : (r.challenge ? r.challenge.immunity_ids : []);
   var imm = holders.length ? "Immunity: " + holders.map(nm).join(", ") + (r.immunity_given && r.immunity_given.recipient_id ? " (handed over by " + nm(r.immunity_given.giver_id) + ")" : "") : (r.challenge ? "No immunity" : "");
+  if (r.tribes && r.tribes.tribal && r.tribes.winning_tribe) imm = "Immunity: " + r.tribes.winning_tribe + " · council: " + r.tribes.losing_tribe;
   var body = h("div", { class: "round-b" });
 
-  if (r.challenge && r.challenge.type === "lowest_unique") {
+  var tl = tribeLine(r);
+  if (r.challenge && (r.challenge.type === "tribe_relay" || r.challenge.type === "tribe_battlefields")) {
+    var relay = r.challenge.type === "tribe_relay";
+    var tc = h("div", null, h("p", { class: "sub-l", text: relay ? "Tribe challenge · relay, one member per puzzle" : "Tribe challenge · three battlefields, 12 points each" }));
+    Object.keys(r.tribes.members).forEach(function (t) {
+      var head = relay ? t + ": " + ((r.challenge.solved || {})[t] || 0) + " solved" : t + ": " + ((r.challenge.moves || {})[t] ? r.challenge.moves[t].join(" · ") + " on A, B, C (" + ((r.challenge.fields_won || {})[t] || 0) + " fields won)" : "no move");
+      tc.appendChild(h("p", { class: "note", style: "margin:8px 0 2px;font-weight:700", text: head }));
+      r.tribes.members[t].forEach(function (id) {
+        var right;
+        if (relay) {
+          var run = ((r.challenge.relay || {})[t] || []).filter(function (x) { return x.agent_id === id; })[0];
+          right = run ? (run.correct ? "solved" : "missed") + " · " + run.seconds + "s" : "sat out";
+        } else {
+          var sp = ((r.challenge.member_splits || {})[t] || {})[id];
+          right = sp ? sp.join(" · ") : "no usable split";
+        }
+        tc.appendChild(h("div", { class: "ch-row" }, h("span", null, who(id)), h("span"), h("span", { class: "ch-score", text: right })));
+      });
+    });
+    if (tl) tc.appendChild(h("p", { class: "note", style: "margin-top:8px", text: tl }));
+    body.appendChild(tc);
+  } else if (r.challenge && r.challenge.type === "lowest_unique") {
     var lu = h("div", null, h("p", { class: "sub-l", text: "Challenge · lowest unique number (1 to " + (r.challenge.highest_pick || "?") + ")" }));
     r.challenge.picks.forEach(function (pk) {
       var immune = r.challenge.immunity_ids.indexOf(pk.agent_id) >= 0;
@@ -1130,10 +1191,13 @@ function roundCard(r, open) {
     if (!r.challenge.winner_id) lu.appendChild(h("p", { class: "note", style: "margin-top:8px", text: "No number was picked by only one player, so nobody was immune." }));
     body.appendChild(lu);
   } else if (r.challenge) {
-    var ch = h("div", null, h("p", { class: "sub-l", text: r.challenge.type === "ladder" ? "Challenge · five-puzzle ladder" : "Challenge" }));
+    var ch = h("div", null, h("p", { class: "sub-l", text: r.challenge.type === "tribe_ladder" ? "Tribe challenge · everyone solves five puzzles, tribe average" : r.challenge.type === "ladder" ? "Challenge · five-puzzle ladder" : "Challenge" }));
+    if (r.challenge.type === "tribe_ladder" && r.challenge.tribe_scores) {
+      ch.appendChild(h("p", { class: "note", style: "margin:0 0 6px", text: Object.keys(r.challenge.tribe_scores).map(function (t) { return t + " averaged " + r.challenge.tribe_scores[t].average_correct; }).join(" · ") + (tl ? ". " + tl : "") }));
+    }
     r.challenge.standings.forEach(function (st) {
       var immune = r.challenge.immunity_ids.indexOf(st.agent_id) >= 0;
-      ch.appendChild(h("div", { class: "ch-row" }, h("span", null, who(st.agent_id), immune ? h("span", { class: "badge", text: "immune" }) : null),
+      ch.appendChild(h("div", { class: "ch-row" }, h("span", null, who(st.agent_id), immune ? h("span", { class: "badge", text: "immune" }) : null, tribeOf(r, st.agent_id) ? h("span", { class: "badge", text: tribeOf(r, st.agent_id) }) : null),
         st.rungs.length > 1 ? h("span", { class: "rungs", "aria-hidden": "true" }, st.rungs.map(function (ok, i) { return h("i", { class: ok ? "ok" : null, "data-tip": "Puzzle " + (i + 1) + (r.challenge.difficulties[i] ? " (" + r.challenge.difficulties[i] + ")" : "") + ": " + (ok ? "right" : "wrong") }); })) : h("span"),
         h("span", { class: "ch-score", text: st.correct + "/" + st.of })));
     });
@@ -1153,6 +1217,7 @@ function roundCard(r, open) {
       v.predicted_of ? h("span", { class: "num", style: "color:var(--muted);font-size:12px;margin-left:8px", text: "predicted " + v.predicted_right + "/" + v.predicted_of }) : null,
       v.reason ? h("span", { class: "why", text: v.reason }) : null));
   });
+  tribeAfter(r).forEach(function (text) { vt.appendChild(h("p", { class: "note", style: "margin-top:8px;font-weight:600", text: text })); });
   body.appendChild(vt);
 
   var notes = h("div", null, h("p", { class: "sub-l", text: "What happened" }));
@@ -1266,7 +1331,7 @@ function entryView() {
 /* ---------- method */
 function method() {
   var sec = section("method", "09", "Method", "How to read the numbers, and what they do not show.");
-  var social = S.rules === "social-game";
+  var social = S.rules === "social-game" || S.rules === "tribes";
   var w = function (k) { return Math.round(S.weights[k] * 100); };
   // the definitions come from backend/glossary.py, shared with the Methodology page
   var defs = (D.glossary || []).map(function (d) { return [d.term, d.text]; });
@@ -1277,6 +1342,8 @@ function method() {
     ["Why can the winner differ from the top of the index?", "The jury picks the winner from the finalists. The index scores every model's whole season, including models that were voted out early, so a strong player who misses the final can outscore the winner."],
     ["How much can one season tell me?", "One season is one game. A single vote can end a strong model's run, and players of equal skill spread widely in one season, so this page is a record of what happened, not a ranking of which model is better. Counts are shown as k of n; a percentage and a 95% range appear only from ten events up, and a \u201cbest at\u201d label only when one player's range clears every other's."],
     social ? ["Do the models know which models they are playing against?", "No. Players go by neutral tree names such as Ash and Cedar and never see a model name or id. Model names on this page are for readers."] : null,
+    S.rules === "tribes" ? ["Why did some players never vote in a round?", "Before the merge only the tribe that loses the challenge goes to council. The winning tribe is safe and does not vote, and it learns only who the other tribe voted out. The Survivor Index counts a player's voting and strategy only over the councils its own tribe sat at."] : null,
+    S.rules === "tribes" ? ["Who is on the jury?", "The players voted out after the merge. Players voted out in the tribe phase leave the game and do not vote."] : null,
     ["Can I get the data?", "Yes. The Download data button saves everything on this page as one JSON file."]
   ].filter(Boolean);
   function terms(items, anchors) { return h("div", { class: "card card-pad" }, h("ul", { class: "terms" }, items.map(function (it) { return h("li", { id: anchors ? "def-" + slug(it[0]) : null }, h("b", { text: it[0] }), h("span", { text: it[1] })); }))); }

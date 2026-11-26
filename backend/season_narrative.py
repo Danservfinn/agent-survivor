@@ -136,6 +136,18 @@ def season_narrative(season_id: str) -> dict[str, Any]:
                         payload = json.loads(e["payload"] or "{}")
                         winners = payload.get("immunity_agent_ids") or []
                         immunity = [names.get(w, w) for w in winners]
+                        if payload.get("challenge_type") in ("tribe_relay", "tribe_battlefields"):
+                            # a tribe challenge without ladder scores: one line says who won and how
+                            challenge = {
+                                "type": payload["challenge_type"],
+                                "winner": None,
+                                "winner_id": "",
+                                "immunity": [],
+                                "winning_tribe": payload.get("winning_tribe"),
+                                "losing_tribe": payload.get("losing_tribe"),
+                                "tribe_line": _swap_names(str(payload.get("result_line") or e["dialogue"] or ""), aliases),
+                            }
+                            break
                         if payload.get("challenge_type") == "lowest_unique":
                             # a strategy round: everyone's sealed number, lowest unique wins
                             winner_id = payload.get("winning_agent_id")
@@ -161,6 +173,13 @@ def season_narrative(season_id: str) -> dict[str, Any]:
                             winner_id = payload.get("winning_agent_id")
                             challenge = {
                                 "type": "ladder",
+                                # a tribe ladder: which tribe won, beside every player's score
+                                **(
+                                    {"winning_tribe": payload.get("winning_tribe"), "losing_tribe": payload.get("losing_tribe"),
+                                     "tribe_line": f"{payload.get('winning_tribe')} won immunity; {payload.get('losing_tribe')} went to council."}
+                                    if payload.get("winning_tribe")
+                                    else {}
+                                ),
                                 "winner": names.get(winner_id, winner_id) if winner_id else None,
                                 "winner_id": winner_id or "",
                                 "immunity": immunity,
@@ -197,7 +216,7 @@ def season_narrative(season_id: str) -> dict[str, Any]:
                     break
 
             # older seasons: every attempt, who tried, how fast, who solved first
-            if challenge is not None and challenge.get("type") not in ("ladder", "lowest_unique"):
+            if challenge is not None and challenge.get("type") not in ("ladder", "lowest_unique", "tribe_relay", "tribe_battlefields"):
                 attempts = conn.execute(
                     """
                     SELECT a.agent_id, a.is_correct, a.response_ms, a.answer,
@@ -303,9 +322,17 @@ def season_narrative(season_id: str) -> dict[str, Any]:
             if elimination:
                 summary_parts.append(f"{elimination} voted out")
 
+            # tribes: the draw before the round, a swap or the merge after its council
+            tribe_changes = [
+                {"kind": e["kind"], "text": _swap_names(_clean(e["dialogue"] or ""), aliases)}
+                for e in events
+                if e["kind"] in ("tribe_draw", "tribe_swap", "merge")
+            ]
+
             rounds.append(
                 {
                     "round": rn,
+                    "tribe_changes": tribe_changes,
                     "summary": ". ".join(summary_parts) + "." if summary_parts else "",
                     "immunity": immunity,
                     "challenge": challenge,

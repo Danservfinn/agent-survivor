@@ -100,8 +100,8 @@ class TwoSeasonsTest(_Seasons):
         self.assertEqual(owl["summary"]["seasons"], 1)
         self.assertEqual(len(owl["recent"]), 1)
         line = owl["recent"][0]
-        self.assertEqual(line["of"], 10)
-        self.assertIn(line["place"], range(1, 11))
+        self.assertEqual(line["of"], 12)
+        self.assertIn(line["place"], range(1, 13))
         # only public facts
         self.assertEqual(set(line), {"season", "version", "place", "of", "won", "reached_final", "voted_out_in_round",
                                      "votes_against_when_out", "immunity_wins", "jury_votes", "pacts_betrayed"})

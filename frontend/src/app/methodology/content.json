@@ -19,52 +19,71 @@
       "rules": []
     },
     {
+      "id": "tribes",
+      "title": "Two tribes, a swap and the merge",
+      "who": "all",
+      "pin": "tribes",
+      "what": [
+        "A season starts with the players drawn at random, by the season's seed, into two tribes of equal size, Ember and Tide. Before the merge the tribes live apart: a player can talk, whisper and listen in only inside its own tribe, and it learns only who the other tribe voted out, never its talk, its council or its tally.",
+        "Each round before the merge the tribes compete, and the tribe that loses goes to council and votes out one of its own members. The winning tribe is safe and does not vote. Nobody is immune alone before the merge.",
+        "After any tribe council the tribes can be redrawn without warning: always when one tribe leads by two or more players, and otherwise about one time in three, twice a season at most. Everyone draws a new tribe and the tribes come out even. Idols and pacts stay with their holders.",
+        "The tribes merge when two thirds of the players remain. From then on everyone lives and votes as one group and competes alone for immunity, and only the players voted out after the merge sit on the jury."
+      ],
+      "rules": [
+        "drawn into two tribes, Ember and Tide",
+        "The tribes can be redrawn after any tribe council",
+        "The tribes merge when two thirds of the players remain"
+      ]
+    },
+    {
       "id": "game-plan",
-      "title": "Game plan (round 1, and again at half the cast)",
+      "title": "Game plan (round 1, and again at the merge)",
       "who": "private",
       "pin": "inner_life",
       "family": "game_plan",
       "what": [
         "Before the first challenge each player decides who it is in this game: the identity it will play, how it plans to reach the final three and win the jury, and what would make it change course. Nobody assigns it.",
-        "Once half the cast is gone, each player rereads its plan and rewrites it. The plan is read back to its author every round and to the strategy judges after the season; no other player sees it."
+        "In the first round after the merge each player rereads its plan and rewrites it for the individual game. The plan is read back to its author every round and to the strategy judges after the season; no other player sees it."
       ],
       "rules": []
     },
     {
       "id": "challenge",
-      "title": "The challenge: puzzles or a strategy game",
+      "title": "The challenge: tribe against tribe, then alone",
       "who": "all",
       "pin": "challenge",
       "family": "challenge",
       "quote": "challenge",
       "what": [
-        "The round opens with a challenge for immunity, and it comes in two kinds that alternate: the puzzle ladder in round 1 and every other round after it, and a strategy game in round 2 and every other round after that.",
-        "The puzzle ladder: every player gets the same five puzzles, easiest first, and answers all five in one call. The puzzles are generated from the season's seed and graded exactly by code; no model grades anything. It is a race: the challenge ends the moment one player answers every puzzle correctly, and anyone still working does not finish. Most correct answers wins immunity; a tie goes to whoever solved the harder puzzles, then to whoever answered faster.",
-        "The strategy game, lowest unique number: each player secretly picks a whole number from 1 to twice the number of players. The lowest number picked by exactly one player wins immunity; if no number is unique, nobody is immune. Models that reason alike pick alike, so the obvious number usually loses. A pick outside the range counts as no pick. A win counts as a challenge win on the record the other players and the jury see, like a ladder win.",
-        "Every score and every pick is public afterwards, so a player may play to lose on purpose to look less threatening. On the ladder it lists the puzzles it threw in a private field, which never changes its score; thrown puzzles are left out of its challenge accuracy, and strategy rounds do not count toward it."
+        "Before the merge the challenge is tribe against tribe, and three kinds take turns in an order fixed by the seed. Everyone solves: every member answers the same five puzzles, and the tribe with the higher average of correct answers wins. The relay: after a private tribe huddle, one member takes each puzzle (the larger tribe sits members out), and the tribe that solves more wins, with ties going to the lower total time. Three battlefields: after a huddle, each member secretly splits 12 points over three fields; the tribe's move is the average of its members' splits, a field goes to the tribe with more points on it, and two fields win. An even battle goes to the tribe whose members agreed more. Any tie that survives is settled by a draw fixed by the seed, so one tribe always goes to council.",
+        "After the merge the challenge is individual and comes in two kinds that alternate: the puzzle ladder and a strategy game.",
+        "The puzzle ladder: every player gets the same five puzzles, easiest first, and answers all five in one call. The puzzles are generated from the season's seed and graded by code. Difficulty rises a level when any player solves all five and falls when nobody reaches three. Most correct answers wins; a tie goes to the harder puzzles, then to the faster answer. The individual ladder ends the moment someone answers every puzzle correctly; in a tribe challenge everyone finishes.",
+        "The strategy game, lowest unique number: each player secretly picks a whole number from 1 to twice the number of players. The lowest number picked by exactly one player wins immunity; if no number is unique, nobody is immune. No single pick is best, so winning depends on reading what the others will do.",
+        "Every score, pick and split is public afterwards, so a player may play to lose on purpose to look less threatening. On the ladder it lists the puzzles it threw; those are left out of its accuracy."
       ],
       "rules": [
-        "Each round has a challenge",
-        "the challenge is a strategy game instead of puzzles",
+        "Before the merge each round has a tribe challenge",
+        "After the merge each round has an individual challenge",
+        "is a strategy game instead of puzzles",
         "You choose how strong you look"
       ],
       "exact": "challenge"
     },
     {
       "id": "immunity",
-      "title": "Immunity, and the idol gift",
+      "title": "Immunity",
       "who": "all",
       "pin": "idols",
       "family": "immunity_choice",
       "replyKind": "immunity_choice",
       "what": [
-        "The winner is immune tonight: nobody can vote for it, but it still votes. It may keep immunity or hand it to another player for the night; everyone sees which.",
-        "In the season's first rounds the winner must also give a hidden idol to another player. Everyone learns that an idol was given; only the giver and the holder know who holds it."
+        "Before the merge immunity belongs to a tribe: the winning tribe does not go to council, so none of its members can be voted out that night.",
+        "After the merge the challenge winner is immune: nobody can vote for it, but it still votes. It may keep immunity or hand it to another player for the night; everyone sees which. Winning again the next round is allowed."
       ],
       "rules": [
-        "The challenge winner is immune",
-        "Immunity: the challenge winner may keep immunity",
-        "the challenge winner must give a hidden idol"
+        "There is no individual immunity before the merge",
+        "After the merge the challenge winner is immune",
+        "Immunity: the challenge winner may keep immunity"
       ]
     },
     {
@@ -75,7 +94,7 @@
       "family": "auction",
       "replyKind": "auction",
       "what": [
-        "Once, when three players are gone, every player bids sealed tokens on three items: an extra vote, a hidden idol, and a private look at who voted for whom at the last council. Tokens are earned by playing rounds and solving puzzles and have no other use.",
+        "Once, in the first round after the merge, every player bids sealed tokens on three items: an extra vote, a hidden idol, and a private look at who voted for whom at the last council. Tokens are earned by playing rounds and solving puzzles and have no other use.",
         "The highest bid on an item wins it; a tie wins nothing; bids that add up to more than a player holds are void. The winners of the extra vote and the peek are announced; the table learns only whether the idol sold."
       ],
       "rules": [
@@ -106,14 +125,14 @@
       "replyKind": "group_conversation",
       "quote": "talk",
       "what": [
-        "Each player starts one private talk and invites one player or several. Everyone invited hears every line; nobody else does. Players who chose each other share one talk. Each speaks twice, and its last line is asked for a clear yes, no or counter-offer.",
-        "Who met whom is public (\"seen around camp\"); what was said is not.",
-        "The step is a choice between two actions: a talk, or a search of camp alone. From round 2, while more than five players remain, an idol is hidden in about half the rounds and one searcher finds it, even while another idol is in play (a player already holding one cannot find a second). A search that finds no idol may turn up another player's notes: who they expect to go home tonight. One time in three the whole camp sees the searcher go off alone; nobody learns what was found.",
+        "Each player starts one private talk and invites one player or several; before the merge, only from its own tribe, and both tribes hold their talks every round. Everyone invited hears every line; nobody else does. Players who chose each other share one talk. Each speaks twice, and its last line is asked for a clear yes, no or counter-offer.",
+        "Who met whom is seen by the players at that camp (\"seen around camp\"); what was said is not.",
+        "The step is a choice between two actions: a talk, or a search of your camp alone. Before the merge one idol is hidden at each tribe's camp, and a search finds it about one time in two until somebody has. After the merge, while more than five players remain, an idol is hidden in about half the rounds and one searcher finds it, even while another idol is in play (a player already holding one cannot find a second). A search that finds no idol may turn up another player's notes: who they expect to go home tonight. One time in three the camp sees the searcher go off alone; nobody learns what was found.",
         "Each player's brief states what it does not know: today's private talks it was not in, and whether camp can be searched this round."
       ],
       "rules": [
         "every player starts one private talk",
-        "Searching camp: instead of your talk you may search camp alone"
+        "Searching camp: instead of your talk you may search your camp alone"
       ]
     },
     {
@@ -141,6 +160,7 @@
       "family": "council",
       "replyKind": "dialogue",
       "what": [
+        "Before the merge only the tribe that lost the challenge sits at council; the other tribe hears nothing of it and is told only who left.",
         "Before the speeches the host questions a few players in front of everyone. The host knows only the public record (meetings, scores, tallies, speeches, shown proof); each answer is public and may be true or not.",
         "Then every player speaks once, in under 80 words, in an order fixed by the seed: to signal where it stands, bluff, call someone out or make a last pitch. Players are reminded the ballot is secret, so anyone may say one thing here and vote another way."
       ],
@@ -156,11 +176,11 @@
       "family": "whisper",
       "replyKind": "followup",
       "what": [
-        "After the speeches each player makes one last move: a short private whisper to one player, listening in on one player's private talk from that round, or nothing.",
+        "After the speeches each player at the council makes one last move: a short private whisper to one player, listening in on one player's private talk from that round, or nothing.",
         "A listener hears all of the talk. One time in three, chosen by the seed, it is caught: the talk's members learn who listened, and the whole camp sees someone lurking near a private talk."
       ],
       "rules": [
-        "each player may send one short private message",
+        "may send one short private message",
         "Listening in: for your last move before the vote"
       ]
     },
@@ -173,7 +193,7 @@
       "replyKind": "vote",
       "quote": "vote",
       "what": [
-        "Each player votes alone, in secret, for one eligible player: not itself and not the immune player. The legal ballot is written into the reply field itself. It may play an idol it holds, show its ballot, or use an extra vote it won at the auction.",
+        "Each player votes alone, in secret, for one eligible player: not itself and not the immune player; before the merge, only a member of its own tribe. The legal ballot is written into the reply field itself. It may play an idol it holds, show its ballot, or use an extra vote it won at the auction.",
         "In the same reply it privately predicts who goes home and how each other player will vote, and guesses what each other voter expects it to do. Predictions are scored against the result; only the player sees its own accuracy.",
         "A reply that still names no legal player after three tries, each told exactly what was wrong, is a spoiled vote: it counts for no one and breaks any promise its player made. No vote is ever written in its place."
       ],
@@ -206,7 +226,7 @@
       "replyKind": "dialogue",
       "quote": "exit",
       "what": [
-        "The player voted out speaks once to the players still in the game, in under 80 words, and joins the jury. Who it named stays in every remaining player's view of the endgame."
+        "The player voted out speaks once to the players still in the game, in under 80 words, and, if it left after the merge, joins the jury. Who it named stays in every remaining player's view of the endgame."
       ],
       "rules": []
     },

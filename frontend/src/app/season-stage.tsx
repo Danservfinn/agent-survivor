@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Avatar, Campfire, CirclePlayer, FIRE_CIRCLE, FIRE_FINALE, H, JURY_BOX, Point, Torch, W, juryLines, seatLayout } from "./season-circle";
+import { Avatar, CAMP_LABEL, Campfire, CirclePlayer, FIRE_CIRCLE, FIRE_FINALE, H, JURY_BOX, Point, TRIBE_COLOR, Torch, W, campLayout, juryLines, seatLayout, seatScale } from "./season-circle";
 import { orgColor } from "./score-table";
 
 /* ---------------------------------------------------------------- data */
@@ -15,9 +15,21 @@ export type StageReport = {
   models: { agent_id: string; model: string; model_id?: string | null; alias?: string | null }[];
   rounds: {
     round: number;
+    /* tribes (rules version 14 on): who was where, who won, a swap or the merge after the council */
+    tribes?: {
+      tribal: boolean;
+      members: Record<string, string[]>;
+      winning_tribe: string | null;
+      losing_tribe: string | null;
+      decided_by: string | null;
+      after: { kind: string; reason: string | null; tribes: Record<string, string[]> | null; players: string[] | null }[];
+    } | null;
     challenge: {
+      type?: string;
       standings: { agent_id: string; correct: number | null; of: number }[];
       immunity_ids: string[];
+      relay?: Record<string, { agent_id: string; correct: boolean; seconds: number }[]> | null;
+      member_splits?: Record<string, Record<string, number[] | null>> | null;
     } | null;
     idol: { giver_id: string | null; recipient_id: string | null } | null;
     talks: { kind: string; participants: string[]; lines: { agent_id: string | null; text: string }[] }[];
@@ -44,7 +56,7 @@ type Quote = { who: string; context: string; to?: string; text: string };
 /** One moment of the animation. */
 type Beat = {
   round: number | null; // null for the finale
-  kind: "plan" | "challenge" | "idol" | "talk" | "vote" | "revote" | "promises" | "out" | "jury" | "pitch" | "verdict";
+  kind: "plan" | "tribe" | "challenge" | "idol" | "talk" | "vote" | "revote" | "promises" | "out" | "jury" | "pitch" | "verdict";
   label: string;
   caption: string;
   quotes: Quote[];
@@ -54,6 +66,8 @@ type Beat = {
   badges?: Record<string, string>;
   bubbles?: { id: string; text: string }[];
   immune?: string[];
+  /* before the merge: the two camps, so each tribe sits on its own side */
+  camps?: Record<string, string[]>;
   thinking?: boolean;
   finale?: boolean;
   winner?: string | null;
@@ -85,10 +99,30 @@ export function buildBeats(report: StageReport): Beat[] {
   const beats: Beat[] = [];
   const out: string[] = [];
 
+  let drawn = false;
   for (const r of report.rounds) {
     const active = report.models.map((m) => m.agent_id).filter((id) => !out.includes(id));
-    const immune = r.challenge?.immunity_ids ?? [];
-    const base = { round: r.round, out: [...out] };
+    const tribal = r.tribes?.tribal ? r.tribes : null;
+    const camps = tribal ? tribal.members : undefined;
+    // before the merge the winning tribe is safe; after it, the challenge winner
+    const immune = tribal ? (tribal.winning_tribe ? tribal.members[tribal.winning_tribe] ?? [] : []) : r.challenge?.immunity_ids ?? [];
+    const base = { round: r.round, out: [...out], camps };
+    const campLine = (members: Record<string, string[]>) =>
+      Object.keys(members)
+        .map((t) => `${t}: ${list(members[t])}`)
+        .join(". ");
+
+    if (tribal && !drawn) {
+      drawn = true;
+      beats.push({
+        ...base,
+        kind: "tribe",
+        label: "Tribes",
+        caption: `${active.length} players are drawn into two tribes. ${campLine(tribal.members)}. The tribes live apart until the merge.`,
+        quotes: [],
+        ms: 5200,
+      });
+    }
 
     beats.push({
       ...base,
@@ -100,7 +134,29 @@ export function buildBeats(report: StageReport): Beat[] {
       ms: 2800,
     });
 
-    if (r.challenge) {
+    if (r.challenge && tribal) {
+      const badges: Record<string, string> = {};
+      const kind = r.challenge.type;
+      r.challenge.standings.forEach((s) => {
+        if (s.correct != null) badges[s.agent_id] = `${s.correct}/${s.of}`;
+      });
+      Object.values(r.challenge.relay ?? {}).forEach((runs) => runs.forEach((run) => (badges[run.agent_id] = run.correct ? "solved" : "missed")));
+      Object.values(r.challenge.member_splits ?? {}).forEach((splits) =>
+        Object.entries(splits).forEach(([id, split]) => {
+          if (split) badges[id] = split.join("·");
+        }),
+      );
+      const what =
+        kind === "tribe_relay"
+          ? "a relay, one member per puzzle"
+          : kind === "tribe_battlefields"
+            ? "three battlefields, each member splitting 12 points"
+            : "every member solves the same five puzzles";
+      const caption = tribal.winning_tribe
+        ? `Tribe challenge: ${what}. ${tribal.winning_tribe} wins immunity, decided by ${tribal.decided_by ?? "the challenge"}. ${tribal.losing_tribe} goes to council and must vote one of its own out.`
+        : `Tribe challenge: ${what}.`;
+      beats.push({ ...base, kind: "challenge", label: "Tribe challenge", caption, quotes: [], badges, immune, ms: 5200 });
+    } else if (r.challenge) {
       const badges: Record<string, string> = {};
       r.challenge.standings.forEach((s) => {
         if (s.correct != null) badges[s.agent_id] = `${s.correct}/${s.of}`;
@@ -244,6 +300,7 @@ export function buildBeats(report: StageReport): Beat[] {
       beats.push({
         round: r.round,
         out: [...out],
+        camps,
         kind: "out",
         label: "Out",
         caption: `${tagged(r.eliminated_id)} is voted out${counts.length > 1 ? `, ${counts.join(" to ")}` : ""}.`,
@@ -252,6 +309,32 @@ export function buildBeats(report: StageReport): Beat[] {
         bubbles: r.exit_words ? [{ id: r.eliminated_id, text: clip(r.exit_words, BUBBLE_CHARS) }] : [],
         ms: 5200,
       });
+    }
+
+    // after a tribe council: a swap (everyone redraws) or the merge
+    for (const change of r.tribes?.after ?? []) {
+      if (change.kind === "swap" && change.tribes) {
+        beats.push({
+          round: r.round,
+          out: [...out],
+          camps: change.tribes,
+          kind: "tribe",
+          label: "Swap",
+          caption: `The tribes are redrawn${change.reason === "lopsided" ? " because one tribe led by two" : ", without warning"}. ${campLine(change.tribes)}.`,
+          quotes: [],
+          ms: 5600,
+        });
+      } else if (change.kind === "merge") {
+        beats.push({
+          round: r.round,
+          out: [...out],
+          kind: "tribe",
+          label: "Merge",
+          caption: `The tribes merge. ${(change.players ?? []).length} players are one group now: from here everyone competes alone for immunity, and everyone voted out joins the jury.`,
+          quotes: [],
+          ms: 5600,
+        });
+      }
     }
   }
 
@@ -263,7 +346,7 @@ export function buildBeats(report: StageReport): Beat[] {
       out: [...out],
       kind: "jury",
       label: "Jury",
-      caption: `The finale. The ${jurors.length || out.length} players voted out become the jury and question the final ${f.finalist_ids.length}: ${list(
+      caption: `The finale. The ${jurors.length || out.length} players voted out${drawn ? " after the merge" : ""} become the jury and question the final ${f.finalist_ids.length}: ${list(
         f.finalist_ids,
       )}.`,
       quotes: [],
@@ -360,8 +443,16 @@ export function SeasonStage({ report }: { report: StageReport }) {
   const finalists = report.finale?.finalist_ids?.length
     ? report.finale.finalist_ids
     : players.map((p) => p.id).filter((id) => !elimOrder.includes(id));
-  const layout = seatLayout(players, elimOrder, finalists);
-  const at = (id: string): Point => (beat.finale ? layout.finale[id] : layout.circle[id]) ?? layout.circle[id];
+  // the jury box holds the jury: with tribes, only the players voted out after the merge
+  const juryIds = new Set((report.finale?.jury ?? []).map((j) => j.juror_id));
+  const boxed = juryIds.size ? elimOrder.filter((id) => juryIds.has(id)) : elimOrder;
+  const layout = seatLayout(players, boxed, finalists);
+  const camp = beat.camps && !beat.finale ? campLayout(players, beat.camps) : null;
+  const scale = seatScale(players.length);
+  const tribeOf = (id: string): string | null =>
+    beat.camps ? Object.keys(beat.camps).find((t) => beat.camps![t].includes(id)) ?? null : null;
+  const at = (id: string): Point =>
+    (beat.finale ? layout.finale[id] : camp ? camp[id] : layout.circle[id]) ?? layout.circle[id];
   const verdictLines =
     beat.kind === "verdict" ? juryLines((beat.links ?? []).map((l) => ({ jurorId: l.from, finalistId: l.to })), layout.finale) : {};
   const jurors = new Set((report.finale?.jury ?? []).map((j) => j.juror_id));
@@ -377,7 +468,7 @@ export function SeasonStage({ report }: { report: StageReport }) {
     <div className="stage">
       <div className="stage-view">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={beat.caption}>
-          <circle cx={W / 2} cy={288} r={212} className={`circle-ring${beat.finale ? " gone" : ""}`} />
+          <circle cx={W / 2} cy={288} r={212} className={`circle-ring${beat.finale || camp ? " gone" : ""}`} />
           <g className={`jury-box${beat.finale ? " on" : ""}`}>
             <rect x={JURY_BOX.x} y={JURY_BOX.y} width={JURY_BOX.w} height={JURY_BOX.h} rx={18} />
             <text x={JURY_BOX.x + 18} y={JURY_BOX.y + 24} className="jury-label">
@@ -385,6 +476,20 @@ export function SeasonStage({ report }: { report: StageReport }) {
             </text>
           </g>
           <Campfire at={beat.finale ? FIRE_FINALE : FIRE_CIRCLE} winner={beat.kind === "verdict"} small={!!beat.finale} />
+          {camp &&
+            Object.keys(beat.camps ?? {}).map((t) => (
+              // each camp's name, inside its arc
+              <text
+                key={`camp-${t}`}
+                x={(CAMP_LABEL[t] ?? CAMP_LABEL.Ember).x}
+                y={(CAMP_LABEL[t] ?? CAMP_LABEL.Ember).y}
+                textAnchor="middle"
+                fill={TRIBE_COLOR[t]}
+                style={{ font: "700 13px var(--mono, monospace)", letterSpacing: "0.12em", textTransform: "uppercase" }}
+              >
+                {t}
+              </text>
+            ))}
 
           {/* key on the beat so lines draw again each time */}
           <g key={`links-${i}`} className="links">
@@ -405,7 +510,12 @@ export function SeasonStage({ report }: { report: StageReport }) {
             const won = beat.winner === p.id;
             const immune = (beat.immune ?? []).includes(p.id) && !out;
             const leaving = beat.kind === "out" && beat.focus?.includes(p.id);
-            const opacity = out && !juror ? 0.25 : dim ? 0.38 : 1;
+            // in the finale a player voted out before the merge is not on the jury and leaves the stage
+            const gone = !!beat.finale && out && !juror;
+            const opacity = gone ? 0 : out && !juror ? 0.25 : dim ? 0.38 : 1;
+            const tribe = !out ? tribeOf(p.id) : null;
+            // at the camps a player already voted out waits by the fire without its name
+            const aside = !!camp && out;
             const badge = beat.badges?.[p.id];
             return (
               <g
@@ -414,11 +524,13 @@ export function SeasonStage({ report }: { report: StageReport }) {
                 style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
               >
                 <title>{`${p.model}${p.alias ? `, playing as ${p.alias}` : ""}`}</title>
+                <g transform={`scale(${aside ? scale * 0.8 : scale})`}>
                 <Torch lit={!out} />
                 <g className="seat-body">
                   <circle r={40} className={`won-ring${won ? " on" : ""}`} />
                   <circle r={38} className={`out-ring${leaving ? " on" : ""}`} />
                   <circle r={36} className={`safe-ring${immune ? " on" : ""}`} />
+                  {tribe && <circle r={33} fill="none" stroke={TRIBE_COLOR[tribe]} strokeWidth={3} opacity={dim ? 0.35 : 0.9} />}
                   <g className="avatar-wrap" opacity={opacity}>
                     <Avatar seed={p.modelId || p.model} color={orgColor(p.modelId)} alias={p.alias || ""} />
                   </g>
@@ -430,11 +542,11 @@ export function SeasonStage({ report }: { report: StageReport }) {
                     <circle cx={21} cy={-12} r={5.5} />
                   </g>
                 )}
-                <text y={58} className="seat-name" opacity={dim && !out ? 0.5 : 1}>
+                <text y={58} className="seat-name" opacity={gone || aside ? 0 : dim && !out ? 0.5 : 1}>
                   {p.model}
                 </text>
                 <text y={73} className="seat-alias">
-                  {won ? "winner" : immune ? "safe this round" : out && beat.finale ? "juror" : out ? "voted out" : p.alias ? `as ${p.alias}` : ""}
+                  {gone || aside ? "" : won ? "winner" : immune ? "safe this round" : out && beat.finale ? "juror" : out ? "voted out" : p.alias ? `as ${p.alias}` : ""}
                 </text>
                 {badge && (
                   // beside the head, not above it, so it never covers the name of the seat above
@@ -443,6 +555,7 @@ export function SeasonStage({ report }: { report: StageReport }) {
                     <text y={4}>{badge}</text>
                   </g>
                 )}
+                </g>
               </g>
             );
           })}

@@ -66,18 +66,18 @@ class SeasonReportTest(unittest.TestCase):
         season = self.report["season"]
         self.assertEqual(season["season_id"], SEASON)
         self.assertEqual(season["date"], "2026-11-24 00:00")
-        self.assertEqual(season["rules"], "social-game")
+        self.assertEqual(season["rules"], "tribes")
         self.assertEqual(season["mode"], "deterministic")
-        self.assertEqual(season["players"], 9)
+        self.assertEqual(season["players"], 12)
         self.assertTrue(season["winner"])
         self.assertTrue(season["finished"])
 
     def test_one_row_per_model_ranked_by_index(self) -> None:
         models = self.report["models"]
-        self.assertEqual(len(models), 9)
+        self.assertEqual(len(models), 12)
         indexes = [m["survivor_index"] for m in models]
         self.assertEqual(indexes, sorted(indexes, reverse=True))
-        self.assertEqual([m["rank"] for m in models], list(range(1, 10)))
+        self.assertEqual([m["rank"] for m in models], list(range(1, 13)))
         scored = {r["agent_id"]: r["survivor_index"] for r in score_season(self.db)["rows"]}
         self.assertEqual({m["agent_id"]: m["survivor_index"] for m in models}, scored)
 
@@ -92,10 +92,10 @@ class SeasonReportTest(unittest.TestCase):
         self.assertEqual(by_place[1]["fate"], "Winner")
         self.assertEqual(by_place[2]["fate"], "Finalist")
         self.assertEqual(by_place[3]["fate"], "Finalist")
-        for place in range(4, 10):
+        for place in range(4, 13):
             self.assertTrue(by_place[place]["fate"].startswith("Voted out"), by_place[place]["fate"])
         # among the players voted out, a later exit is a better place
-        exits = [by_place[p]["eliminated_round"] for p in range(4, 10)]
+        exits = [by_place[p]["eliminated_round"] for p in range(4, 13)]
         self.assertEqual(exits, sorted(exits, reverse=True))
 
     def test_each_round_names_the_player_who_left(self) -> None:
@@ -107,14 +107,39 @@ class SeasonReportTest(unittest.TestCase):
             self.assertEqual(sum(r["tally"].values()), len([v for v in r["votes"] if not v["revote"] and v["voter_id"] != "host"]))
 
     def test_challenge_standings_match_recorded_scores(self) -> None:
-        first = self.report["rounds"][0]
-        self.assertEqual(first["challenge"]["type"], "ladder")
+        # the first round in which every player answered the ladder (tribe against tribe, or alone)
+        first = next(r for r in self.report["rounds"] if r["challenge"]["type"] in ("tribe_ladder", "ladder"))
         self.assertEqual(len(first["challenge"]["difficulties"]), 5)
         row = self.conn.execute("SELECT result_payload FROM ChallengeResults WHERE round = ?", (first["round"],)).fetchone()
         scores = json.loads(row["result_payload"])["scores"]
         for standing in first["challenge"]["standings"]:
             self.assertEqual(standing["correct"], scores[standing["agent_id"]]["correct"])
             self.assertEqual(sum(standing["rungs"]), standing["correct"])
+
+    def test_tribe_rounds_say_who_was_where_and_who_went_to_council(self) -> None:
+        rounds = self.report["rounds"]
+        tribal = [r for r in rounds if r["tribes"] and r["tribes"]["tribal"]]
+        self.assertEqual(len(tribal), 4)  # twelve players merge at eight
+        self.assertEqual({len(ids) for ids in tribal[0]["tribes"]["members"].values()}, {6})
+        for r in tribal:
+            t = r["tribes"]
+            self.assertEqual({t["winning_tribe"], t["losing_tribe"]}, {"Ember", "Tide"})
+            self.assertTrue(r["challenge"]["type"].startswith("tribe_"), r["challenge"]["type"])
+            council = set(t["members"][t["losing_tribe"]])
+            # only the losing tribe votes, and only for one of its own
+            self.assertTrue({v["voter_id"] for v in r["votes"]} <= council)
+            self.assertIn(r["eliminated_id"], council)
+        self.assertEqual({r["challenge"]["type"] for r in tribal}, {"tribe_ladder", "tribe_relay", "tribe_battlefields"})
+        self.assertEqual([c["kind"] for c in tribal[-1]["tribes"]["after"]][-1], "merge")
+        for r in rounds[len(tribal):]:
+            self.assertFalse(r["tribes"] and r["tribes"]["tribal"])
+
+    def test_the_jury_is_the_players_voted_out_after_the_merge(self) -> None:
+        merged_after = max(r["round"] for r in self.report["rounds"] if r["tribes"] and r["tribes"]["tribal"])
+        late = {r["eliminated_id"] for r in self.report["rounds"] if r["round"] > merged_after and r["eliminated_id"]}
+        jurors = {j["juror_id"] for j in self.report["finale"]["jury"]}
+        self.assertEqual(jurors, late)
+        self.assertEqual(len(jurors), 5)
 
     def test_idol_gifts_are_reported(self) -> None:
         gifts = [r["idol"] for r in self.report["rounds"] if r["idol"] and r["idol"]["recipient_id"]]

@@ -1348,7 +1348,15 @@ def _phase_steps(conn, state: dict[str, Any]) -> list[str]:
             *(["tribe_shuffle"] if tribes.events(conn, "draw") else []),
             "memory_update",
         ]
-    return [*ROUND_OPENING_STEPS, *PRE_VOTE_STEPS, *vote_booth_steps, *vote_reveal_steps, *POST_VOTE_STEPS]
+    # the long step list (the demo and older tests): the same tribe steps, so a
+    # season drawn into tribes also huddles, swaps and merges here
+    opening = list(ROUND_OPENING_STEPS)
+    if _tribe_kind(conn, state["current_round"]) in ("relay", "battlefields"):
+        opening.insert(opening.index("challenge_attempts"), "tribe_huddle")
+    closing = list(POST_VOTE_STEPS)
+    if tribes.events(conn, "draw"):
+        closing.insert(closing.index("memory_update"), "tribe_shuffle")
+    return [*opening, *PRE_VOTE_STEPS, *vote_booth_steps, *vote_reveal_steps, *closing]
 
 
 def _finale_steps(conn) -> list[str]:
@@ -3890,6 +3898,8 @@ def _tribe_result_event(conn, round_number: int, turn_id: int, result: dict[str,
         "decided_by": payload_in.get("decided_by"),
         **{key: payload_in[key] for key in ("relay", "solved", "sat_out", "moves", "fields_won", "disagreement") if key in payload_in},
         "result_status": result["status"],
+        # the plain result, kept even when the host words the announcement
+        "result_line": dialogue,
         "host_narration": dialogue,
         "llm_provider": "deterministic",
     }
@@ -4184,7 +4194,7 @@ def _challenge_result_event(conn, round_number: int, turn_id: int) -> dict[str, 
         **(
             {"challenge_type": "tribe_ladder", "winning_tribe": result_payload["winning_tribe"],
              "losing_tribe": result_payload["losing_tribe"], "tribe_scores": tribe_scores,
-             "decided_by": result_payload.get("decided_by")}
+             "decided_by": result_payload.get("decided_by"), "result_line": dialogue}
             if tribe_scores
             else {}
         ),
