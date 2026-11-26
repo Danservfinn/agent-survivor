@@ -301,6 +301,20 @@ class IdolGiftTest(_SeasonDb):
         self.assertIn("expired", memory)
 
 
+# These tests step through the one-group game from round 1 (no tribes). That
+# mode still exists behind SURVIVOR_TRIBES; the tribe game is covered in
+# test_tribes.py and test_tribe_challenges.py.
+_ONE_GROUP = patch.dict(os.environ, {"SURVIVOR_TRIBES": "0"})
+
+
+def setUpModule() -> None:
+    _ONE_GROUP.start()
+
+
+def tearDownModule() -> None:
+    _ONE_GROUP.stop()
+
+
 if __name__ == "__main__":
     unittest.main()
 

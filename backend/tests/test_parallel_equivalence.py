@@ -141,6 +141,10 @@ class _Stub:
             "bids": {"extra_vote": h % 7, "idol": (h >> 3) % 6, "vote_peek": (h >> 6) % 5},
             # strategy rounds: a sealed number (some collide, so some rounds have no winner)
             "pick": 1 + h % 6,
+            # tribe challenges: a relay claim (0 sits out) and a battlefield split
+            # (now and then one that does not add up, so it is thrown away)
+            "take": h % 6,
+            "split": [h % 7, (h >> 3) % 6, 12 - h % 7 - (h >> 3) % 6] if h % 11 else [9, 9, 9],
         }
 
     def host_text(self, **kwargs) -> HostEventText:

@@ -52,6 +52,12 @@ def auction_due(conn, round_number: int, active_count: int) -> bool:
     held = auction_round(conn)
     if held is not None:
         return held == round_number
+    from . import tribes
+
+    if tribes.events(conn, "draw"):
+        # with tribes the auction is held in the first merged round
+        merged_after = tribes.merge_round(conn)
+        return merged_after is not None and round_number == merged_after + 1
     cast = conn.execute("SELECT COUNT(*) AS n FROM Agents").fetchone()["n"]
     return active_count <= cast - PLAYERS_GONE_BEFORE_AUCTION and active_count > 3
 
@@ -125,8 +131,11 @@ def your_advantages(conn, agent_id: str, round_number: int, first_round: int) ->
     if auction_round(conn) is None:
         cast = conn.execute("SELECT COUNT(*) AS n FROM Agents").fetchone()["n"]
         entry["auction_tokens"] = tokens(conn, agent_id, round_number, first_round)
+        from . import tribes
+
+        when = "at the merge" if tribes.events(conn, "draw") else f"when {cast - PLAYERS_GONE_BEFORE_AUCTION} players remain"
         entry["auction"] = (
-            f"Once, when {cast - PLAYERS_GONE_BEFORE_AUCTION} players remain, everyone bids tokens in a sealed "
+            f"Once, {when}, everyone bids tokens in a sealed "
             f"auction for: {'; '.join(ITEMS.values())}. You earn {TOKENS_PER_ROUND} tokens a round and 1 per "
             "puzzle solved. Highest bid wins; a tie wins nothing."
         )

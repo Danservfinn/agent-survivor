@@ -4,6 +4,8 @@ for whom; the jury sees the true votes at the finale."""
 from __future__ import annotations
 
 import json
+import os
+from unittest.mock import patch
 
 from backend import turn_controller as tc
 from backend.llm_context import build_agent_episode_context
@@ -260,3 +262,17 @@ class ReputationMirrorTest(_Base):
         # a fact list, not a verdict: no score, and no voter is named
         self.assertFalse([key for key in mirror if "score" in key or "rating" in key])
         self.assertNotIn(self.alias[a], json.dumps(mirror["votes_against_you_by_round"]))
+
+
+# These tests step through the one-group game from round 1 (no tribes). That
+# mode still exists behind SURVIVOR_TRIBES; the tribe game is covered in
+# test_tribes.py and test_tribe_challenges.py.
+_ONE_GROUP = patch.dict(os.environ, {"SURVIVOR_TRIBES": "0"})
+
+
+def setUpModule() -> None:
+    _ONE_GROUP.start()
+
+
+def tearDownModule() -> None:
+    _ONE_GROUP.stop()

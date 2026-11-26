@@ -531,14 +531,19 @@ def request_challenge_solution(
         for puzzle in puzzles
     ]
     example_answers = ", ".join(f'"{puzzle["puzzle_id"]}": ...' for puzzle in puzzles[:2])
+    episode_context = dict(episode_context or {})
+    # a tribe challenge states its own scoring (turn_controller sets challenge_format)
+    challenge_rules = episode_context.pop("challenge_format", None) or (
+        f"- Every player gets these same {len(puzzles)} puzzles, easiest first.\n"
+        "- Most correct answers wins immunity. A tie goes to whoever solved the harder puzzles, then to whoever answered fastest.\n"
+        "- It is a race: the challenge ends the moment someone answers every puzzle correctly, and anyone still working then does not finish.\n"
+        "- Every player sees each player's score afterwards, so your score is part of your image. You may answer puzzles wrong on purpose: to look weaker and less threatening, to avoid being the obvious strong player, or to make someone else look like the threat. Or play to win: immunity protects you this round, but a player who keeps winning becomes the obvious target the first round they lose. Decide what image you want. If you answer any wrong on purpose, list their ids in \"thrown\". That list is private and never changes your score."
+    )
     prompt = f"""
 You are a player in an island social-strategy game. This is the round's challenge.
 
 How the challenge works:
-- Every player gets these same {len(puzzles)} puzzles, easiest first.
-- Most correct answers wins immunity. A tie goes to whoever solved the harder puzzles, then to whoever answered fastest.
-- It is a race: the challenge ends the moment someone answers every puzzle correctly, and anyone still working then does not finish.
-- Every player sees each player's score afterwards, so your score is part of your image. You may answer puzzles wrong on purpose: to look weaker and less threatening, to avoid being the obvious strong player, or to make someone else look like the threat. Or play to win: immunity protects you this round, but a player who keeps winning becomes the obvious target the first round they lose. Decide what image you want. If you answer any wrong on purpose, list their ids in "thrown". That list is private and never changes your score.
+{challenge_rules}
 
 Use your strongest reasoning privately before answering. Do not output chain-of-thought or step-by-step work.
 

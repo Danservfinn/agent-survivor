@@ -319,6 +319,33 @@ def init_database(reset: bool = False, path: Path | str | None = None) -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
+            -- tribes: each player's tribe in each round (Ember, Tide or merged),
+            -- and the draw, swaps and merge
+            CREATE TABLE IF NOT EXISTS TribeRounds (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round INTEGER NOT NULL,
+                agent_id TEXT NOT NULL,
+                tribe TEXT NOT NULL
+            );
+            -- a member's sealed move in a tribe challenge: a relay claim or a
+            -- battlefield split
+            CREATE TABLE IF NOT EXISTS TribeMoves (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round INTEGER NOT NULL,
+                agent_id TEXT NOT NULL,
+                tribe TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                move TEXT,
+                why TEXT NOT NULL DEFAULT '',
+                provider TEXT NOT NULL DEFAULT 'deterministic'
+            );
+            CREATE TABLE IF NOT EXISTS TribeEvents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                payload TEXT NOT NULL DEFAULT '{}'
+            );
+
             -- each player's private plan for a round, written before the challenge
             CREATE TABLE IF NOT EXISTS PrivatePlans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -661,6 +688,9 @@ def seed_demo(
         conn.execute("DELETE FROM Advantages")
         conn.execute("DELETE FROM StrategyPicks")
         conn.execute("DELETE FROM CastRecords")
+        conn.execute("DELETE FROM TribeRounds")
+        conn.execute("DELETE FROM TribeEvents")
+        conn.execute("DELETE FROM TribeMoves")
         conn.execute("DELETE FROM StrategyRatings")
         conn.execute("DELETE FROM PrivatePlans")
         conn.execute("DELETE FROM AllianceMemberships")
@@ -757,6 +787,9 @@ def _database_ready() -> bool:
             "Advantages",
             "StrategyPicks",
             "CastRecords",
+            "TribeRounds",
+            "TribeEvents",
+            "TribeMoves",
         }
         tables = {
             row["name"]

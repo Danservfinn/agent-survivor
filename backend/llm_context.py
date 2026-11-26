@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from .database import row_to_dict
+from . import tribes
 from .advantages import receipt_id
 from .careers import cast_records
 from .strategy_challenge import rules_line as strategy_rules_line, strategy_challenges_enabled
@@ -110,6 +111,10 @@ AGENT_PUBLIC_KINDS = {
     "tribal_council",
     "camp_meetings",
     "camp_sighting",
+    # tribes: the draw, who the other tribe voted out, a swap
+    "tribe_draw",
+    "tribe_news",
+    "tribe_swap",
     "parting_words",
     # public moves (SURVIVOR_ADVANTAGES) and the host's questions at council
     "immunity_given",
@@ -142,7 +147,8 @@ def build_agent_episode_context(
     round_number: int,
     current_step: str,
 ) -> dict[str, Any]:
-    prior_events = _prior_events(conn, round_number)
+    # a tribe's council, meetings and sightings are seen only by that tribe
+    prior_events = [event for event in _prior_events(conn, round_number) if _visible_to(event, actor_id)]
     eliminated_rounds = _eliminated_rounds(prior_events)
     v3 = prompt_profile() == "v3"
     public_timeline = [
@@ -313,14 +319,14 @@ FINALE_SPOKEN_KINDS = {
 }
 
 
-def public_record(conn, round_number: int, rounds_back: int = 2) -> dict[str, Any]:
+def public_record(conn, round_number: int, rounds_back: int = 2, *, viewer_id: str | None = None) -> dict[str, Any]:
     """What every player can see, for the host's questions: this round's and
     the last few rounds' public events, and the public standings. Nothing
     private and no secret ballot."""
     names = _names_by_id(conn)
     events = []
     for event in _prior_events(conn, round_number):
-        if event["round"] < round_number - rounds_back or not _is_public_event(event):
+        if event["round"] < round_number - rounds_back or not _is_public_event(event) or not _visible_to(event, viewer_id):
             continue
         if event["kind"] in LOW_VALUE_PUBLIC_KINDS or event["kind"] in ("vote_reveal", "conversation"):
             continue  # a tally per round is enough; a private talk is never public
@@ -338,6 +344,8 @@ def public_record(conn, round_number: int, rounds_back: int = 2) -> dict[str, An
         "SELECT round, target_id FROM Votes WHERE revealed = 1 AND voter_id != 'host' AND round >= ?",
         (round_number - rounds_back,),
     ):
+        if viewer_id is not None and not tribes.attended(conn, viewer_id, row["round"]):
+            continue  # the other tribe's council
         tally = tallies.setdefault(row["round"], {})
         name = names.get(row["target_id"], row["target_id"])
         tally[name] = tally.get(name, 0) + 1
@@ -346,10 +354,21 @@ def public_record(conn, round_number: int, rounds_back: int = 2) -> dict[str, An
         "round": round_number,
         "players_left": [names[row["agent_id"]] for row in active],
         "immune_tonight": [names[row["agent_id"]] for row in active if row["has_immunity"]],
-        "jury": [names[row["agent_id"]] for row in conn.execute("SELECT agent_id FROM Agents WHERE status = 'eliminated' ORDER BY elimination_round")],
+        "jury": [
+            names[row["agent_id"]]
+            for row in conn.execute("SELECT agent_id, status, elimination_round FROM Agents WHERE status = 'eliminated' ORDER BY elimination_round")
+            if tribes.is_juror(conn, row)
+        ],
         "vote_tallies": [{"round": rnd, "tally": tally} for rnd, tally in sorted(tallies.items())],
         "events": events[-40:],
     }
+
+
+def _visible_to(event: dict[str, Any], actor_id: str | None) -> bool:
+    """False for an event limited to players who were there (payload
+    visible_to) when this player was not."""
+    allowed = (event.get("payload") or {}).get("visible_to")
+    return allowed is None or actor_id is None or actor_id in allowed
 
 
 def _is_public_event(event: dict[str, Any]) -> bool:
@@ -527,6 +546,8 @@ def _vote_history(
     ).fetchall():
         if row["voter_id"] == "host":
             continue  # walkover: the last non-immune player left without a vote
+        if actor_id is not None and not tribes.attended(conn, actor_id, row["round"]):
+            continue  # the other tribe's council: only who left is known
         target = names.get(row["target_id"], row["target_id"])
         if secret:
             tally = entry(row["round"]).setdefault("tally", {})
@@ -806,9 +827,13 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
     me = next((agent for agent in agents if agent["agent_id"] == actor_id), None)
     others = [agent for agent in active if agent["agent_id"] != actor_id]
 
-    votes = conn.execute(
-        "SELECT round, voter_id, target_id FROM Votes WHERE revealed = 1 AND voter_id != 'host' ORDER BY round, id"
-    ).fetchall()
+    votes = [
+        vote
+        for vote in conn.execute(
+            "SELECT round, voter_id, target_id FROM Votes WHERE revealed = 1 AND voter_id != 'host' ORDER BY round, id"
+        ).fetchall()
+        if tribes.attended(conn, actor_id, vote["round"])  # never the other tribe's council
+    ]
     secret = secret_ballot()
     by_round: dict[int, dict[str, str]] = {}
     tallies: dict[int, dict[str, int]] = {}
@@ -889,8 +914,8 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
     voters = len(active)
     jury = []
     for agent in agents:
-        if agent["status"] == "active" or agent["elimination_round"] is None:
-            continue
+        if not tribes.is_juror(conn, agent):
+            continue  # still playing, or voted out before the merge (not a juror)
         ballots = by_round.get(agent["elimination_round"], {})
         juror = {
             "name": names[agent["agent_id"]],
@@ -910,15 +935,8 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
             "challenge_wins": challenge_totals.get(actor_id, {}).get("wins", 0),
             **({"advantages": advantages} if (advantages := _auction_view(conn, actor_id, round_number)) else {}),
         },
-        "tonight": {
-            "round": round_number,
-            "players_left": len(active),
-            "voters": voters,
-            "votes_for_a_majority": voters // 2 + 1,
-            "immune": [names[agent["agent_id"]] for agent in active if agent["has_immunity"]],
-            "can_be_voted_out": [names[agent["agent_id"]] for agent in active if not agent["has_immunity"]],
-            "finale_when_players_left": 3,
-        },
+        "tonight": _tonight(conn, actor_id, round_number, names, active, voters),
+        **({"tribes": tribe_view} if (tribe_view := _tribe_view(conn, actor_id, names)) else {}),
         # known cast: returning agents' public records from earlier seasons
         **({"cast_records": cast} if (cast := cast_records(conn)) else {}),
         # facts about what this player does not know (advantages on)
@@ -939,6 +957,51 @@ def _auction_view(conn, actor_id: str, round_number: int) -> dict[str, Any] | No
     from .turn_controller import _season_first_round
 
     return your_advantages(conn, actor_id, round_number, _season_first_round(conn))
+
+
+def _tonight(conn, actor_id: str, round_number: int, names: dict[str, str], active: list[dict[str, Any]], voters: int) -> dict[str, Any]:
+    """Tonight's council as this player faces it. Before the merge only the
+    losing tribe votes, and only for its own members."""
+    base = {"round": round_number, "players_left": len(active), "finale_when_players_left": 3}
+    if tribes.phase(conn) == "tribes" and tribes.tribe_of(conn, actor_id):
+        mine = tribes.tribe_of(conn, actor_id)
+        loser = tribes.losing_tribe(conn, round_number)
+        camp = [agent for agent in active if agent["agent_id"] in set(tribes.members(conn, mine))]
+        if loser is None:
+            return {**base, "council": "The tribe that loses today's challenge goes to council and votes out one of its own.",
+                    "your_tribe_size": len(camp), "votes_for_a_majority_if_your_tribe_loses": len(camp) // 2 + 1}
+        if loser != mine:
+            return {**base, "council": f"Your tribe won immunity. {loser} goes to council; nobody on your tribe can be voted out tonight."}
+        return {**base, "council": "Your tribe lost the challenge and votes one of its own out tonight.",
+                "voters": len(camp), "votes_for_a_majority": len(camp) // 2 + 1,
+                "can_be_voted_out": [names[agent["agent_id"]] for agent in camp]}
+    return {
+        **base,
+        "voters": voters,
+        "votes_for_a_majority": voters // 2 + 1,
+        "immune": [names[agent["agent_id"]] for agent in active if agent["has_immunity"]],
+        "can_be_voted_out": [names[agent["agent_id"]] for agent in active if not agent["has_immunity"]],
+    }
+
+
+def _tribe_view(conn, actor_id: str, names: dict[str, str]) -> dict[str, Any] | None:
+    """Where the player stands in the tribe phase: its tribe, the other tribe,
+    and what is coming."""
+    mine = tribes.tribe_of(conn, actor_id)
+    if tribes.phase(conn) != "tribes" or mine is None:
+        return None
+    other = tribes.other_tribe(mine)
+    cast = conn.execute("SELECT COUNT(*) AS n FROM Agents").fetchone()["n"]
+    return {
+        "your_tribe": mine,
+        "your_tribemates": [names[a] for a in tribes.members(conn, mine) if a != actor_id],
+        "other_tribe": {"name": other, "members": [names[a] for a in tribes.members(conn, other)]},
+        "what_is_coming": (
+            f"The tribes live apart: you can talk only with your own tribe, and you learn only who the other tribe "
+            f"votes out. The tribes may be redrawn at any time without warning. They merge when {tribes.merge_at(cast)} "
+            "players remain; from then on everyone competes alone, and only players voted out after the merge sit on the jury."
+        ),
+    }
 
 
 def _what_you_do_not_know(conn, actor_id: str, round_number: int) -> dict[str, Any] | None:
@@ -964,7 +1027,11 @@ def _what_you_do_not_know(conn, actor_id: str, round_number: int) -> dict[str, A
             gaps["private_talks_today_you_were_not_in"] = missed
     if _idol_search_open(conn, round_number):
         gaps["camp"] = (
-            "Camp can be searched this round. An idol is hidden in about half the rounds, and a search that "
+            "Your camp can be searched. One idol was hidden at each tribe's camp at the start; a search finds it "
+            "about one time in two until somebody has, and a search that finds no idol can still turn up a "
+            "tribemate's notes."
+            if tribes.phase(conn) == "tribes"
+            else "Camp can be searched this round. An idol is hidden in about half the rounds, and a search that "
             "finds no idol can still turn up another player's notes."
         )
     return gaps or None
@@ -989,7 +1056,7 @@ def _endgame_view(
     """Facts for judging who could beat this player at the final vote: the
     jury so far and each remaining player's public ties to it. No verdict and
     no ranking: the player draws the conclusion."""
-    jurors = [agent for agent in agents if agent["status"] != "active" and agent["elimination_round"] is not None]
+    jurors = [agent for agent in agents if tribes.is_juror(conn, agent)]
     juror_names = {names[juror["agent_id"]] for juror in jurors}
     met: dict[str, set[str]] = {}
     for event in conn.execute("SELECT payload FROM StoryEvents WHERE kind = 'camp_meetings'").fetchall():
