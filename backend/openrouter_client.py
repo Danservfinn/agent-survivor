@@ -2194,12 +2194,33 @@ def _parse_json_content(content: str) -> dict[str, Any]:
             except json.JSONDecodeError:
                 # a stray quote after a bare value (Ling 3.0 Flash, 2026-11-26:
                 # "lie_purpose": null",) is dropped with the comments
-                return json.loads(_drop_stray_quotes(_add_missing_commas(_strip_json_comments(match.group(0)))), strict=False)
+                cleaned = _drop_stray_quotes(_add_missing_commas(_strip_json_comments(match.group(0))))
+                try:
+                    return json.loads(cleaned, strict=False)
+                except json.JSONDecodeError:
+                    # bare double quotes inside a text value on its own line
+                    # (Mistral Nemo, 2026-11-26: as a "flawless performer" makes)
+                    return json.loads(_escape_inner_quotes(cleaned), strict=False)
 
 
 _MISSING_COMMA = re.compile(r'([}\]"]|\d|true|false|null)(\s*\n\s*)(")')
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
 _STRAY_QUOTE = re.compile(r'(:\s*(?:null|true|false|-?\d+(?:\.\d+)?))"(\s*[,}\n])')
+
+
+_KEY_STRING_LINE = re.compile(r'^(\s*"[^"\n]+"\s*:\s*")(.*)("\s*,?\s*)$')
+
+
+def _escape_inner_quotes(text: str) -> str:
+    """On a line that holds one "key": "text" pair, escape the bare quotes inside the text."""
+    out = []
+    for line in text.split("\n"):
+        match = _KEY_STRING_LINE.match(line)
+        if match and '"' in match.group(2):
+            inner = re.sub(r'(?<!\\)"', r'\\"', match.group(2))
+            line = match.group(1) + inner + match.group(3)
+        out.append(line)
+    return "\n".join(out)
 
 
 def _drop_stray_quotes(text: str) -> str:

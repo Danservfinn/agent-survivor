@@ -48,6 +48,22 @@ class ReplyCommentsTest(unittest.TestCase):
     def test_a_quoted_value_ending_in_null_is_not_touched(self) -> None:
         self.assertEqual(_parse_json_content('{"a": "null", "b": "x: 5"}'), {"a": "null", "b": "x: 5"})
 
+    def test_bare_quotes_inside_a_text_value(self) -> None:
+        # Mistral Nemo's real round plan, 2026-11-26 (one entry of a list)
+        text = (
+            '{\n  "threats": [\n    {\n      "id": "agent-07",\n      "name": "Laurel",\n'
+            '      "why": "Their reputation as a "flawless performer" makes them a target, but they\u2019re also an ally."\n'
+            '    }\n  ],\n  "confidence": "0.6"\n}'
+        )
+        data = _parse_json_content(text)
+        self.assertEqual(data["threats"][0]["why"], 'Their reputation as a "flawless performer" makes them a target, but they\u2019re also an ally.')
+        self.assertEqual(data["threats"][0]["name"], "Laurel")
+        self.assertEqual(data["confidence"], "0.6")
+
+    def test_escaped_quotes_stay_escaped(self) -> None:
+        text = '{\n  "a": "she said \\"go\\" and a "b" too",\n  "n": 1\n}'
+        self.assertEqual(_parse_json_content(text)["a"], 'she said "go" and a "b" too')
+
     def test_valid_json_is_untouched(self) -> None:
         self.assertEqual(_parse_json_content('{"a": "b, }"}'), {"a": "b, }"})
 
