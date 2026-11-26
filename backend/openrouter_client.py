@@ -2179,12 +2179,51 @@ def _parse_json_content(content: str) -> dict[str, Any]:
         try:
             return json.loads(match.group(0), strict=False)
         except json.JSONDecodeError:
-            # last resort: a missing comma between entries on separate lines
-            # (Mistral Nemo's notebook, 2026-11-25: "Expecting ',' delimiter")
-            return json.loads(_add_missing_commas(match.group(0)), strict=False)
+            # a missing comma between entries on separate lines (Mistral Nemo's
+            # notebook, 2026-11-25: "Expecting ',' delimiter"); then comments
+            # and trailing commas (Mistral Nemo annotated each entry of its
+            # ballot's vote maps with // comments and failed both tries,
+            # 2026-11-26: "Expecting property name enclosed in double quotes")
+            try:
+                return json.loads(_add_missing_commas(match.group(0)), strict=False)
+            except json.JSONDecodeError:
+                return json.loads(_add_missing_commas(_strip_json_comments(match.group(0))), strict=False)
 
 
 _MISSING_COMMA = re.compile(r'([}\]"]|\d|true|false|null)(\s*\n\s*)(")')
+_TRAILING_COMMA = re.compile(r",(\s*[}\]])")
+
+
+def _strip_json_comments(text: str) -> str:
+    """Remove // and /* */ comments outside strings, then trailing commas."""
+    out: list[str] = []
+    i, n, in_string = 0, len(text), False
+    while i < n:
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                i += 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        else:
+            out.append(ch)
+            i += 1
+    return _TRAILING_COMMA.sub(r"\1", "".join(out))
 
 
 def _add_missing_commas(text: str) -> str:

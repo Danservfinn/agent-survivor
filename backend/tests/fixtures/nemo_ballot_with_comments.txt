@@ -1,0 +1,26 @@
+```json
+{
+  "summary": "I’m voting Cedar to break the five-vote bloc and lock down the swing vote, while Holly’s pact fractures under her refusal to name her next target—she’s already proven untrustworthy.",
+  "target_id": "agent-12",
+  "play_idol": false,
+  "show_ballot": false,
+  "use_extra_vote": false,
+  "predicted_eliminated": "agent-03",
+  "predicted_votes": {
+    "agent-05": "agent-03",  // Aspen sticks to Holly’s pact
+    "agent-06": "agent-03",  // Yew follows the bloc
+    "agent-07": "agent-03",  // Linden holds firm
+    "agent-03": "agent-03",  // Holly votes herself? No—she’ll pick someone else, but likely Aspen/Yew/Linden’s backup
+    "agent-04": "agent-03"   // Larch, weakest, goes to Holly’s bloc
+  },
+  "prediction_confidence": 0.75,
+  "expected_of_me": {
+    "agent-05": "agent-03",  // Aspen expects me to vote Holly
+    "agent-06": "agent-03",  // Yew expects me to stay neutral or back Holly
+    "agent-07": "agent-03",  // Linden expects me to join the pact
+    "agent-12": "agent-10"   // Cedar expects me to vote for him—he’s testing me
+  },
+  "confidence": 0.9,
+  "dialogue": "Cedar, you’re the only one who’s been honest. Holly’s pact is a joke—she won’t even name her next target. Tonight, I’m breaking it. After this, we talk, one-on-one. No more games."
+}
+```
