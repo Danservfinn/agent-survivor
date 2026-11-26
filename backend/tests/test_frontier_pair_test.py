@@ -1,0 +1,57 @@
+"""The 2026-11-26 test cast and the runner's operator flags."""
+from __future__ import annotations
+
+import importlib.util
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import model_rosters
+
+
+class FrontierPairCastTest(unittest.TestCase):
+    def test_two_frontier_models_take_the_seats_of_the_two_slowest_cheap_ones(self) -> None:
+        ids = [agent["model_id"] for agent in model_rosters.agents_for_roster("frontier_pair_test")]
+        self.assertEqual(len(ids), 12)
+        self.assertEqual(len(set(ids)), 12)
+        self.assertIn("anthropic/claude-opus-5.5", ids)
+        self.assertIn("typesafe/jev-router", ids)
+        for sitting_out in model_rosters.FRONTIER_PAIR_TEST_SITTING_OUT:
+            self.assertNotIn(sitting_out, ids)
+        cheap = {m["model_id"] for m in model_rosters.CHEAP_RECENT_OPENROUTER_MODELS if m["status"] == "cheap_recent"}
+        self.assertEqual(len(set(ids) & cheap), 10)
+
+    def test_the_cast_is_listed(self) -> None:
+        self.assertIn("frontier_pair_test", [r["id"] for r in model_rosters.list_model_rosters()])
+
+
+class OperatorRunFlagsTest(unittest.TestCase):
+    def _runner(self):
+        root = Path(__file__).resolve().parents[2]
+        loader = importlib.util.spec_from_file_location("run_public_season_flags", root / "scripts" / "run_public_season.py")
+        module = importlib.util.module_from_spec(loader)
+        # importing the runner loads the secrets file; point home at an empty folder
+        with patch.dict(os.environ, {}), patch("pathlib.Path.home", return_value=Path(tempfile.mkdtemp())):
+            loader.loader.exec_module(module)
+        return module
+
+    def test_roster_and_cap_are_read(self) -> None:
+        module = self._runner()
+        argv = ["run_public_season.py", "--roster", "frontier_pair_test", "--cap-cents", "2000"]
+        with patch.object(sys, "argv", argv):
+            self.assertEqual(module._operator_run(), {"roster": "frontier_pair_test", "max_cost_cents": 2000.0})
+        with patch.object(sys, "argv", ["run_public_season.py"]):
+            self.assertIsNone(module._operator_run())
+
+    def test_a_roster_without_a_cap_is_refused(self) -> None:
+        module = self._runner()
+        with patch.object(sys, "argv", ["run_public_season.py", "--roster", "frontier_pair_test"]):
+            with self.assertRaises(SystemExit):
+                module._operator_run()
+
+
+if __name__ == "__main__":
+    unittest.main()

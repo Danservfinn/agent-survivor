@@ -112,6 +112,21 @@ LAB_MIX_OPENROUTER_MODELS = [
 ]
 
 
+# Test season (Danny, 2026-11-26): two frontier models against ten cheap ones.
+# Hy4 Flash and Granite 4.2 8B sit out: they were the two slowest cheap models
+# in the v15 test season (median 56 s and 46 s a call), and from rules v16
+# every challenge waits for the slowest answer.
+FRONTIER_PAIR_TEST_SITTING_OUT = ("tencent/hy4-flash", "ibm-granite/granite-4.2-8b")
+FRONTIER_PAIR_TEST_MODELS = [
+    {"model_id": "anthropic/claude-opus-5.5", "display_name": "Claude Opus 5.5", "status": "frontier_pair_test"},
+    {"model_id": "typesafe/jev-router", "display_name": "Jev Router", "status": "frontier_pair_test"},
+    *(
+        {**model, "status": "frontier_pair_test"}
+        for model in CHEAP_RECENT_OPENROUTER_MODELS
+        if model["status"] == "cheap_recent" and model["model_id"] not in FRONTIER_PAIR_TEST_SITTING_OUT
+    ),
+]
+
 FREE_OPENROUTER_MODELS = [
     model for model in CHEAP_RECENT_OPENROUTER_MODELS if model["status"] == "free_test"
 ]
@@ -200,6 +215,11 @@ def list_model_rosters() -> list[dict[str, Any]]:
             "models": CHEAP_RECENT_OPENROUTER_MODELS,
         },
         {
+            "id": "frontier_pair_test",
+            "name": "Two frontier models against ten cheap ones",
+            "models": FRONTIER_PAIR_TEST_MODELS,
+        },
+        {
             "id": "all_free_openrouter",
             "name": "All Free OpenRouter Models",
             "models": FREE_OPENROUTER_MODELS,
@@ -234,6 +254,8 @@ def agents_for_roster(roster_preset: str | None = None) -> list[dict[str, Any]]:
         return _agents_for_models(models)
     if roster_preset == "lab_mix_openrouter":
         return _agents_for_models(LAB_MIX_OPENROUTER_MODELS)
+    if roster_preset == "frontier_pair_test":
+        return _agents_for_models(FRONTIER_PAIR_TEST_MODELS)
     if roster_preset == "all_free_openrouter":
         return _agents_for_models(FREE_OPENROUTER_MODELS)
     if roster_preset == "local_ollama":

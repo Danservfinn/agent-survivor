@@ -40,11 +40,26 @@ def _entry_spec() -> dict | None:
     return spec
 
 
+def _operator_run() -> dict | None:
+    """--roster <preset> --cap-cents <n>: an operator test season on another
+    cast (run from a shell, never from the site). It is not recorded on the
+    public ledger."""
+    if "--roster" not in sys.argv:
+        return None
+    roster = sys.argv[sys.argv.index("--roster") + 1]
+    if "--cap-cents" not in sys.argv:
+        raise SystemExit("--roster needs --cap-cents")
+    return {"roster": roster, "max_cost_cents": float(sys.argv[sys.argv.index("--cap-cents") + 1])}
+
+
 def main() -> int:
     from backend.live_season import run_live_season, SEASONS_DIR
     from backend.public_gate import public_run_caps, record_public_run
 
     caps = public_run_caps()
+    operator = _operator_run()
+    if operator:
+        caps = {**caps, **operator}
     entry = _entry_spec()
     started = time.time()
     flag = SEASONS_DIR / "runner_status.json"
@@ -67,7 +82,7 @@ def main() -> int:
                 season_seed=caps["season_seed"],
                 max_cost_cents=caps["max_cost_cents"],
             )
-        if report.get("ok") and not entry:
+        if report.get("ok") and not entry and not operator:
             if os.environ.get("SURVIVOR_BYOK") != "1":
                 # operator-keyed runs hit the public ledger; visitor-keyed runs
                 # spend the visitor's own OpenRouter credits and stay off it.
