@@ -30,32 +30,70 @@ class IdolSearchTest(_Base):
         ):
             return tc._idol_search_events(self.conn, round_number, 1, searchers)
 
+    def _private(self, events: list[dict]) -> list[dict]:
+        return [e for e in events if e["kind"] == "idol_search"]
+
     def test_a_hidden_idol_goes_to_one_searcher_privately(self) -> None:
         a, b, other, *_ = self.players
-        events = self._search(3, [a, b], hidden=True)
+        events = self._private(self._search(2, [a, b], hidden=True))  # round 2: the window is open
         holders = [row["agent_id"] for row in self.conn.execute("SELECT agent_id FROM Agents WHERE idol_held = 1")]
         self.assertEqual(len(holders), 1)
         self.assertIn(holders[0], (a, b))
         self.assertEqual([e["payload"]["participant_ids"] for e in events], [[a], [b]])
         found = {e["payload"]["participant_ids"][0]: e["payload"]["found"] for e in events}
         self.assertEqual(sum(found.values()), 1)
-        seen = json.dumps(build_agent_episode_context(self.conn, actor_id=other, round_number=3, current_step="x"))
-        self.assertNotIn("searched camp", seen)
+        seen = json.dumps(build_agent_episode_context(self.conn, actor_id=other, round_number=2, current_step="x"))
+        self.assertNotIn("searched camp and found", seen)
 
-    def test_nothing_is_found_in_an_empty_round_before_round_3_or_while_one_is_held(self) -> None:
-        a, b, holder, *_ = self.players
-        self._search(3, [a], hidden=False)
-        self._search(2, [a], hidden=True)
+    def test_an_idol_can_be_found_while_another_is_held_but_not_by_its_holder(self) -> None:
+        a, holder, *_ = self.players
         self.conn.execute("UPDATE Agents SET idol_held = 1 WHERE agent_id = ?", (holder,))
-        self._search(4, [a, b], hidden=True)
+        self._search(3, [holder], hidden=True)
+        self.assertEqual(self.conn.execute("SELECT COALESCE(SUM(found), 0) FROM IdolSearches").fetchone()[0], 0)
+        self._search(4, [a, holder], hidden=True)
+        self.assertEqual(self.conn.execute("SELECT agent_id FROM IdolSearches WHERE found = 1").fetchone()[0], a)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM Agents WHERE idol_held = 1").fetchone()[0], 2)
+
+    def test_nothing_is_found_in_an_empty_round_or_before_round_2(self) -> None:
+        a, *_ = self.players
+        self._search(3, [a], hidden=False)
+        self._search(1, [a], hidden=True)
         self.assertEqual(self.conn.execute("SELECT SUM(found) FROM IdolSearches").fetchone()[0], 0)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM Agents WHERE idol_held = 1").fetchone()[0], 1)
+
+    def test_a_miss_can_turn_up_another_players_notes(self) -> None:
+        a, planner, out, *_ = self.players
+        self.conn.execute(
+            "INSERT INTO PrivatePlans (round, agent_id, plan, provider) VALUES (3, ?, ?, 'x')",
+            (planner, json.dumps({"expected_out": out})),
+        )
+        [event] = self._private(self._search(3, [a], hidden=False))
+        names = {r["agent_id"]: r["pseudonym"] for r in self.conn.execute("SELECT agent_id, pseudonym FROM Agents")}
+        self.assertIn(f"{names[planner]}'s notes", event["dialogue"])
+        self.assertIn(f"expect {names[out]} to go home", event["dialogue"])
+        self.assertEqual(event["payload"]["participant_ids"], [a])
+
+    def test_a_searcher_is_sometimes_seen_by_the_camp(self) -> None:
+        import random
+
+        a, *_ = self.players
+        seen_seed = next(s for s in range(500) if random.Random(f"search-seen:{s}:3:{a}").random() < tc.SEARCH_SEEN_CHANCE)
+        with patch.object(tc, "_season_seed", return_value=seen_seed), patch.object(tc, "_season_first_round", return_value=1):
+            events = tc._idol_search_events(self.conn, 3, 1, [a])
+        sighting = [e for e in events if e["kind"] == "camp_sighting"]
+        self.assertEqual(len(sighting), 1)
+        self.assertEqual(sighting[0]["visibility"], "audience")
+        self.assertNotIn("found", sighting[0]["dialogue"])
 
     def test_the_hidden_rate_is_about_half(self) -> None:
         import random
 
         hits = sum(random.Random(f"idol:{s}:4").random() < tc.IDOL_HIDDEN_CHANCE for s in range(2000))
         self.assertAlmostEqual(hits / 2000, 0.5, delta=0.04)
+
+    def test_the_menu_choice_search_skips_the_talk(self) -> None:
+        others = [dict(self.conn.execute("SELECT * FROM Agents WHERE agent_id = ?", (p,)).fetchone()) for p in self.players[1:3]]
+        self.assertEqual(tc._talk_choice_result(_action(choice="search", invite_ids=(self.players[1],)), others), tc.IDOL_SEARCH)
+        self.assertEqual(tc._talk_choice_result(_action(choice="talk", invite_ids=(self.players[1],)), others)[0], [self.players[1]])
 
     def test_a_search_choice_skips_the_talk(self) -> None:
         others = [dict(self.conn.execute("SELECT * FROM Agents WHERE agent_id = ?", (p,)).fetchone()) for p in self.players[1:3]]

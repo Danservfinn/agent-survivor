@@ -1529,6 +1529,7 @@ ROUND_PLAN_FIELDS = {
     "image_moves": "what you will do this round to get there: e.g. throw part of the challenge, say less at tribal council, call a big group talk",
     "allies": "who is likely to vote with you",
     "talk_plan": "who you will talk to and what you will say",
+    "to_learn": "what you most need to find out this round, and how you could find it out",
     "expected_out": "the id of the player you expect to go home tonight",
     "confidence": "0.0-1.0",
 }
@@ -1586,6 +1587,7 @@ def _plan_from_reply(conn, written_plan: dict[str, Any]) -> dict[str, Any]:
         # kept since 2026-11-25: dropping them threw the image goal away
         "image_goal": str(written_plan.get("image_goal") or "")[:300],
         "image_moves": str(written_plan.get("image_moves") or "")[:300],
+        "to_learn": str(written_plan.get("to_learn") or "")[:300],
         "expected_out": _resolve_player(conn, written_plan.get("expected_out")),
         "confidence": written_plan.get("confidence"),
     }
@@ -1940,10 +1942,19 @@ def _followup_events(conn, round_number: int, turn_id: int) -> list[dict[str, An
                 actor_id=agent["agent_id"],
                 step="camp_followup",
                 scene_context=(
-                    "Tribal council has spoken and the vote is next. You may send one last short private whisper "
-                    "to one player, for example to answer what was said about you, lock in a vote, or act on a lie "
-                    "or a swing you just noticed. Put their id in target_id and the message in dialogue. To send "
-                    "nothing, set target_id to null."
+                    (
+                        "Tribal council has spoken and the vote is next. You have time for one last move: whisper "
+                        "privately to one player (to answer what was said about you, lock in a vote, or act on a lie "
+                        "or a swing you just noticed), listen in on one player's private talk from today, or pass. "
+                        "Set action, and put the player's id in target_id; a whisper's words go in dialogue."
+                    )
+                    if advantages_enabled()
+                    else (
+                        "Tribal council has spoken and the vote is next. You may send one last short private whisper "
+                        "to one player, for example to answer what was said about you, lock in a vote, or act on a lie "
+                        "or a swing you just noticed. Put their id in target_id and the message in dialogue. To send "
+                        "nothing, set target_id to null."
+                    )
                 ),
                 response_kind="followup",
                 episode_context=context,
@@ -1953,7 +1964,11 @@ def _followup_events(conn, round_number: int, turn_id: int) -> list[dict[str, An
             print(f"live follow-up failed for {agent['agent_id']}: {exc}")
             continue
         legal = {other["agent_id"] for other in others}
-        spied = _resolve_player(conn, action.spy_on) if action and advantages_enabled() else None
+        spied = None
+        if action and advantages_enabled():
+            if action.choice == "pass":
+                continue
+            spied = _resolve_player(conn, action.spy_on) or (action.target_id if action.choice == "listen" else None)
         if spied in legal:
             events += _spy_events(conn, round_number, turn_id, agent["agent_id"], spied)
             continue  # listening in uses the whisper
@@ -2037,6 +2052,8 @@ def _spy_events(conn, round_number: int, turn_id: int, spy_id: str, target_id: s
         events.append(
             private(members, f"{spy_name} Was Seen Listening", f"{spy_name} was seen listening in on your talk with {target_name}.")
         )
+        # the whole camp sees someone lurking; only the talk's members know whose talk
+        events.append(_camp_sighting(conn, round_number, turn_id, spy_id, f"{spy_name} was seen lurking near someone's private talk."))
     return events
 
 
@@ -2170,6 +2187,15 @@ def _camp_talk_events(conn, round_number: int, turn_id: int) -> list[dict[str, A
     return events
 
 
+def _talk_choice_scene() -> str:
+    """The talk step names searching beside talking when advantages are on."""
+    return (TALK_CHOICE_SCENE_MENU + TALK_CHOICE_SCENE) if advantages_enabled() else TALK_CHOICE_SCENE
+
+
+TALK_CHOICE_SCENE_MENU = (
+    "Before tonight's vote you have time for one thing: a private talk, or a search of camp on your own. "
+    "Set action to talk or search. "
+)
 TALK_CHOICE_SCENE = (
     "Before tonight's vote you start one private conversation. Invite one player or several, any number; "
     "everyone you invite hears everything said, and nobody else does. Put their ids in invite. A pair is "
@@ -2185,7 +2211,7 @@ def _talk_choice_result(
     legal = {other["agent_id"] for other in others}
     if not action:
         return None
-    if action.search and advantages_enabled():
+    if (action.search or action.choice == "search") and advantages_enabled():
         return IDOL_SEARCH  # the player skips its talk to look for an idol
     invited = [agent_id for agent_id in action.invite_ids if agent_id in legal]
     if not invited and action.target_id in legal:
@@ -2197,19 +2223,46 @@ def _talk_choice_result(
 
 # a talk choice that skips the talk to search for an idol
 IDOL_SEARCH = "search"
-IDOL_SEARCH_FROM_ROUND = 3  # counted from the season's first round
+# Searching opens in the season's second round (third, before 2026-11-25). An
+# idol can be found while another is held, though not by a player already
+# holding one: with the gift idols usually unplayed, the old window was
+# almost never open, and the cheap roster never searched.
+IDOL_SEARCH_FROM_ROUND = 2  # counted from the season's first round
+SEARCH_SEEN_CHANCE = 1 / 3  # a searcher is seen by the camp
 IDOL_HIDDEN_CHANCE = 0.5
 
 
 def _idol_hidden(conn, round_number: int) -> bool:
-    """Whether an idol can be found this round: from round 3 of the season,
-    while more than IDOL_EXPIRES_AT remain and nobody holds one, in about half
-    of those rounds (fixed by the season seed)."""
-    if round_number < _season_first_round(conn) + IDOL_SEARCH_FROM_ROUND - 1:
-        return False
-    if len(_active_agent_rows(conn)) <= IDOL_EXPIRES_AT or _idol_holder(conn) is not None:
+    """Whether an idol can be found this round: in the search window, in about
+    half of its rounds (fixed by the season seed)."""
+    if not _idol_search_open(conn, round_number):
         return False
     return random.Random(f"idol:{_season_seed()}:{round_number}").random() < IDOL_HIDDEN_CHANCE
+
+
+def _idol_search_open(conn, round_number: int) -> bool:
+    """Searching can turn up an idol: from the season's round IDOL_SEARCH_FROM_ROUND
+    while more than IDOL_EXPIRES_AT players remain."""
+    return (
+        round_number >= _season_first_round(conn) + IDOL_SEARCH_FROM_ROUND - 1
+        and len(_active_agent_rows(conn)) > IDOL_EXPIRES_AT
+    )
+
+
+def _search_notes(conn, round_number: int, searcher: str) -> str | None:
+    """A search that finds no idol may turn up another player's notes: who
+    they privately expect to go home tonight (their round plan)."""
+    rows = [
+        row for row in conn.execute(
+            "SELECT agent_id, plan FROM PrivatePlans WHERE round = ? AND agent_id != ? ORDER BY agent_id", (round_number, searcher)
+        ).fetchall()
+        if json.loads(row["plan"] or "{}").get("expected_out")
+    ]
+    if not rows:
+        return None
+    row = rows[random.Random(f"notes:{_season_seed()}:{round_number}:{searcher}").randrange(len(rows))]
+    expected = json.loads(row["plan"])["expected_out"]
+    return f"Searching camp you found a scrap of {_agent_name(conn, row['agent_id'])}'s notes: they expect {_agent_name(conn, expected)} to go home tonight."
 
 
 def _idol_search_events(conn, round_number: int, turn_id: int, searchers: list[str]) -> list[dict[str, Any]]:
@@ -2218,9 +2271,10 @@ def _idol_search_events(conn, round_number: int, turn_id: int, searchers: list[s
     if not searchers:
         return []
     finder = None
-    if _idol_hidden(conn, round_number):
-        ordered = sorted(searchers)
-        finder = ordered[random.Random(f"idol-finder:{_season_seed()}:{round_number}").randrange(len(ordered))]
+    # a player already holding an idol cannot find a second
+    eligible = sorted(agent_id for agent_id in searchers if not _holds_idol(conn, agent_id))
+    if eligible and _idol_hidden(conn, round_number):
+        finder = eligible[random.Random(f"idol-finder:{_season_seed()}:{round_number}").randrange(len(eligible))]
         conn.execute("UPDATE Agents SET idol_held = 1 WHERE agent_id = ?", (finder,))
     events = []
     for agent_id in searchers:
@@ -2229,12 +2283,13 @@ def _idol_search_events(conn, round_number: int, turn_id: int, searchers: list[s
             "INSERT INTO IdolSearches (round, agent_id, found) VALUES (?, ?, ?)", (round_number, agent_id, int(found))
         )
         name = _agent_name(conn, agent_id)
-        summary = (
-            f"{name} searched camp and found a hidden immunity idol. Nobody else knows. It can be played with "
-            f"your vote to cancel every vote against you, and expires when {IDOL_EXPIRES_AT} players remain."
-            if found
-            else f"{name} searched camp and found nothing."
-        )
+        if found:
+            summary = (
+                f"{name} searched camp and found a hidden immunity idol. Nobody else knows what you found. It can be "
+                f"played with your vote to cancel every vote against you, and expires when {IDOL_EXPIRES_AT} players remain."
+            )
+        else:
+            summary = _search_notes(conn, round_number, agent_id) or f"{name} searched camp and found nothing."
         events.append(
             _insert_story_event(
                 conn,
@@ -2255,7 +2310,32 @@ def _idol_search_events(conn, round_number: int, turn_id: int, searchers: list[s
                 payload={"privacy": "participants_only", "participant_ids": [agent_id], "group_summary": summary, "found": found},
             )
         )
+        # one time in three the camp sees the searcher go off alone (never what was found)
+        if random.Random(f"search-seen:{_season_seed()}:{round_number}:{agent_id}").random() < SEARCH_SEEN_CHANCE:
+            events.append(_camp_sighting(conn, round_number, turn_id, agent_id, f"{name} was seen searching camp alone."))
     return events
+
+
+def _camp_sighting(conn, round_number: int, turn_id: int, agent_id: str, line: str) -> dict[str, Any]:
+    """Something every player saw: a searcher or a spy at work."""
+    return _insert_story_event(
+        conn,
+        turn_id=turn_id,
+        round_number=round_number,
+        phase="camp",
+        kind="camp_sighting",
+        scene="camp",
+        shot="wide_camp",
+        actor_ids=[agent_id],
+        target_ids=[],
+        visibility="audience",
+        title="Seen Around Camp",
+        dialogue=line,
+        subtitle="Everyone saw this",
+        duration_ms=4500,
+        animation="establishing",
+        payload={"host_narration": line},
+    )
 
 
 def _choose_talk_partners_parallel(conn, round_number: int, active: list[dict[str, Any]]) -> list[Any]:
@@ -2274,7 +2354,7 @@ def _choose_talk_partners_parallel(conn, round_number: int, active: list[dict[st
             (lambda actor=actor, others=others, context=context: request_agent_action(
                 actor=actor,
                 step="camp_talks",
-                scene_context=TALK_CHOICE_SCENE,
+                scene_context=_talk_choice_scene(),
                 allowed_targets=others,
                 response_kind="talk_choice",
                 episode_context=context,
@@ -2468,7 +2548,7 @@ def _choose_talk_partner(
             conn,
             actor_id=agent_id,
             step="camp_talks",
-            scene_context=TALK_CHOICE_SCENE,
+            scene_context=_talk_choice_scene(),
             response_kind="talk_choice",
             episode_context=context,
             allowed_targets=others,

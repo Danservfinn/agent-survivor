@@ -169,6 +169,9 @@ class AgentAction:
     receipt_id: str | None = None
     show_idol: bool = False
     spy_on: str | None = None
+    # the step's menu choice: talk/search at talk choice, whisper/listen/pass
+    # at the last whisper
+    choice: str | None = None
     # talk choice: search camp for a hidden idol instead of holding a talk
     search: bool = False
     # votes: show your ballot, so the reveal names you as its voter
@@ -300,8 +303,8 @@ Return strict JSON only:
 HOST_QUESTION_BRIEF = """
 You are the host of a Survivor-style social strategy game, at tribal council, questioning the players the
 way the host of the TV show does: short, pointed, specific questions that put a player on the spot in front
-of everyone. Press on what the public record shows: who met whom, who won or threw the challenge, who handed
-immunity away, who said one thing at a past council and where the votes then went, shown ballots, idol plays,
+of everyone. Press on what the public record shows: who met whom, who was seen searching camp or lurking near a
+talk, who won or threw the challenge, who handed immunity away, who said one thing at a past council and where the votes then went, shown ballots, idol plays,
 the auction, who is on the outside. Make a player commit, defend a move, or answer for a contradiction. Ask a
 different player each question, and favour the players with the most to answer for.
 
@@ -721,7 +724,7 @@ Rules:
 # fields that exist only while the inner life is on (SURVIVOR_INNER_LIFE)
 INNER_LIFE_FIELDS = {"truth", "lie_purpose", "lie_goal_vote", "expected_of_me"}
 # fields that exist only while advantages are on (SURVIVOR_ADVANTAGES)
-ADVANTAGE_FIELDS = {"receipt_id", "show_idol", "spy_on", "search", "show_ballot", "use_extra_vote"}
+ADVANTAGE_FIELDS = {"receipt_id", "show_idol", "spy_on", "search", "show_ballot", "use_extra_vote", "action"}
 
 V3_REPLY_FIELDS = {
     "vote": [
@@ -747,10 +750,10 @@ V3_REPLY_FIELDS = {
         ("lie_goal_vote", "private: the player you want your listeners to vote out because of it, or null"),
     ],
     "followup": [
-        ("target_id", "id of the player you whisper to, or null to send nothing"),
+        ("action", "'whisper' (a private message to target_id), 'listen' (hear target_id's private talk from today), or 'pass'"),
+        ("target_id", "the player you whisper to or listen in on; null if you pass"),
         ("receipt_id", "optional: the receipt_id of a private line someone said to you (from what_others_told_you) to forward it; the game stamps it as real for your listeners. A quote without a receipt is only your word"),
         ("show_idol", "optional: true to show the hidden idol you hold; the game stamps it real for your listeners. Without it, any idol claim is only your word"),
-        ("spy_on", "optional, instead of whispering: the id of a player whose private talk this round you listen in on. You hear all of it, but there is a 1 in 3 chance its members are told you listened. If set, no whisper is sent"),
         ("truth", "private, never shown to anyone: is what you just said true, half true or a lie? \"true\", \"half\" or \"lie\""),
         ("lie_purpose", "private: if half true or a lie, what you want it to achieve; otherwise null"),
         ("lie_goal_vote", "private: the player you want your listeners to vote out because of it, or null"),
@@ -762,8 +765,8 @@ V3_REPLY_FIELDS = {
         ("lie_goal_vote", "private: the player you want your listeners to vote out because of it, or null"),
     ],
     "talk_choice": [
-        ("invite", "list of the ids of everyone you invite to your private talk: one player or several, any number; all of them hear everything said"),
-        ("search", "optional: true to skip your talk and search camp for a hidden idol instead. One can be found only from round 3, while more than five players remain and nobody holds one, and it is hidden in about half of those rounds. Nobody is told whether you found it"),
+        ("action", "'talk' (a private talk with the players you invite) or 'search' (search camp alone: you may find a hidden idol, or another player's notes)"),
+        ("invite", "if you talk: the ids of everyone you invite, one player or several; all of them hear everything said"),
     ],
     "immunity_choice": [
         ("target_id", "the id of the player you hand your immunity to, or null to keep it yourself"),
@@ -1009,7 +1012,7 @@ def _request_agent_action_with_model(
     risk_control = _optional_strategy_text(data.get("risk_control"), actor, max_len=220)
     jury_positioning = _optional_strategy_text(data.get("jury_positioning"), actor, max_len=220)
     public_archetype = _normalize_archetype(str(data.get("public_archetype") or ""))
-    if not dialogue:
+    if not dialogue and not _wordless_choice(response_kind, data):
         return _request_minimal_agent_action_with_model(
             model_id=model_id,
             actor=actor,
@@ -1062,6 +1065,7 @@ def _request_agent_action_with_model(
         receipt_id=_optional_text(data.get("receipt_id"), 40),
         show_idol=_as_bool(data.get("show_idol")),
         spy_on=_optional_text(data.get("spy_on"), 60),
+        choice=(_optional_text(data.get("action"), 20) or "").lower() or None,
         search=_as_bool(data.get("search")),
         show_ballot=_as_bool(data.get("show_ballot")),
         use_extra_vote=_as_bool(data.get("use_extra_vote")),
@@ -1079,6 +1083,16 @@ def _request_agent_action_with_model(
         else None,
         prediction_confidence=_optional_confidence(data.get("prediction_confidence")),
     )
+
+
+def _wordless_choice(response_kind: str, data: dict[str, Any]) -> bool:
+    """Choices that need no spoken line: picking a talk or a search, keeping
+    immunity, or listening in or passing at the last move. Without this, a
+    reply with empty dialogue went to the fallback prompt and lost the choice."""
+    choice = str(data.get("action") or "").strip().lower()
+    if response_kind in ("talk_choice", "immunity_choice"):
+        return True
+    return response_kind == "followup" and (choice in ("listen", "pass") or not data.get("target_id"))
 
 
 def _optional_text(value: Any, limit: int) -> str | None:

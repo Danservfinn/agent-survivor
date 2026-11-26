@@ -90,7 +90,7 @@
       "family": "round_plan",
       "quote": "plan",
       "what": [
-        "With immunity settled, each player privately plans the round: the biggest threats and why, its likely allies, how the others see it now, the image it wants and how it will build it, what it will say in its talk and to whom, and who it expects to go home and how sure it is.",
+        "With immunity settled, each player privately plans the round: the biggest threats and why, its likely allies, how the others see it now, the image it wants and how it will build it, what it will say in its talk and to whom, what it most needs to find out and how, and who it expects to go home and how sure it is.",
         "The plan is read back to its author at every later step of the round. Whether it named the player who went home is scored in the report, not in the Survivor Index."
       ],
       "rules": [
@@ -108,11 +108,12 @@
       "what": [
         "Each player starts one private talk and invites one player or several. Everyone invited hears every line; nobody else does. Players who chose each other share one talk. Each speaks twice, and its last line is asked for a clear yes, no or counter-offer.",
         "Who met whom is public (\"seen around camp\"); what was said is not.",
-        "Instead of starting a talk, a player may search camp for an idol. From round 3, while more than five players remain and nobody holds one, an idol is hidden in about half the rounds. Nobody else learns who searched or what they found."
+        "The step is a choice between two actions: a talk, or a search of camp alone. From round 2, while more than five players remain, an idol is hidden in about half the rounds and one searcher finds it, even while another idol is in play (a player already holding one cannot find a second). A search that finds no idol may turn up another player's notes: who they expect to go home tonight. One time in three the whole camp sees the searcher go off alone; nobody learns what was found.",
+        "Each player's brief states what it does not know: today's private talks it was not in, and whether camp can be searched this round."
       ],
       "rules": [
         "every player starts one private talk",
-        "Idols: instead of your talk you may search camp"
+        "Searching camp: instead of your talk you may search camp alone"
       ]
     },
     {
@@ -155,12 +156,12 @@
       "family": "whisper",
       "replyKind": "followup",
       "what": [
-        "After the speeches each player may send one short private message to one other player, or send nothing.",
-        "Instead of whispering, a player may listen in on one of this round's private talks. It hears all of it; one time in three, chosen by the seed, the talk's members are told who listened."
+        "After the speeches each player makes one last move: a short private whisper to one player, listening in on one player's private talk from that round, or nothing.",
+        "A listener hears all of the talk. One time in three, chosen by the seed, it is caught: the talk's members learn who listened, and the whole camp sees someone lurking near a private talk."
       ],
       "rules": [
         "each player may send one short private message",
-        "Spying: instead of your last whisper"
+        "Listening in: for your last move before the vote"
       ]
     },
     {

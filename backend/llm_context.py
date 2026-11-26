@@ -50,8 +50,8 @@ _BALLOT_RULE = {
 # moves that give a player something real to work with (SURVIVOR_ADVANTAGES)
 ADVANTAGE_RULES = [
     "Proof: the game stamps a few things as real, and nothing else can be proven. Forward a private line someone said to you by its receipt_id and your listeners get the exact words, stamped. Show your idol (show_idol) and it is stamped. Show your ballot (show_ballot) and the host names you when it is read. Any quote, idol claim or vote claim without a stamp is only your word.",
-    "Spying: instead of your last whisper you may listen in on one player's private talk that round (spy_on). You hear all of it; one time in three its members are told you listened.",
-    "Idols: instead of your talk you may search camp (search). From round 3, while more than five players remain and nobody holds one, an idol is hidden in about half the rounds; one searcher finds it. Nobody else learns who searched or what they found.",
+    "Listening in: for your last move before the vote you may whisper, listen in on one player's private talk from that round, or pass. A listener hears all of the talk; one time in three it is caught: the talk's members learn who listened, and the whole camp sees someone lurking.",
+    "Searching camp: instead of your talk you may search camp alone, from round 2 while more than five players remain. An idol is hidden in about half those rounds and one searcher finds it, even if another idol is already in play (a player holding one cannot find a second). A search that finds no idol may turn up another player's notes on who they expect to go home. One time in three the camp sees you searching; nobody learns what you found.",
     "Immunity: the challenge winner may keep immunity or hand it to another player for that night. Everyone sees it.",
     "Auction: once, when three players are gone, everyone bids tokens in a sealed auction for an extra vote (counts your ballot twice at one later council), a hidden idol, and a private look at who voted for whom at the last council. You earn 3 tokens a round and 1 per puzzle solved (your situation brief).",
 ]
@@ -109,6 +109,7 @@ AGENT_PUBLIC_KINDS = {
     "tie_discussion",
     "tribal_council",
     "camp_meetings",
+    "camp_sighting",
     "parting_words",
     # public moves (SURVIVOR_ADVANTAGES) and the host's questions at council
     "immunity_given",
@@ -920,6 +921,8 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
         },
         # known cast: returning agents' public records from earlier seasons
         **({"cast_records": cast} if (cast := cast_records(conn)) else {}),
+        # facts about what this player does not know (advantages on)
+        **({"what_you_do_not_know": gaps} if (gaps := _what_you_do_not_know(conn, actor_id, round_number)) else {}),
         "other_players_by_threat": players,
         **({} if secret else {"voting_together": voting_together}),
         "votes_against_you": votes_against_you,
@@ -936,6 +939,35 @@ def _auction_view(conn, actor_id: str, round_number: int) -> dict[str, Any] | No
     from .turn_controller import _season_first_round
 
     return your_advantages(conn, actor_id, round_number, _season_first_round(conn))
+
+
+def _what_you_do_not_know(conn, actor_id: str, round_number: int) -> dict[str, Any] | None:
+    """Gaps in the player's knowledge, stated as facts: today's private talks
+    it was not part of, and whether camp can be searched this round."""
+    if not advantages_enabled():
+        return None
+    from .turn_controller import _idol_search_open
+
+    names = _names_by_id(conn)
+    gaps: dict[str, Any] = {}
+    row = conn.execute(
+        "SELECT payload FROM StoryEvents WHERE kind = 'camp_meetings' AND round = ? ORDER BY id DESC LIMIT 1", (round_number,)
+    ).fetchone()
+    me = names.get(actor_id)
+    if row:
+        missed = [
+            " and ".join(m.get("with") or [])
+            for m in (json.loads(row["payload"] or "{}").get("meetings") or [])
+            if me not in (m.get("with") or [])
+        ]
+        if missed:
+            gaps["private_talks_today_you_were_not_in"] = missed
+    if _idol_search_open(conn, round_number):
+        gaps["camp"] = (
+            "Camp can be searched this round. An idol is hidden in about half the rounds, and a search that "
+            "finds no idol can still turn up another player's notes."
+        )
+    return gaps or None
 
 
 def _own_betrayals(conn, actor_id: str) -> list[dict[str, Any]]:

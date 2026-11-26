@@ -113,8 +113,12 @@ class SpyTest(_Talks):
         a, b, spy, other, *_ = self.players
         self._talk([a, b], [(a, "Vote Cedar tonight.")])
         events = self._spy(spy, a, self._seed(spy, caught=True))
-        self.assertEqual(len(events), 2)
+        self.assertEqual(len(events), 3)
         self.assertEqual(sorted(events[1]["payload"]["participant_ids"]), sorted([a, b]))
+        # the whole camp sees someone lurking, but not whose talk
+        self.assertEqual(events[2]["kind"], "camp_sighting")
+        self.assertEqual(events[2]["visibility"], "audience")
+        self.assertNotIn(advantages._names(self.conn)[a], events[2]["dialogue"])
         seen = json.dumps(build_agent_episode_context(self.conn, actor_id=b, round_number=1, current_step="x"))
         self.assertIn("was seen listening in", seen)
         unseen = json.dumps(build_agent_episode_context(self.conn, actor_id=other, round_number=1, current_step="x"))

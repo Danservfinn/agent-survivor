@@ -48,13 +48,16 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.says(f"An unplayed idol expires when {WORDS[tc.IDOL_EXPIRES_AT]} players remain")
 
     def test_idol_search(self) -> None:
-        self.says(f"From round {tc.IDOL_SEARCH_FROM_ROUND}, while more than {WORDS[tc.IDOL_EXPIRES_AT]} players remain and nobody holds one")
+        self.says(f"from round {tc.IDOL_SEARCH_FROM_ROUND} while more than {WORDS[tc.IDOL_EXPIRES_AT]} players remain")
         self.assertEqual(tc.IDOL_HIDDEN_CHANCE, 0.5)
-        self.says("an idol is hidden in about half the rounds")
+        self.says("An idol is hidden in about half those rounds")
+        self.says("even if another idol is already in play")
+        self.assertAlmostEqual(tc.SEARCH_SEEN_CHANCE, 1 / 3)
+        self.says("One time in three the camp sees you searching")
 
     def test_spying_is_caught_one_time_in_three(self) -> None:
         self.assertAlmostEqual(advantages.SPY_CAUGHT_CHANCE, 1 / 3)
-        self.says("one time in three its members are told you listened")
+        self.says("one time in three it is caught: the talk's members learn who listened, and the whole camp sees someone lurking")
 
     def test_auction(self) -> None:
         self.says(f"once, when {WORDS[auction.PLAYERS_GONE_BEFORE_AUCTION]} players are gone")

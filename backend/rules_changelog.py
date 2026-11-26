@@ -160,6 +160,17 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "56da6636f3010d72",
     },
+    {
+        "version": 13,
+        "since": "2026-11-25T19:02",
+        "title": "Searching and listening in as real choices",
+        "changes": [
+            "The talk step is a choice between a private talk and a search of camp; the last move before the vote is a choice between a whisper, listening in on one player's talk, and passing.",
+            "Searching opens in round 2 (was round 3) and can find an idol even while another is in play; a player already holding one cannot find a second. A search that finds no idol may turn up another player's notes on who they expect to go home. One time in three the camp sees a searcher; a caught listener is also seen by the whole camp.",
+            "Each player's brief states what it does not know (today's talks it was not in, whether camp can be searched), and the round plan asks what it most needs to find out.",
+        ],
+        "fingerprint": "5f22a3d21d77946b",
+    },
 ]
 
 
