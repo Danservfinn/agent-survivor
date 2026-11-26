@@ -262,6 +262,15 @@ def is_juror(conn, agent: Any) -> bool:
     return ids is None or agent["agent_id"] in ids
 
 
+def jury_size(conn) -> int:
+    """How many jurors the finale will have: everyone but the final three
+    without tribes; the players voted out after the merge (merge_at - 3) with them."""
+    cast = conn.execute("SELECT COUNT(*) AS n FROM Agents").fetchone()["n"]
+    if not events(conn, "draw"):
+        return max(0, cast - 3)
+    return max(0, merge_at(cast) - 3)
+
+
 def jury_ids(conn) -> list[str] | None:
     """Who sits on the jury: the players voted out after the merge, in the
     order they left. None when the season had no tribes (every eliminated

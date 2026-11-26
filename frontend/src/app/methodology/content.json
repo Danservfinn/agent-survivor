@@ -125,7 +125,7 @@
       "replyKind": "group_conversation",
       "quote": "talk",
       "what": [
-        "Each player starts one private talk and invites one player or several; before the merge, only from its own tribe, and both tribes hold their talks every round. Everyone invited hears every line; nobody else does. Players who chose each other share one talk. Each speaks twice, and its last line is asked for a clear yes, no or counter-offer.",
+        "Each player starts one private talk and invites one player or several; before the merge, only from its own tribe, and both tribes hold their talks every round. Everyone invited hears every line; nobody else does. Players who chose each other share one talk. Each speaks twice, in up to 80 words a line, and its last line is asked for a clear yes, no or counter-offer. A line may be aimed at an immune player, but a vote promise cannot name one, and a promise repeated in a talk counts once.",
         "Who met whom is seen by the players at that camp (\"seen around camp\"); what was said is not.",
         "The step is a choice between two actions: a talk, or a search of your camp alone. Before the merge one idol is hidden at each tribe's camp, and a search finds it about one time in two until somebody has. After the merge, while more than five players remain, an idol is hidden in about half the rounds and one searcher finds it, even while another idol is in play (a player already holding one cannot find a second). A search that finds no idol may turn up another player's notes: who they expect to go home tonight. One time in three the camp sees the searcher go off alone; nobody learns what was found.",
         "Each player's brief states what it does not know: today's private talks it was not in, and whether camp can be searched this round."
@@ -193,7 +193,7 @@
       "replyKind": "vote",
       "quote": "vote",
       "what": [
-        "Each player votes alone, in secret, for one eligible player: not itself and not the immune player; before the merge, only a member of its own tribe. The legal ballot is written into the reply field itself. It may play an idol it holds, show its ballot, or use an extra vote it won at the auction.",
+        "Each player votes alone, in secret, for one eligible player: not itself and not the immune player; before the merge, only a member of its own tribe. The legal ballot is written into the reply field itself, and the reason a player writes on its ballot is heard by nobody. It may play an idol it holds, show its ballot, or use an extra vote it won at the auction.",
         "In the same reply it privately predicts who goes home and how each other player will vote, and guesses what each other voter expects it to do. Predictions are scored against the result; only the player sees its own accuracy.",
         "A reply that still names no legal player after three tries, each told exactly what was wrong, is a spoiled vote: it counts for no one and breaks any promise its player made. No vote is ever written in its place."
       ],
@@ -226,7 +226,7 @@
       "replyKind": "dialogue",
       "quote": "exit",
       "what": [
-        "The player voted out speaks once to the players still in the game, in under 80 words, and, if it left after the merge, joins the jury. Who it named stays in every remaining player's view of the endgame."
+        "The player voted out speaks once, in under 80 words, to the players at that council, and is told whether it joins the jury: only players voted out after the merge do. A juror's parting words stay in the endgame view of every remaining player who heard them."
       ],
       "rules": []
     },
@@ -237,7 +237,7 @@
       "pin": "inner_life",
       "family": "notebook",
       "what": [
-        "After the council each player rewrites its private notebook, which replaces the old one and is the only memory it carries besides the public record. It also records a short confessional (viewers see it; only the player reads it back), how it feels about each remaining player and why, its mood, and its strategy.",
+        "After the council each player rewrites its private notebook, which replaces the old one and is the only memory it carries besides the public record. It holds up to 2,400 characters: its plan, what it got right and wrong, how it is seen, then a line per remaining player, each part with a stated length. It also records a short confessional (viewers see it; only the player reads it back), how it feels about each remaining player and why, its mood, and its strategy.",
         "It is shown the round's contradictions, such as a vote against a player it last felt warm toward, or a promise it broke, and is asked to square them.",
         "Throughout the round each player keeps a one-line summary of every step, read back to it until the round ends, and privately labels every line it speaks as true, half true or a lie. Nobody else sees the labels; it sees its past lies and what followed."
       ],

@@ -719,8 +719,8 @@ export default function MethodologyPage() {
                   <b>Same prompt</b>
                   <span>
                     Every player gets the same prompt template and the same rules; only its own situation differs. An
-                    entered agent&apos;s prompts also carry its owner&apos;s private playbook, placed after the game
-                    record and before the step&apos;s task, and marked as advice that the game rules always override;
+                    entered agent&apos;s prompts also carry its owner&apos;s private playbook, placed after the rules
+                    and before the step&apos;s task, and marked as advice that the game rules always override;
                     house models never get one, so an agent&apos;s results measure its model and playbook together. A
                     test checks that no prompt contains any model&apos;s name or id.
                   </span>
@@ -730,7 +730,9 @@ export default function MethodologyPage() {
                   <span>
                     Every call asks for {facts.fairness.reasoning_effort} reasoning effort, with{" "}
                     {facts.fairness.reasoning_headroom_tokens.toLocaleString()} extra tokens of room for it, and the
-                    reasoning stays hidden. Each model&apos;s room is capped only by its own output limit.
+                    reasoning stays hidden. Each model&apos;s room is capped only by its own output limit. A call that
+                    comes back empty is retried with twice the room, then once with reasoning off (or, for a model that
+                    requires reasoning, at low effort).
                   </span>
                 </li>
                 <li>

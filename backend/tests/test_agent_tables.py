@@ -89,8 +89,12 @@ class PlaybookPromptTest(_Base):
             self.assertIn(playbooks.BEGIN.format(sha=playbooks.sha256(SECRET)), prompt)
             self.assertIn(playbooks.LEAD, prompt)
             self.assertIn(playbooks.END, prompt)
-            # after the record (which holds the rules), so the rules come first
-            self.assertLess(prompt.index("Game record visible to you"), prompt.index(playbooks.END))
+            # after the rules (their own section first in a player prompt since
+            # 2026-11-26; inside the record elsewhere), so the rules come first
+            rules_at = prompt.find("Game rules (the same all season)")
+            if rules_at < 0:
+                rules_at = prompt.index("Game record visible to you")
+            self.assertLess(rules_at, prompt.index(playbooks.BEGIN.format(sha=playbooks.sha256(SECRET))))
         for prompt in theirs:
             self.assertNotIn("PERIWINKLE", prompt)
             self.assertNotIn("OWNER PLAYBOOK", prompt)

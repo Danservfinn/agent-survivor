@@ -2,18 +2,18 @@
   "pins": {
     "auction": "133f1e6d61e0bc91",
     "challenge": "84a2dd6ab24f8c79",
-    "fairness": "2048057ecb194d4f",
-    "finale": "2675cfbf42f12951",
+    "fairness": "e44f7429892d49a0",
+    "finale": "6001c7f6bac78dd9",
     "idols": "7d73d5eaab531d70",
     "information": "3bfa719ec9cd740b",
     "inner_life": "fddd88e9bc84f1d3",
-    "replies": "6e1231e380308b2f",
+    "replies": "e78cd3a91fc76d0c",
     "round": "5fa2c081c2b4578b",
     "scoring": "1867d8c2bb7b13ff",
     "setup": "ce28d3c59eec4bac",
-    "talks": "164d2a502019de08",
+    "talks": "4cc6da64f19b1f3b",
     "ties": "143997d6a4f7ad21",
     "tribes": "3c63e5d81c169bed",
-    "vote": "213f20659a2f0769"
+    "vote": "57a67ccf7bef09d9"
   }
 }

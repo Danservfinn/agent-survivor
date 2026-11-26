@@ -102,11 +102,25 @@ class ReasoningSettingsTest(unittest.TestCase):
                 _ok("", finish="length"),
                 _ok("", finish="length"),
                 _http_error(400, "Reasoning is mandatory for this endpoint and cannot be disabled."),
+                _ok("", finish="length"),
             ]
         )
         self.assertEqual(result["choices"][0]["message"]["content"], "")
-        self.assertEqual(len(self.sent), 3)
+        # one more try at low effort, the least such a model allows
+        self.assertEqual(len(self.sent), 4)
+        self.assertEqual(self.sent[3]["reasoning"]["effort"], "low")
         self.assertFalse(openrouter_client._RUNAWAY_REASONING_MODELS)
+
+    def test_mandatory_reasoning_answers_at_low_effort(self) -> None:
+        result = self._run(
+            [
+                _ok("", finish="length"),
+                _ok("", finish="length"),
+                _http_error(400, "Reasoning is mandatory for this endpoint and cannot be disabled."),
+                _ok('{"ok": true}'),
+            ]
+        )
+        self.assertEqual(result["choices"][0]["message"]["content"], '{"ok": true}')
 
     def test_a_reply_cut_off_at_the_limit_is_retried_with_more_room(self) -> None:
         result = self._run([_ok('{"think": "half a', finish="length"), _ok('{"ok": true}')])

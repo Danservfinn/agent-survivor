@@ -372,7 +372,7 @@ class OpenRouterPromptContextTest(unittest.TestCase):
 
         self.assertEqual(result.dialogue, "I need this vote to stay flexible.")
 
-    def test_agent_inner_thought_rejects_self_third_person(self) -> None:
+    def test_agent_inner_thought_in_the_third_person_is_kept_as_written(self) -> None:
         def fake_post(payload: dict, api_key: str) -> dict:
             return {
                 "choices": [
@@ -407,8 +407,9 @@ class OpenRouterPromptContextTest(unittest.TestCase):
                     episode_context={},
                 )
 
-        self.assertNotIn("Claude Sonnet 4.5", result.inner_thought)
-        self.assertTrue(result.inner_thought.startswith("I "))
+        # since 14356ea a player's own words are never swapped for a written
+        # line, even when it talks about itself in the third person
+        self.assertEqual(result.inner_thought, "Claude Sonnet 4.5 is replaying the vote math.")
 
     def test_agent_prompt_keeps_model_reasoning_unstructured(self) -> None:
         calls: list[dict] = []

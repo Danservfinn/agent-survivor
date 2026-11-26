@@ -48,7 +48,7 @@ def redact_playbooks(text: str) -> str:
     """Replace every owner's playbook with its fingerprint: prompts.jsonl.gz is public, playbooks are not."""
     return _playbook_pattern().sub(lambda m: f"[private playbook, sha256 {m.group('sha')}]", text)
 _STEP = re.compile(r"^This step: (.+)$", re.M)
-_PLAYER = re.compile(r"\bYou are ([A-Z][a-z]+), a player\b")
+_PLAYER = re.compile(r"\bYou are ([A-Z][a-z]+)(?:, a (?:player|juror)\b|\. You have just been voted out)")
 _SECRET_ENV = ("OPENROUTER_API_KEY", "ZAI_API_KEY", "GLM_API_KEY")
 # key-shaped strings, whatever their source
 KEY_SHAPES = re.compile(rb"sk-or-v1-[A-Za-z0-9]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|Bearer [A-Za-z0-9._-]{20,}")
@@ -70,12 +70,22 @@ def _clean_reply(content: Any) -> dict[str, Any]:
         return {"reply": None}
     try:
         parsed = _parse_json_content(content)
-    except Exception:  # noqa: BLE001 - any unreadable reply is withheld, not raised
-        return {"reply": None, "reply_unreadable_chars": len(content)}
+    except Exception as exc:  # noqa: BLE001 - any unreadable reply is withheld, not raised
+        # the parser's message names the problem and its position, never the
+        # text itself ("Expecting ',' delimiter: line 3 column 41 (char 97)")
+        return {"reply": None, "reply_unreadable_chars": len(content), "reply_error": _parse_error(exc)}
     if not isinstance(parsed, dict):
         return {"reply": None, "reply_unreadable_chars": len(content)}
     parsed.pop("think", None)
     return {"reply": parsed}
+
+
+def _parse_error(exc: Exception) -> str:
+    import json as _json
+
+    if isinstance(exc, _json.JSONDecodeError):
+        return f"{exc.msg} at line {exc.lineno} column {exc.colno} (char {exc.pos})"
+    return type(exc).__name__
 
 
 def _labels(messages: list[dict[str, Any]]) -> dict[str, str | None]:

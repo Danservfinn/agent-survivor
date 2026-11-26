@@ -29,12 +29,12 @@ class MenuPromptTest(_Base):
 
     def test_each_step_offers_its_choices_as_one_required_field(self) -> None:
         talk = self._prompt("talk_choice")
-        self.assertIn('"action": "\'talk\'', talk)
-        self.assertIn("'search'", talk)
+        self.assertIn('"action": "one of: talk (', talk)
+        self.assertIn("search (search camp alone", talk)
         self.assertNotIn('"search":', talk)  # no longer a hidden optional field
         last = self._prompt("followup")
-        for option in ("whisper", "listen", "pass"):
-            self.assertIn(f"'{option}'", last)
+        self.assertIn('"action": "one of: whisper (a private message to target_id), listen (', last)
+        self.assertIn("), pass", last)
         self.assertNotIn('"spy_on"', last)
 
     @patch.dict(os.environ, {"SURVIVOR_ADVANTAGES": "0"})

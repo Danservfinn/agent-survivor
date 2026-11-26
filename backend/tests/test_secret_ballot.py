@@ -212,7 +212,7 @@ class ReputationTest(_Base):
         self.assertTrue(any("reputation" in rule.lower() for rule in game_rules()))
         self.assertIn("image_goal", tc.ROUND_PLAN_FIELDS)
         self.assertIn("image_moves", tc.ROUND_PLAN_FIELDS)
-        self.assertEqual(tc._render_notebook({"image": "a loyal ally", "plan": "p"}), "Image: a loyal ally | Plan: p")
+        self.assertEqual(tc._render_notebook({"image": "a loyal ally", "plan": "p"}), "Plan: p | Image: a loyal ally")
         self.assertTrue(any("wrong on purpose" in rule for rule in game_rules()))
 
 

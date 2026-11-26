@@ -126,7 +126,7 @@ class NotebookTest(_Db):
             tc._write_notebook(self.conn, ROUND, dict(self.conn.execute("SELECT * FROM Agents WHERE agent_id = ?", (a,)).fetchone()), "Ash", 8)
         return self.conn.execute("SELECT confessional_memory FROM Agents WHERE agent_id = ?", (a,)).fetchone()[0]
 
-    def test_notebook_has_one_line_per_player_then_lessons_and_plan(self) -> None:
+    def test_notebook_has_plan_and_lessons_first_then_one_line_per_player(self) -> None:
         memory = self._write(
             {
                 "players": {"Cedar": "trust low; threat high; voted Ash; owes me a vote", "Ash": "trust high; threat low"},
@@ -136,14 +136,16 @@ class NotebookTest(_Db):
         )
         self.assertEqual(
             memory,
-            "Cedar: trust low; threat high; voted Ash; owes me a vote | Ash: trust high; threat low"
-            " | Lessons: I called the vote right. | Plan: Split Cedar from Elm.",
+            "Plan: Split Cedar from Elm. | Lessons: I called the vote right."
+            " | Cedar: trust low; threat high; voted Ash; owes me a vote | Ash: trust high; threat low",
         )
 
     def test_notebook_replaces_old_memory_and_is_capped(self) -> None:
-        memory = self._write({"players": {"Cedar": "N" * 3000}, "plan": "x"})
+        players = {f"Player{i}": "N" * 300 for i in range(30)}
+        memory = self._write({"players": players, "plan": "x"})
         self.assertNotIn("OLD MEMORY", memory)
         self.assertEqual(len(memory), tc.NOTEBOOK_MAX_CHARS)
+        self.assertTrue(memory.startswith("Plan: x | "))  # the cap only costs player lines
 
     def test_v2_notebook_is_free_text(self) -> None:
         with patch.dict(os.environ, {"SURVIVOR_PROMPT_PROFILE": "v2"}):

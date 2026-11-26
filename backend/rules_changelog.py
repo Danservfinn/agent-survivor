@@ -185,6 +185,24 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "b4bef11a189029c6",
     },
+    {
+        "version": 15,
+        "since": "2026-11-26T11:53",
+        "title": "Fixes from a review of every call in a test season",
+        "changes": [
+            "A player sees only the councils it attended: speeches, host answers and parting words from the other tribe's council no longer reach what others said about it, and the other tribe's meetings no longer count as meetings held without it.",
+            "Jury facts are right: the brief gives the jury as five (it said nine), only jurors count as jurors who named a player in parting words, and a player voted out before the merge is told it will not sit on the jury.",
+            "A vote promise repeated in several lines of one talk is one promise; players and the jury see each promise once (they saw some up to six times).",
+            "The notebook holds 2,400 characters (was 1,200) with the plan and lessons first and a stated length for each part, so the cap no longer cuts the plan.",
+            "Tribe rounds appear in the challenge history with the winning tribe and how it won.",
+            "Talk lines can be aimed at an immune player; a vote promise still cannot name one. Invites written as one comma-separated string invite everyone named, and an invite that names nobody in the player's camp is asked again once.",
+            "The repair prompt used after two unreadable replies starts from the player's situation and no longer fills in an example vote; a line that contains \"tells\" or \"explains\" is no longer thrown away.",
+            "Prompt wording: the rules come first, a ballot is written not said, spoken lines are capped at 80 words, no target is asked for when none is allowed, the reply template is valid JSON, a tribe with no vote is told so, jurors and players voted out get their own preamble, the merge prompt no longer says half the cast is gone, and a first tie is not called a deadlock. A new rule line says every challenge is mental and players are referred to as they.",
+            "Puzzle calls carry only the parts of the record that bear on the challenge. A model that requires reasoning and answers nothing at double the room gets one more try at low effort.",
+            "Host: earlier questions are passed in so none is repeated, it is told never to name a secret idol buyer, it gets this round's and the last round's events (at most 24), and the memory update no longer calls the host model.",
+        ],
+        "fingerprint": "3d50d392c2d7d633",
+    },
 ]
 
 

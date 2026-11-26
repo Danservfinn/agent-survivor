@@ -1642,7 +1642,27 @@ def _run_parallel(jobs: list[Any]) -> list[tuple[Any, Exception | None]]:
 # ------------------------------------------------------- private planning
 # Each player writes a private plan before the round, privately predicts the
 # vote, and after the council rewrites a notebook it carries into the next round.
-NOTEBOOK_MAX_CHARS = 1200
+# Raised from 1,200 on 2026-11-26: with eleven player lines a typical notebook
+# ran to 1,800 characters, and cutting the end lost the lessons and the plan
+# for 7 of 12 players. The plan and lessons now come first, and each part has
+# a stated length.
+NOTEBOOK_MAX_CHARS = 2400
+NOTEBOOK_PLAYER_LINE_CHARS = 140
+
+
+def _plain_text(value: Any) -> str:
+    """A model's answer as readable text. Some models answer a text field with
+    an object or a list (Mistral Nemo's game plan was stored as
+    "{'early_phase': {...") ; keep the words, not Python's repr."""
+    if isinstance(value, dict):
+        return "; ".join(
+            f"{key}: {_plain_text(item)}" for key, item in value.items() if _plain_text(item)
+        )
+    if isinstance(value, (list, tuple)):
+        return "; ".join(_plain_text(item) for item in value if _plain_text(item))
+    if value is None:
+        return ""
+    return str(value).strip()
 # the round plan gets the same effort as every other call since 2026-11-25
 # (it was one level above the old "low" default)
 ROUND_PLAN_EFFORT = "high"
@@ -1713,13 +1733,13 @@ def _round_plans(conn, round_number: int) -> int:
 
 def _plan_from_reply(conn, written_plan: dict[str, Any]) -> dict[str, Any]:
     return {
-        "threats": str(written_plan.get("threats") or "")[:400],
-        "allies": str(written_plan.get("allies") or "")[:400],
-        "talk_plan": str(written_plan.get("talk_plan") or "")[:400],
+        "threats": _plain_text(written_plan.get("threats"))[:400],
+        "allies": _plain_text(written_plan.get("allies"))[:400],
+        "talk_plan": _plain_text(written_plan.get("talk_plan"))[:400],
         # kept since 2026-11-25: dropping them threw the image goal away
-        "image_goal": str(written_plan.get("image_goal") or "")[:300],
-        "image_moves": str(written_plan.get("image_moves") or "")[:300],
-        "to_learn": str(written_plan.get("to_learn") or "")[:300],
+        "image_goal": _plain_text(written_plan.get("image_goal"))[:300],
+        "image_moves": _plain_text(written_plan.get("image_moves"))[:300],
+        "to_learn": _plain_text(written_plan.get("to_learn"))[:300],
         "expected_out": _resolve_player(conn, written_plan.get("expected_out")),
         "confidence": written_plan.get("confidence"),
     }
@@ -1776,6 +1796,11 @@ GAME_PLAN_REVISIT_TASK = (
     "Half the cast is gone. Look back at the game plan you wrote at the start (your_game_plan) and at how "
     "the game has actually gone. Rewrite it: keep it, adjust it or throw it out, and say why."
 )
+# with tribes the rewrite comes at the merge (8 of 12 left, not half)
+GAME_PLAN_MERGE_TASK = (
+    "The tribes have merged and the game is now every player for themselves. Look back at the game plan you wrote at the start (your_game_plan) and at how "
+    "the game has actually gone. Rewrite it: keep it, adjust it or throw it out, and say why."
+)
 GAME_PLAN_FIELDS = {
     "identity": "who you are in this game: the kind of player you will be",
     "how_to_win": "how you will reach the final three and win the jury",
@@ -1813,7 +1838,7 @@ def _game_plans(conn, round_number: int) -> int:
     """Every player writes (or rewrites) its own game plan. Private, read by
     nobody else this step, so the calls can run at once."""
     revisit = bool(conn.execute("SELECT 1 FROM GamePlans WHERE round < ?", (round_number,)).fetchone())
-    task = GAME_PLAN_REVISIT_TASK if revisit else GAME_PLAN_TASK
+    task = (GAME_PLAN_MERGE_TASK if tribes.events(conn, "draw") else GAME_PLAN_REVISIT_TASK) if revisit else GAME_PLAN_TASK
     pending = [
         agent
         for agent in _active_agent_rows(conn)
@@ -1847,7 +1872,7 @@ def _game_plans(conn, round_number: int) -> int:
         if error is not None:
             print(f"live game plan failed for {agent['agent_id']}: {error}")
             continue
-        plan = {key: str(reply.get(key) or "")[:400] for key in GAME_PLAN_FIELDS}
+        plan = {key: _plain_text(reply.get(key))[:400] for key in GAME_PLAN_FIELDS}
         conn.execute(
             "INSERT INTO GamePlans (round, agent_id, plan, provider) VALUES (?, ?, ?, ?)",
             (round_number, agent["agent_id"], json_dumps(plan), live_llm_provider()),
@@ -1938,14 +1963,15 @@ def _request_notebook(
         actor=agent,
         task=(
             "The council is over. Rewrite your private notebook; it replaces the old one and is the only "
-            "memory you carry forward besides the public record. One short line per remaining player, "
-            "then what you got right and wrong, then your plan."
+            "memory you carry forward besides the public record. Your plan, what you got right and wrong, "
+            "how you are seen, then one short line per remaining player. The whole notebook is kept up to "
+            f"{NOTEBOOK_MAX_CHARS} characters; anything past that is lost, so keep to the lengths given."
         ),
         fields={
-            "players": "object: each remaining player's name -> one line: trust high/medium/low; threat high/medium/low; their last vote; what they owe you or you owe them",
-            "image": "how the others see you now and the evidence (votes against you, talks you were left out of, what was said about you in public), and whether this round's image goal worked",
-            "lessons": "what you predicted vs what happened, and who lied to you",
-            "plan": "your plan for next round",
+            "plan": "your plan for next round, under 60 words",
+            "lessons": "what you predicted vs what happened, and who lied to you, under 50 words",
+            "image": "how the others see you now and the evidence (votes against you, talks you were left out of, what was said about you in public), and whether this round's image goal worked, under 50 words",
+            "players": "object: each remaining player's name -> one line under 20 words: trust high/medium/low; threat high/medium/low; their last vote; what they owe you or you owe them",
             "confessional": CONFESSIONAL_FIELD,
             "strategy": STRATEGY_FIELD,
             **extra,
@@ -2045,17 +2071,20 @@ def _store_feelings(conn, round_number: int, agent_id: str, feelings: dict[str, 
 
 
 def _render_notebook(written: dict[str, Any]) -> str | None:
-    """Fixed shape: one line per player, then lessons, then plan."""
-    players = written.get("players")
+    """Fixed shape: plan, lessons and image first, then one line per player
+    (each cut at NOTEBOOK_PLAYER_LINE_CHARS), so the cap can only cost the
+    last player lines, never the plan."""
     lines = []
+    for key, label in (("plan", "Plan"), ("lessons", "Lessons"), ("image", "Image")):
+        text = _plain_text(written.get(key))
+        if text:
+            lines.append(f"{label}: {text}")
+    players = written.get("players")
     if isinstance(players, dict):
-        lines += [f"{name}: {str(note).strip()}" for name, note in players.items() if str(note).strip()]
-    if written.get("image"):
-        lines.append(f"Image: {str(written['image']).strip()}")
-    if written.get("lessons"):
-        lines.append(f"Lessons: {str(written['lessons']).strip()}")
-    if written.get("plan"):
-        lines.append(f"Plan: {str(written['plan']).strip()}")
+        for name, note in players.items():
+            text = _plain_text(note)
+            if text:
+                lines.append(f"{name}: {text}"[:NOTEBOOK_PLAYER_LINE_CHARS])
     text = " | ".join(lines).strip()
     return text[:NOTEBOOK_MAX_CHARS] or None
 
@@ -2324,17 +2353,28 @@ def _camp_talk_events(conn, round_number: int, turn_id: int) -> list[dict[str, A
     return events
 
 
-def _talk_choice_scene() -> str:
-    """The talk step names searching beside talking when advantages are on."""
-    return (TALK_CHOICE_SCENE_MENU + TALK_CHOICE_SCENE) if advantages_enabled() else TALK_CHOICE_SCENE
+def _talk_choice_scene(at_council: bool = True) -> str:
+    """The talk step names searching beside talking when advantages are on.
+    A tribe that won immunity has no vote tonight, and is told so (it was told
+    "Before tonight's vote", twice)."""
+    when = TALK_WHEN_VOTING if at_council else TALK_WHEN_SAFE
+    if advantages_enabled():
+        return when + TALK_CHOICE_SCENE_MENU + "If you talk, it is one private conversation. " + TALK_CHOICE_SCENE
+    return when + "you start one private conversation. " + TALK_CHOICE_SCENE
 
 
+def _at_council_tonight(conn, round_number: int, agent_id: str) -> bool:
+    return agent_id in tribes.council_ids(conn, round_number)
+
+
+TALK_WHEN_VOTING = "Before tonight's vote "
+TALK_WHEN_SAFE = "Your tribe won immunity and has no vote tonight. Before the next round "
 TALK_CHOICE_SCENE_MENU = (
-    "Before tonight's vote you have time for one thing: a private talk, or a search of camp on your own. "
+    "you have time for one thing: a private talk, or a search of camp on your own. "
     "Set action to talk or search. "
 )
 TALK_CHOICE_SCENE = (
-    "Before tonight's vote you start one private conversation. Invite one player or several, any number; "
+    "Invite one player or several, any number; "
     "everyone you invite hears everything said, and nobody else does. Put their ids in invite. A pair is "
     "best for a secret deal, a group for building a voting bloc. In summary, state the one specific thing "
     "you want from this talk: a named vote, a commitment, or a piece of information. You will make that "
@@ -2510,10 +2550,12 @@ def _choose_talk_partners_parallel(conn, round_number: int, active: list[dict[st
         slots += [(actor, others, context)] * PRIVATE_TALKS_PER_ROUND
     results = _run_parallel(
         [
-            (lambda actor=actor, others=others, context=context: request_agent_action(
+            (lambda actor=actor, others=others, context=context, scene=_talk_choice_scene(
+                _at_council_tonight(conn, round_number, actor["agent_id"])
+            ): request_agent_action(
                 actor=actor,
                 step="camp_talks",
-                scene_context=_talk_choice_scene(),
+                scene_context=scene,
                 allowed_targets=others,
                 response_kind="talk_choice",
                 episode_context=context,
@@ -2575,7 +2617,7 @@ def _prepare_talk(conn, round_number: int, number: int, pair: list[str], asks: d
             agent_id: build_agent_episode_context(conn, actor_id=agent_id, round_number=round_number, current_step=step)
             for agent_id in pair
         },
-        "targets": {agent_id: _eligible_targets(conn, agent_id) for agent_id in pair},
+        "targets": {agent_id: _talk_targets(conn, agent_id) for agent_id in pair},
         # what each speaker could forward or show, read before the talk: nothing
         # said during a talk becomes a receipt until the talk is written
         "receipts": {agent_id: receipts_for(conn, agent_id) for agent_id in pair},
@@ -2650,7 +2692,8 @@ def _talk_lines(prep: dict[str, Any]) -> dict[str, Any]:
             except InvalidModelReply:
                 action = None  # the player says nothing, as in _group_speaker_lines
             if action and action.promised_vote_target:
-                promises.append((agent_id, action.promised_vote_target))
+                if (agent_id, action.promised_vote_target) not in promises:
+                    promises.append((agent_id, action.promised_vote_target))
             actions.append((agent_id, action))
             text = action.dialogue if action else SILENT_LINE
             stamps = line_stamps(
@@ -2707,7 +2750,7 @@ def _choose_talk_partner(
             conn,
             actor_id=agent_id,
             step="camp_talks",
-            scene_context=_talk_choice_scene(),
+            scene_context=_talk_choice_scene(_at_council_tonight(conn, round_number, agent_id)),
             response_kind="talk_choice",
             episode_context=context,
             allowed_targets=others,
@@ -2730,6 +2773,14 @@ def _record_promise(
         # "I'll vote for you" told to its own target is a warning or a slip, not a
         # deal: no promise is recorded (the season report calls it unclear)
         if listener_id in (promiser_id, target_id):
+            continue
+        # one promise per promiser, listener and target a round: a player who
+        # repeats it line after line has made it once (2026-11-26: 304 rows for
+        # 149 promises, and the jury read the same broken promise up to six times)
+        if conn.execute(
+            "SELECT 1 FROM Promises WHERE round = ? AND promiser_id = ? AND listener_id = ? AND target_id = ?",
+            (round_number, promiser_id, listener_id, target_id),
+        ).fetchone():
             continue
         conn.execute(
             """
@@ -2814,7 +2865,8 @@ def promise_record(conn, agent_id: str, *, as_listener: bool = False) -> list[di
                EXISTS (SELECT 1 FROM SpoiledVotes s
                        WHERE s.round = p.round AND s.voter_id = p.promiser_id AND s.ballot = 'vote')
                AND EXISTS (SELECT 1 FROM Votes v2 WHERE v2.round = p.round AND v2.revealed = 1) AS spoiled
-        FROM Promises p
+        FROM (SELECT MIN(id) AS id, round, promiser_id, listener_id, target_id FROM Promises
+              GROUP BY round, promiser_id, listener_id, target_id) p  -- repeats stored before 2026-11-26
         WHERE p.{column} = ? AND p.target_id != p.listener_id  -- rows from before 2026-11-25
         ORDER BY p.round, p.id
         """,
@@ -3008,6 +3060,7 @@ def _group_speaker_lines(
                     ),
                     response_kind="group_conversation",
                     episode_context=agent_context,
+                    allowed_targets=_talk_targets(conn, agent_id),
                 )
             if action:
                 text = action.dialogue
@@ -4756,19 +4809,11 @@ def _memory_update_event(conn, round_number: int, turn_id: int) -> dict[str, Any
     payload = {
         "eliminated_id": eliminated_id,
         "remaining_agent_ids": [agent["agent_id"] for agent in active],
-        "host_narration": "The public result becomes private memory. Every model carries this vote into the next round's strategy.",
+        "host_narration": "Each player writes down what this vote taught it before the next round.",
         "llm_provider": "deterministic",
     }
-    _maybe_generate_host_narration(
-        conn,
-        round_number=round_number,
-        step="memory_update",
-        payload=payload,
-        kind="memory_update",
-        title="Memory Update",
-        dialogue=f"The season ledger updates after {eliminated_name}'s departure. {len(active)} models remain.",
-        subtitle="Private memories are carried into the next round.",
-    )
+    # no host model call here: nine such lines in a season said nothing the
+    # card does not (2026-11-26)
     return _insert_story_event(
         conn,
         turn_id=turn_id,
@@ -4781,8 +4826,8 @@ def _memory_update_event(conn, round_number: int, turn_id: int) -> dict[str, Any
         target_ids=[agent["agent_id"] for agent in active],
         visibility="audience",
         title="Memory Update",
-        dialogue=f"The season ledger updates after {eliminated_name}'s departure. {len(active)} models remain.",
-        subtitle="Private memories are carried into the next round.",
+        dialogue=f"{eliminated_name} is gone. {len(active)} players remain.",
+        subtitle="Each player rewrites its private notebook.",
         duration_ms=8000,
         animation="ledger_update",
         payload=payload,
@@ -5668,19 +5713,24 @@ def juror_history(conn, juror_id: str, finalist_id: str) -> dict[str, Any]:
     pacts = []
     for row in conn.execute(
         """
-        SELECT mine.alliance_id, theirs.status, theirs.left_round, theirs.betrayed_round
+        SELECT mine.alliance_id, theirs.status, theirs.left_round, theirs.betrayed_round, a.round_created
         FROM AllianceMemberships mine
         JOIN AllianceMemberships theirs ON theirs.alliance_id = mine.alliance_id AND theirs.agent_id = ?
+        JOIN Alliances a ON a.alliance_id = mine.alliance_id
         WHERE mine.agent_id = ?
+        ORDER BY a.round_created
         """,
         (finalist_id, juror_id),
     ).fetchall():
+        # each pact named by the round it formed: two pacts with the same
+        # player read as one fact said twice (2026-11-26)
+        pact = f"your pact from round {row['round_created']}"
         if row["status"] == "left":
-            pacts.append(f"they left your pact openly in round {row['left_round']}")
+            pacts.append(f"they left {pact} openly in round {row['left_round']}")
         elif row["status"] == "betrayed":
-            pacts.append(f"they betrayed your pact in round {row['betrayed_round']}")
+            pacts.append(f"they betrayed {pact} in round {row['betrayed_round']}")
         else:
-            pacts.append("they stayed in your pact")
+            pacts.append(f"they stayed in {pact}")
     talks = conn.execute(
         """
         SELECT COUNT(*) AS n FROM GroupDiscussionParticipants a
@@ -6931,6 +6981,20 @@ def _seeded_order(agent_ids: list[str], label: str, round_number: int) -> list[s
 HOST_QUESTIONS = 3
 
 
+def _host_questions_asked(conn, round_number: int) -> list[str]:
+    """The host's questions at earlier councils, so it does not ask the same
+    one again: in 2026-11-26's test season it asked Laurel about "lurking near
+    Yew and Oak's talk" at six councils running."""
+    asked = []
+    for row in conn.execute(
+        "SELECT round, payload FROM StoryEvents WHERE kind = 'host_questioning' AND round < ? ORDER BY id", (round_number,)
+    ).fetchall():
+        for line in json.loads(row["payload"] or "{}").get("speaker_lines") or []:
+            if line.get("agent_id") == "host" and line.get("text"):
+                asked.append(f"Round {row['round']}: {str(line['text'])[:200]}")
+    return asked[-12:]
+
+
 def _host_questioning_event(conn, round_number: int, turn_id: int) -> dict[str, Any] | None:
     """The host questions a few players at council, from the public record
     only. Each answers in front of everyone and hears the answers before it."""
@@ -6943,6 +7007,7 @@ def _host_questioning_event(conn, round_number: int, turn_id: int) -> dict[str, 
             public_record=public_record(conn, round_number, viewer_id=active[0]["agent_id"] if active else None),
             players=names,
             count=min(HOST_QUESTIONS, len(active)),
+            asked_before=_host_questions_asked(conn, round_number),
         )
     except Exception as exc:  # the council goes on without questions
         print(f"live host questions failed: {exc}")
@@ -7068,6 +7133,10 @@ def _parting_words_event(conn, round_number: int, turn_id: int) -> dict[str, Any
             scene_context=(
                 "You have just been voted out and will sit on the jury that picks the winner. Say your parting "
                 "words to the players still in the game, in under 80 words. Everyone hears them."
+                if tribes.is_juror(conn, _agent_row(conn, out))
+                # before the merge: no jury seat, and only the tribe at council hears it
+                else "You have just been voted out before the merge, so you will not sit on the jury. Say your "
+                "parting words to your tribe, in under 80 words. Everyone at this council hears them."
             ),
             response_kind="dialogue",
             episode_context=context,
@@ -7290,7 +7359,9 @@ def _resolve_revote_decision(
     last_error = None
     for attempt in range(3):
         scene = (
-            "The vote is deadlocked and you must vote AGAIN, only between the tied "
+            # "deadlocked" is the name of the second tie (the rules' deadlock);
+            # on the first one it misled players about what comes next
+            "The vote is tied and you must vote again, only between the tied "
             f"contestants. Legal targets: {roster_line}.{self_ban} Choose one legal "
             "target and explain why they should go tonight."
         )
@@ -7415,7 +7486,7 @@ def _elimination_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
                 kind="elimination",
                 title=f"{eliminated_name} Leaves the Game",
                 dialogue=f"{eliminated_name}, your run ends here.",
-                subtitle="The vote lands, and the benchmark moves on.",
+                subtitle="The votes are read.",
                 payload=payload,
             ),
             episode_context=host_context,
@@ -7447,7 +7518,7 @@ def _elimination_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
             if idol_plays
             else ""
         ),
-        subtitle="The vote lands, and the benchmark moves on.",
+        subtitle="The votes are read.",
         duration_ms=12000,
         animation="flame_out",
         spoiler_group="elimination",
@@ -7935,6 +8006,20 @@ def _eligible_targets(conn, actor_id: str) -> list[dict[str, Any]]:
     # before the merge a player can only vote for, or promise a vote on, its own tribe
     camp = set(tribes.camp_ids(conn, actor_id))
     return [target for target in targets if target["agent_id"] in camp]
+
+
+def _talk_targets(conn, actor_id: str) -> list[dict[str, Any]]:
+    """Who a player's words in a talk may be aimed at: everyone in its camp,
+    immune players too (marked, so a vote promise cannot name them). With the
+    vote list alone, 13 lines aimed at an immune player lost their target."""
+    camp = set(tribes.camp_ids(conn, actor_id))
+    return [
+        {**row_to_dict(row), "immune": bool(row["has_immunity"])}
+        for row in conn.execute(
+            "SELECT * FROM Agents WHERE agent_id != ? AND status = 'active' ORDER BY agent_id", (actor_id,)
+        ).fetchall()
+        if row["agent_id"] in camp
+    ]
 
 
 def _agent_row(conn, agent_id: str) -> dict[str, Any] | None:

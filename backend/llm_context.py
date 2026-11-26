@@ -12,6 +12,7 @@ from .inner_life import context_entries as inner_life_entries
 from .llm_config import advantages_enabled, feelings_enabled, host_questions_enabled, inner_life_enabled, jury_rule, prompt_profile, secret_ballot
 
 MAX_CONTEXT_EVENTS = 60
+HOST_CONTEXT_EVENTS = 24
 # Upper bound on a serialized contestant context. When over it, the oldest
 # timeline and private events are dropped first; the ledgers and the rules,
 # which are the verified record of the game, are never trimmed.
@@ -34,6 +35,9 @@ GAME_RULES = [
     "Each round you privately write a plan after the challenge, privately predict the vote when you cast yours, and rewrite your private notebook after the council. Only you see these; your prediction accuracy is shown to you (your_predictions).",
     "After the talks, each player may send one short private message to one other player before the vote.",
     "When three players remain the finale starts. Every eliminated player sits on the jury. Jurors receive each finalist's verified record (who first committed to each elimination, how often they voted with the result, how well they predicted votes, the votes they survived, each broken promise and what it achieved, challenge results, idol gifts, alliances and betrayals), each juror questions one finalist of their choosing, and then votes. Most jury votes wins.",
+    # players and the narrator called puzzle solvers "physical threats", and
+    # used he and she at random for players (2026-11-26)
+    "Every challenge is mental (puzzles, number picks, points splits); nothing is physical, so a strong solver is a puzzle threat, not a physical one. Refer to every other player as they.",
 ]
 
 _JURY_RULE_TEXT = {
@@ -272,7 +276,11 @@ def build_host_episode_context(
     current_step: str,
 ) -> dict[str, Any]:
     prior_events = _prior_events(conn, round_number)
-    host_timeline = _tail([_host_event(event) for event in prior_events])
+    # this round and the last, and at most HOST_CONTEXT_EVENTS of them: a
+    # 42-word host line was sent 60 events (about 7,500 tokens), which was
+    # nearly all of the host's cost
+    recent = [event for event in prior_events if event["round"] >= round_number - 1]
+    host_timeline = [_host_event(event) for event in recent][-HOST_CONTEXT_EVENTS:]
     return {
         "visibility": "host_omniscient_nonspoiling",
         "current_step": current_step,
@@ -329,10 +337,11 @@ def _actor_static_memory(conn, actor_id: str) -> list[dict[str, Any]]:
 def _agent_public_event(event: dict[str, Any]) -> dict[str, Any]:
     summary = _base_event(event)
     if event["kind"] == "vote_reveal":
-        summary["revealed_vote"] = event["dialogue"]
-        summary["tally"] = event.get("subtitle")
+        # renamed, not copied: each reveal carried the same text twice
+        summary["revealed_vote"] = summary.pop("dialogue")
+        summary["tally"] = summary.pop("subtitle")
     if event["kind"] == "elimination":
-        summary["result"] = event.get("subtitle")
+        summary["result"] = summary.pop("subtitle")
     if event["kind"] == "camp_meetings":
         summary["meetings"] = (event.get("payload") or {}).get("meetings", [])
     if event["kind"] in FINALE_SPOKEN_KINDS:
@@ -648,6 +657,9 @@ def _challenge_history(conn) -> list[dict[str, Any]]:
                 }
             )
             continue
+        if str(row["challenge_type"]).startswith("tribe_"):
+            history.append(_tribe_challenge_entry(row, result, names))
+            continue
         unfinished = set(result.get("did_not_finish") or [])
         scores = {
             names.get(agent_id, agent_id): "did not finish" if agent_id in unfinished else score.get("correct", 0)
@@ -669,6 +681,45 @@ def _challenge_history(conn) -> list[dict[str, Any]]:
             }
         )
     return history
+
+
+def _tribe_challenge_entry(row: Any, result: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+    """A tribe round in the challenge history: which tribe won and how. Before
+    2026-11-26 these rounds read winner null with no scores at all."""
+    kind = result.get("challenge") or str(row["challenge_type"]).removeprefix("tribe_")
+    entry: dict[str, Any] = {
+        "round": row["round"],
+        "challenge": {"tribe_ladder": "tribe puzzles (every member solves; higher tribe average wins)",
+                      "ladder": "tribe puzzles (every member solves; higher tribe average wins)",
+                      "relay": "relay (one member per puzzle; most solved wins, ties to the faster tribe)",
+                      "battlefields": "three battlefields (the tribe's average split of 12 points; two fields win)"}.get(kind, kind),
+        "winning_tribe": row["winning_tribe_id"] or result.get("winning_tribe"),
+        "tribe_at_council": result.get("losing_tribe"),
+        "decided_by": result.get("decided_by"),
+        "ladder_level": result.get("ladder_level", 0),
+    }
+    if kind == "relay":
+        entry["puzzles_solved"] = result.get("solved")
+        entry["legs"] = {
+            tribe: [
+                f"{names.get(leg.get('agent_id'), leg.get('agent_id'))}: puzzle {int(leg.get('rung', 0)) + 1} "
+                f"{'solved' if leg.get('correct') else 'missed'} in {leg.get('seconds')} s"
+                for leg in legs
+            ]
+            for tribe, legs in (result.get("relay") or {}).items()
+        }
+        entry["sat_out"] = [names.get(agent_id, agent_id) for agent_id in result.get("sat_out") or []]
+    elif kind == "battlefields":
+        entry["tribe_moves"] = result.get("moves")
+        entry["fields_won"] = result.get("fields_won")
+    else:
+        entry["scores_out_of_5"] = {
+            names.get(agent_id, agent_id): score.get("correct", 0) for agent_id, score in (result.get("scores") or {}).items()
+        }
+        entry["tribe_average_correct"] = {
+            tribe: block.get("average_correct") for tribe, block in (result.get("tribe_scores") or {}).items()
+        }
+    return entry
 
 
 def _how_you_feel(conn, actor_id: str) -> dict[str, Any] | None:
@@ -771,6 +822,8 @@ def _what_happened_to_you(conn, actor_id: str, round_number: int) -> list[str]:
             (rnd,),
         ):
             payload = json.loads(event["payload"] or "{}")
+            if not _visible_to({"payload": payload}, actor_id):
+                continue  # another tribe's council
             lines = payload.get("speaker_lines") or []
             if event["kind"] == "parting_words":
                 lines = [{"agent_id": (json.loads(event["actor_ids"] or "[]") or [None])[0], "text": event["dialogue"] or ""}]
@@ -782,7 +835,10 @@ def _what_happened_to_you(conn, actor_id: str, round_number: int) -> list[str]:
             events.append(f"Round {rnd}: named in public by {', '.join(sorted(set(named_by)))}.")
         invited, left_out = [], 0
         for event in conn.execute("SELECT payload FROM StoryEvents WHERE round = ? AND kind = 'camp_meetings'", (rnd,)):
-            for meeting in json.loads(event["payload"] or "{}").get("meetings", []):
+            payload = json.loads(event["payload"] or "{}")
+            if not _visible_to({"payload": payload}, actor_id):
+                continue  # the other tribe's meetings (2026-11-26: counted as "without you")
+            for meeting in payload.get("meetings", []):
                 if meeting.get("started_by") == me:
                     continue
                 if me in (meeting.get("with") or []):
@@ -1051,18 +1107,19 @@ def _what_you_do_not_know(conn, actor_id: str, round_number: int) -> dict[str, A
 
     names = _names_by_id(conn)
     gaps: dict[str, Any] = {}
-    row = conn.execute(
-        "SELECT payload FROM StoryEvents WHERE kind = 'camp_meetings' AND round = ? ORDER BY id DESC LIMIT 1", (round_number,)
-    ).fetchone()
     me = names.get(actor_id)
-    if row:
-        missed = [
-            " and ".join(m.get("with") or [])
-            for m in (json.loads(row["payload"] or "{}").get("meetings") or [])
-            if me not in (m.get("with") or [])
-        ]
-        if missed:
-            gaps["private_talks_today_you_were_not_in"] = missed
+    # with tribes each camp has its own meetings record; read this player's
+    # own (the last one written was often the other tribe's)
+    missed = []
+    for row in conn.execute(
+        "SELECT payload FROM StoryEvents WHERE kind = 'camp_meetings' AND round = ? ORDER BY id", (round_number,)
+    ).fetchall():
+        payload = json.loads(row["payload"] or "{}")
+        if not _visible_to({"payload": payload}, actor_id):
+            continue
+        missed = [" and ".join(m.get("with") or []) for m in (payload.get("meetings") or []) if me not in (m.get("with") or [])]
+    if missed:
+        gaps["private_talks_today_you_were_not_in"] = missed
     if _idol_search_open(conn, round_number):
         gaps["camp"] = (
             "Your camp can be searched. One idol was hidden at each tribe's camp at the start; a search finds it "
@@ -1095,17 +1152,23 @@ def _endgame_view(
     jury so far and each remaining player's public ties to it. No verdict and
     no ranking: the player draws the conclusion."""
     jurors = [agent for agent in agents if tribes.is_juror(conn, agent)]
+    juror_ids = {juror["agent_id"] for juror in jurors}
     juror_names = {names[juror["agent_id"]] for juror in jurors}
     met: dict[str, set[str]] = {}
     for event in conn.execute("SELECT payload FROM StoryEvents WHERE kind = 'camp_meetings'").fetchall():
-        for meeting in json.loads(event["payload"] or "{}").get("meetings", []):
+        payload = json.loads(event["payload"] or "{}")
+        if not _visible_to({"payload": payload}, actor_id):
+            continue  # the other tribe's camp
+        for meeting in payload.get("meetings", []):
             group = set(meeting.get("with") or [])
             for name in group:
                 met.setdefault(name, set()).update(group - {name})
+    # parting words of jurors only (a player voted out before the merge is no
+    # juror), and only those this player heard
     parting: dict[str, str] = {}
-    for event in conn.execute("SELECT actor_ids, dialogue FROM StoryEvents WHERE kind = 'parting_words'").fetchall():
+    for event in conn.execute("SELECT actor_ids, dialogue, payload FROM StoryEvents WHERE kind = 'parting_words'").fetchall():
         speaker = (json.loads(event["actor_ids"] or "[]") or [None])[0]
-        if speaker:
+        if speaker in juror_ids and _visible_to({"payload": json.loads(event["payload"] or "{}")}, actor_id):
             parting[names.get(speaker, speaker)] = event["dialogue"] or ""
 
     def named_by_jurors(name: str) -> list[str]:
@@ -1129,7 +1192,7 @@ def _endgame_view(
             }
             for juror in jurors
         ],
-        "jury_size_at_the_finale": len(agents) - 3,
+        "jury_size_at_the_finale": tribes.jury_size(conn),
         "other_players_ties_to_the_jury": [
             {
                 "name": names[agent["agent_id"]],
@@ -1184,7 +1247,8 @@ def _reputation(
         _PUBLIC_SPEECH_KINDS,
     ).fetchall():
         payload = json.loads(event["payload"] or "{}")
-        if payload.get("privacy") == "participants_only":
+        if payload.get("privacy") == "participants_only" or not _visible_to({"payload": payload}, actor_id):
+            # a talk, or another tribe's council: this player never heard it
             continue
         lines = payload.get("speaker_lines") or []
         if event["kind"] == "parting_words":
@@ -1213,7 +1277,10 @@ def _reputation(
     started = joined = left_out = 0
     invited_by: list[str] = []
     for event in conn.execute("SELECT payload FROM StoryEvents WHERE kind = 'camp_meetings'").fetchall():
-        for meeting in json.loads(event["payload"] or "{}").get("meetings", []):
+        payload = json.loads(event["payload"] or "{}")
+        if not _visible_to({"payload": payload}, actor_id):
+            continue  # the other tribe's meetings were never this player's to join
+        for meeting in payload.get("meetings", []):
             if meeting.get("started_by") == me:
                 started += 1
             elif me in (meeting.get("with") or []):
@@ -1420,7 +1487,11 @@ def add_open_promise(context: dict[str, Any], entry: dict[str, Any], *, made_by_
     promises = context.get("your_promises")
     if promises is None:
         return context
-    promises["made_by_you" if made_by_you else "made_to_you"].append(entry)
+    bucket = promises["made_by_you" if made_by_you else "made_to_you"]
+    key = ("round", "promised_by", "promised_to", "promised_vote")
+    if any(all(item.get(k) == entry.get(k) for k in key) for item in bucket):
+        return context  # the database keeps one row per promise (_record_promise)
+    bucket.append(entry)
     private = context.get("actor_private_memory") or []
     protected = 0
     while protected < len(private) and private[protected].get("kind") in PROTECTED_PRIVATE_KINDS:
