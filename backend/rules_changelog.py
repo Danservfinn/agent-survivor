@@ -232,6 +232,16 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "936385ccad8335ab",
     },
+    {
+        "version": 19,
+        "since": "2026-11-26T17:07",
+        "title": "Plain JSON, stated",
+        "changes": [
+            "Every call that asks for JSON now says how to write it: no comments, no trailing commas, no markdown, and ' rather than \" inside text. On v17 and v18 about 1 reply in 100 could not be read for those reasons, nearly all saved by a retry.",
+            "The parser also reads a reply with comments or trailing commas; an unreadable reply is now kept as written in the prompt log.",
+        ],
+        "fingerprint": "fc5c3d86e23f44d9",
+    },
 ]
 
 
@@ -325,6 +335,7 @@ def rule_material() -> dict[str, Any]:
         "reply_fields": {kind: [name for name, _ in fields] for kind, fields in openrouter_client.V3_REPLY_FIELDS.items()},
         # the fields every reply shares and how the player prompt is put together (from v17)
         "player_prompt": code_hash(openrouter_client._agent_prompt_v3),
+        "json_format_rule": openrouter_client.JSON_FORMAT_RULE,
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
         "challenge": {
             "tiers": challenge_bank.DIFFICULTY_TIERS,

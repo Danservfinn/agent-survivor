@@ -11,8 +11,10 @@ What is kept: the model, the messages sent (with any owner's private playbook
 replaced by its sha256 fingerprint), the reply with its `think` field
 removed (players are told their private reasoning is never kept), the finish
 reason, the model's answering time, and the provider's usage record (token
-counts and cost, numbers only) with the call id. A reply that cannot be parsed is not
-kept, only its length, because it could hold the private reasoning. Any API
+counts and cost, numbers only) with the call id. A reply that cannot be parsed
+is kept as written (reply_raw), with the parser's message: from rules v17 no
+reply carries private reasoning, and a slip that does not repeat cannot be
+traced without its text (before 2026-11-26 only its length was kept). Any API
 key that appears is replaced with [redacted]. Nothing is written to the season
 database, so the game itself is unchanged by recording.
 """
@@ -63,7 +65,7 @@ def _scrub(text: str) -> str:
 
 
 def _clean_reply(content: Any) -> dict[str, Any]:
-    """The reply without its private reasoning, or only its length if it cannot be read."""
+    """The reply without its private reasoning; one that cannot be read is kept as written."""
     from .openrouter_client import _parse_json_content
 
     if not isinstance(content, str) or not content.strip():
@@ -71,11 +73,11 @@ def _clean_reply(content: Any) -> dict[str, Any]:
     try:
         parsed = _parse_json_content(content)
     except Exception as exc:  # noqa: BLE001 - any unreadable reply is withheld, not raised
-        # the parser's message names the problem and its position, never the
-        # text itself ("Expecting ',' delimiter: line 3 column 41 (char 97)")
-        return {"reply": None, "reply_unreadable_chars": len(content), "reply_error": _parse_error(exc)}
+        # the parser's message names the problem and its position
+        # ("Expecting ',' delimiter: line 3 column 41 (char 97)"); the text shows why
+        return {"reply": None, "reply_unreadable_chars": len(content), "reply_error": _parse_error(exc), "reply_raw": _scrub(content)}
     if not isinstance(parsed, dict):
-        return {"reply": None, "reply_unreadable_chars": len(content)}
+        return {"reply": None, "reply_unreadable_chars": len(content), "reply_raw": _scrub(content)}
     parsed.pop("think", None)
     return {"reply": parsed}
 

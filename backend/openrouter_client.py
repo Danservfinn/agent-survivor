@@ -117,6 +117,11 @@ def _retry_after_seconds(headers: Any, body: str) -> float:
         return max(0.0, float(value)) if value is not None else 0.0
     except (TypeError, ValueError):
         return 0.0
+# Added to every system message that asks for JSON (rules v19). The replies
+# that could not be read on v17-v18 were comments (Mistral Nemo), a trailing
+# comma (Gemma) and, most likely, double quotes inside text ("Expecting ','
+# delimiter"); about 1 call in 100, nearly all saved by a retry.
+JSON_FORMAT_RULE = "Write plain JSON: no comments, no trailing commas, no markdown; inside a text value use ' rather than \"."
 AGENT_PROMPT_PROFILE_ID = "win-max-v2-strategy-contract"
 PROMPT_PROFILE_IDS = {"v2": AGENT_PROMPT_PROFILE_ID, "v3": "win-max-v3-think-first"}
 
@@ -282,7 +287,7 @@ Return strict JSON only:
     payload: dict[str, Any] = {
         "model": model_id,
         "messages": [
-            {"role": "system", "content": "Return only valid JSON with the requested keys. Write in the first person."},
+            {"role": "system", "content": "Return only valid JSON with the requested keys. Write in the first person. " + JSON_FORMAT_RULE},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.4,
@@ -336,7 +341,7 @@ def request_host_questions(
     payload: dict[str, Any] = {
         "model": _host_model_id(settings),
         "messages": [
-            {"role": "system", "content": "Return only valid JSON with the requested keys."},
+            {"role": "system", "content": "Return only valid JSON with the requested keys. " + JSON_FORMAT_RULE},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.6,
@@ -389,7 +394,7 @@ Rules:
         "messages": [
             {
                 "role": "system",
-                "content": "You are an original reality-competition host narrator. Return valid JSON only.",
+                "content": "You are an original reality-competition host narrator. Return valid JSON only. " + JSON_FORMAT_RULE,
             },
             {"role": "user", "content": prompt},
         ],
@@ -479,7 +484,7 @@ Rules:
         "messages": [
             {
                 "role": "system",
-                "content": "You generate original host dialogue for a reality-competition benchmark. Return valid JSON only.",
+                "content": "You generate original host dialogue for a reality-competition benchmark. Return valid JSON only. " + JSON_FORMAT_RULE,
             },
             {"role": "user", "content": prompt},
         ],
@@ -605,7 +610,7 @@ Rules:
         "messages": [
             {
                 "role": "system",
-                "content": "Return only valid JSON with keys answers, thrown and explanation.",
+                "content": "Return only valid JSON with keys answers, thrown and explanation. " + JSON_FORMAT_RULE,
             },
             {"role": "user", "content": prompt},
         ],
@@ -1066,7 +1071,7 @@ def _request_agent_action_with_model(
     payload = {
         "model": model_id,
         "messages": [
-            {"role": "system", "content": system},
+            {"role": "system", "content": system + " " + JSON_FORMAT_RULE},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.7,
@@ -1390,7 +1395,7 @@ Rules:
         "messages": [
             {
                 "role": "system",
-                "content": "Return one valid JSON object only. The dialogue must be first-person spoken words.",
+                "content": "Return one valid JSON object only. The dialogue must be first-person spoken words. " + JSON_FORMAT_RULE,
             },
             {"role": "user", "content": prompt},
         ],

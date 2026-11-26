@@ -48,13 +48,24 @@ class PromptLogTest(unittest.TestCase):
         self.assertNotIn("secret plan", self.path.read_text())
         self.assertEqual((entry["finish_reason"], entry["model_ms"]), ("stop", 1234))
 
-    def test_an_unreadable_reply_is_withheld(self) -> None:
-        logged = prompt_log.wrap(lambda payload, key: _response("think: my secret plan, then {broken"), self.path)
+    def test_an_unreadable_reply_is_kept_as_written(self) -> None:
+        # from rules v17 no reply carries private reasoning, and a slip that does
+        # not repeat cannot be traced without its text (2026-11-26)
+        raw = '{"summary": "vote Elm", "dialogue": "I said "go" twice"}'
+        logged = prompt_log.wrap(lambda payload, key: _response(raw), self.path)
         logged(_payload(), "key")
         [entry] = _lines(self.path)
         self.assertIsNone(entry["reply"])
-        self.assertGreater(entry["reply_unreadable_chars"], 0)
-        self.assertNotIn("secret plan", self.path.read_text())
+        self.assertEqual(entry["reply_raw"], raw)
+        self.assertEqual(entry["reply_unreadable_chars"], len(raw))
+        self.assertIn("delimiter", entry["reply_error"])
+
+    def test_a_key_in_an_unreadable_reply_is_redacted(self) -> None:
+        key = "sk-or-v1-" + "b" * 64
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": key}):
+            logged = prompt_log.wrap(lambda payload, k: _response("{broken " + key), self.path)
+            logged(_payload(), key)
+        self.assertNotIn(key, self.path.read_text())
 
     def test_a_failed_call_is_recorded_and_raised_unchanged(self) -> None:
         def outage(payload, key):

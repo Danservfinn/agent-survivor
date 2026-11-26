@@ -949,7 +949,9 @@ export default function MethodologyPage() {
               <li>
                 <b>Not valid JSON</b>
                 <span>
-                  The reader accepts a code fence, raw line breaks inside a string and a missing comma between lines.
+                  Every call that asks for JSON says how to write it: no comments, no trailing commas, no markdown,
+                  and &apos; rather than &quot; inside text. The reader still accepts a code fence, raw line breaks
+                  inside a string, a missing comma between lines, comments and trailing commas.
                   Anything else is asked again once, for one complete JSON object.
                 </span>
               </li>
@@ -989,8 +991,9 @@ export default function MethodologyPage() {
                 <b>Kept in the record</b>
                 <span>
                   Every call goes into the season&apos;s prompt log, failed ones included. An unreadable reply is kept
-                  only as its length and the reader&apos;s error and position, because it may contain the private
-                  reasoning players are told is never kept.
+                  as written, with the reader&apos;s error and position, so a slip that does not repeat can still be
+                  traced. Before rules v19 only its length was kept, because it might hold the private reasoning
+                  players were asked to write until v17.
                 </span>
               </li>
             </ul>
