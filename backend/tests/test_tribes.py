@@ -135,6 +135,28 @@ class TribeLadderTest(_Drawn):
         self.assertEqual(payload["tribe_scores"][tribes.EMBER]["members"], sorted(self.ember))
 
 
+class ChallengeIntroTest(_Drawn):
+    """The host opens each tribe round by naming the challenge that round really is."""
+
+    def _intro(self, kind: str) -> dict:
+        with patch.object(tc, "_tribe_kind", return_value=kind):
+            return tc._challenge_intro_event(self.conn, 1, 1)
+
+    def test_the_intro_names_the_rounds_own_challenge(self) -> None:
+        ladder = self._intro("ladder")
+        self.assertEqual(ladder["payload"]["challenge_type"], "tribe_ladder")
+        self.assertIn("higher average", ladder["dialogue"])
+        relay = self._intro("relay")
+        self.assertEqual(relay["payload"]["challenge_type"], "tribe_relay")
+        self.assertIn("a relay over 5 puzzles", relay["dialogue"])
+        self.assertNotIn("higher average", relay["dialogue"])
+        self.assertEqual(len(relay["payload"]["puzzle_ids"]), 5)
+        battle = self._intro("battlefields")
+        self.assertEqual(battle["payload"]["challenge_type"], "tribe_battlefields")
+        self.assertIn("three battlefields", battle["dialogue"])
+        self.assertEqual(battle["payload"]["puzzle_ids"], [])
+
+
 class MergeTest(_Drawn):
     def test_the_merge_comes_when_two_thirds_remain_and_only_later_boots_are_jurors(self) -> None:
         cast = len(self.players)

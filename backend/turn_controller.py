@@ -3532,19 +3532,45 @@ def _challenge_intro_event(conn, round_number: int, turn_id: int) -> dict[str, A
         f"Every player gets the same {len(ladder)} puzzles, easiest to hardest. Most correct answers wins immunity; "
         "a tie goes to the harder puzzles, then to whoever answered fastest."
     )
-    if tribes.round_is_tribal(conn, round_number):
+    tribe_kind = _tribe_kind(conn, round_number)
+    intent = "Introduce the puzzle ladder, how it is scored, the active players, and what the winner gets."
+    opening = "This round starts with a puzzle ladder."
+    if tribe_kind == "relay":
+        # the relay uses the hardest rungs, one per member of the smaller tribe
+        ladder = _relay_puzzles(conn, round_number)
+        stakes = (
+            f"Tribe challenge, Ember against Tide: a relay over {len(ladder)} puzzles. Each tribe huddles in private, then "
+            "one member takes each puzzle; a larger tribe sits members out. The tribe that solves more puzzles wins "
+            "immunity, and a tie goes to the lower total time. The other tribe goes to tribal council and votes one of its "
+            "own out."
+        )
+        intent = "Introduce the tribe relay, how it is scored, the two tribes, and what the losing tribe faces."
+        opening = "This round starts with a tribe relay."
+    elif tribe_kind == "battlefields":
+        ladder = []  # no puzzles: the tribes split points over three fields
+        stakes = (
+            "Tribe challenge, Ember against Tide: three battlefields. Each tribe huddles in private, then every member "
+            f"secretly splits {tribe_challenge.POINTS} points over the three fields. A tribe's move is the average of its "
+            "members' splits; a field goes to the tribe with more points on it, and two fields win immunity. An even "
+            "battle goes to the tribe whose members agreed more. The other tribe goes to tribal council and votes one of "
+            "its own out."
+        )
+        intent = "Introduce the three battlefields, how they are scored, the two tribes, and what the losing tribe faces."
+        opening = "This round starts with three battlefields."
+    elif tribe_kind:
         stakes = (
             f"Tribe challenge, Ember against Tide: every player gets the same {len(ladder)} puzzles. The tribe with the "
             "higher average of correct answers wins immunity; the other goes to tribal council and votes one of its own out."
         )
+        intent = "Introduce the tribe puzzle challenge, how it is scored, the two tribes, and what the losing tribe faces."
     elif _idol_gift_round(conn, round_number):
         stakes += " This round the winner also gives a hidden idol to another player."
     dialogue = f"Round {round_number} challenge. {stakes}"
     payload = {
         "puzzle_ids": [puzzle["puzzle_id"] for puzzle in ladder],
         "difficulties": [puzzle["difficulty"] for puzzle in ladder],
-        "challenge_type": "ladder",
-        "host_narration": f"This round starts with a puzzle ladder. {stakes}",
+        "challenge_type": f"tribe_{tribe_kind}" if tribe_kind else "ladder",
+        "host_narration": f"{opening} {stakes}",
         "llm_provider": "deterministic",
     }
     subtitle = f"Competing: {active_names}"
@@ -3553,9 +3579,10 @@ def _challenge_intro_event(conn, round_number: int, turn_id: int) -> dict[str, A
         host_text = _real_host_event_text(
             step="challenge_intro",
             beat_context={
-                "intent": "Introduce the puzzle ladder, how it is scored, the active players, and what the winner gets.",
+                "intent": intent,
                 "ladder": [{"difficulty": puzzle["difficulty"], "family": puzzle["family"]} for puzzle in ladder],
                 "stakes": stakes,
+                **({"tribes": {tribe: [_agent_public_identity(conn, agent_id) for agent_id in tribes.members(conn, tribe)] for tribe in tribes.TRIBES}} if tribe_kind else {}),
                 "active_agents": [_agent_public_identity(conn, agent["agent_id"]) for agent in _active_agent_rows(conn)],
             },
             episode_context=host_context,
