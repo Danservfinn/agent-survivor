@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -1115,6 +1116,8 @@ def _report_season_dir(season_id: str | None, key: str | None = None) -> Path:
     return season_dir
 
 
+# the not-found page has no script at all
+NOT_FOUND_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 _NOT_FOUND_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Report not found · Agent Survivor</title>
@@ -1142,7 +1145,7 @@ def api_live_season_report(season_id: str, k: str | None = None) -> dict:
     return cached_season_report(_report_season_dir(season_id, k))
 
 
-def _report_page(season_id: str | None, key: str | None = None) -> Response:
+def _report_page(season_id: str | None, key: str | None = None, request_etag: str | None = None) -> Response:
     from . import season_visibility
     from .season_report import cached_season_report, render_report_html
 
@@ -1150,7 +1153,7 @@ def _report_page(season_id: str | None, key: str | None = None) -> Response:
         season_dir = _report_season_dir(season_id, key)
     except HTTPException:
         return Response(content=_NOT_FOUND_PAGE, status_code=404, media_type="text/html; charset=utf-8",
-                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": NOT_FOUND_CSP})
     has_cards = (season_dir / "share" / "season.png").is_file()
     has_video = (season_dir / "share" / "season.mp4").is_file()
     html = render_report_html(
@@ -1162,20 +1165,23 @@ def _report_page(season_id: str | None, key: str | None = None) -> Response:
         video=has_video,
         link_key=season_visibility.link_key(season_dir),
     )
-    headers = {"Cache-Control": PAGE_CACHE_CONTROL, "Content-Security-Policy": REPORT_CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+    etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:32] + '"'
+    headers = {"Cache-Control": PAGE_CACHE_CONTROL, "Content-Security-Policy": REPORT_CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "ETag": etag}
+    if request_etag and etag in [t.strip() for t in request_etag.split(",")]:
+        return Response(status_code=304, headers=headers)
     if season_visibility.link_key(season_dir):
         headers["X-Robots-Tag"] = "noindex"  # an unlisted report stays out of search engines
     return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
 
 
 @app.api_route("/report", methods=["GET", "HEAD"], include_in_schema=False)
-def season_report_latest_page() -> Response:
-    return _report_page(None)
+def season_report_latest_page(request: Request = None) -> Response:  # type: ignore[assignment]
+    return _report_page(None, None, request.headers.get("if-none-match") if request is not None else None)
 
 
 @app.api_route("/report/{season_id}", methods=["GET", "HEAD"], include_in_schema=False)
-def season_report_page(season_id: str, k: str | None = None) -> Response:
-    return _report_page(season_id, k)
+def season_report_page(season_id: str, k: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
+    return _report_page(season_id, k, request.headers.get("if-none-match") if request is not None else None)
 
 
 @app.api_route("/report/{season_id}/share/{name}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -1199,6 +1205,8 @@ SEASON_DATA_FILES = {
     "report.json": ("report.json", "application/json"),
     "prompts.jsonl.gz": ("prompts.jsonl.gz", "application/gzip"),
     "season.db": ("season.db", "application/vnd.sqlite3"),
+    # a paid entry's own prompts and replies, cut from the season's prompt log
+    "entry-calls.jsonl.gz": ("entry-calls.jsonl.gz", "application/gzip"),
 }
 _clean_files: dict[tuple[str, float], bool] = {}
 
@@ -1217,7 +1225,7 @@ def _safe_to_publish(path: Path) -> bool:
 def season_report_data(season_id: str, name: str, k: str | None = None) -> Response:
     """Public: one data file of a finished season (report.json, prompts.jsonl.gz, season.db).
     The database is served with puzzle answers blanked (season.public.db)."""
-    from .season_report import public_season_db
+    from .season_report import entry_calls_file, public_season_db
 
     if name not in SEASON_DATA_FILES:
         raise HTTPException(status_code=404, detail="Not Found")
@@ -1228,6 +1236,8 @@ def season_report_data(season_id: str, name: str, k: str | None = None) -> Respo
         finished = False
     filename, media_type = SEASON_DATA_FILES[name]
     path = season_dir / filename
+    if finished and name == "entry-calls.jsonl.gz":
+        path = entry_calls_file(season_dir) or path
     if finished and name == "season.db" and path.is_file():
         try:
             path = public_season_db(season_dir)
