@@ -27,6 +27,11 @@ class FrontierPairCastTest(unittest.TestCase):
     def test_the_cast_is_listed(self) -> None:
         self.assertIn("frontier_pair_test", [r["id"] for r in model_rosters.list_model_rosters()])
 
+    def test_a_season_may_be_run_on_it(self) -> None:
+        from backend import live_season
+
+        self.assertIn("frontier_pair_test", live_season.ALLOWED_ROSTERS)
+
 
 class OperatorRunFlagsTest(unittest.TestCase):
     def _runner(self):
