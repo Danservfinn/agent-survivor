@@ -1004,7 +1004,7 @@ def _request_agent_action_with_model(
         # v3 "summary"; v2 "strategic_summary". The v3 "think" field is never stored.
         str(data.get("summary") or data.get("strategic_summary") or data.get("inner_thought") or "").strip(),
         actor,
-        fallback="I need to keep the vote path clean without making myself the next obvious target.",
+        fallback=None,
     )
     move_type = _optional_short_text(data.get("move_type"), max_len=64)
     if move_type is None and data.get("promised_vote_target"):
@@ -1542,7 +1542,7 @@ def _normalize_spoken_dialogue(dialogue: str, actor: dict[str, Any]) -> str:
     text = _normalize_actor_first_person_text(
         dialogue,
         actor,
-        fallback="My read is that the vote has to match the challenge result, but I still need numbers that hold.",
+        fallback=None,
     )
     if not text:
         return ""
@@ -1613,7 +1613,11 @@ def _looks_like_narrated_speech(text: str) -> bool:
     ) and not any(marker in f" {lowered} " for marker in (" i ", " my ", " me ", " i'm ", " i'll "))
 
 
-def _normalize_actor_first_person_text(text: str, actor: dict[str, Any], *, fallback: str) -> str:
+def _normalize_actor_first_person_text(text: str, actor: dict[str, Any], *, fallback: str | None) -> str:
+    """Strip a leading "Name says:" from a line. When the line talks about its
+    own speaker in the third person ("Ash sits out"), `fallback` replaces it;
+    None keeps the model's own words, so nothing a player says is ever swapped
+    for a written line."""
     text = text.strip().strip('"')
     if not text:
         return ""
@@ -1638,9 +1642,9 @@ def _normalize_actor_first_person_text(text: str, actor: dict[str, Any], *, fall
         if name_lower and name_lower in lowered:
             first_person_markers = (" i ", "i ", " my ", "my ", " me ", "me ")
             if not any(marker in f" {lowered} " for marker in first_person_markers):
-                return fallback
+                return text if fallback is None else fallback
             if lowered.startswith(name_lower) or f"{name_lower} is " in lowered or f"{name_lower} has " in lowered:
-                return fallback
+                return text if fallback is None else fallback
     return text
 
 

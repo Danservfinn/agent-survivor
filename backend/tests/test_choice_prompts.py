@@ -127,3 +127,17 @@ class PlanQuestionTest(_Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnWordsTest(unittest.TestCase):
+    """A player's line is never replaced by a written one (found in the first
+    tribe test season: "Ash sits out" in a huddle became a stock sentence)."""
+
+    def test_a_line_that_names_its_speaker_is_kept(self) -> None:
+        ash = {"pseudonym": "Ash", "model_id": "lab/model"}
+        for line in ("Ash sits out. Take the extremes.", "Ash is with you tonight.", "Vote with Ash."):
+            self.assertEqual(openrouter_client._normalize_spoken_dialogue(line, ash), line)
+
+    def test_a_leading_name_and_verb_is_still_stripped(self) -> None:
+        ash = {"pseudonym": "Ash", "model_id": "lab/model"}
+        self.assertEqual(openrouter_client._normalize_spoken_dialogue('Ash says: "I sit out."', ash), "I sit out.")
