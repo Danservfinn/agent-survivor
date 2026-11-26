@@ -135,7 +135,13 @@ FRONTIER_PAIR_TEST_MODELS = [
 # every call now uses (2026-11-26). Upstage Solar Mini 4.5, another very small
 # model from a lab not in the cast, takes its seat; it answered real game
 # prompts in JSON mode for about $0.0002 a call.
-DEEPSEEK_TEST_SITTING_OUT = ("tencent/hy4-flash", "amazon/nova-micro-v1")
+# MiniMax M3.1 Flash sits out as well: in JSON mode its Parasail and
+# DigitalOcean providers drop its reasoning (reasoning on 7% of calls, 100%
+# before). Solar Mini 4.5 took Nova Micro's seat but ran away on 3 of 8
+# replays of one talk line (16,800 reasoning tokens, no answer). Xiaomi MiMo
+# V2.6 Flash and Qwen3.8 Omni Flash take the two seats: 12 of 12 valid on the
+# same prompts, reasoning alike with and without JSON mode (2026-11-26).
+DEEPSEEK_TEST_SITTING_OUT = ("tencent/hy4-flash", "amazon/nova-micro-v1", "minimax/minimax-m3.1-flash")
 DEEPSEEK_TEST_MODELS = [
     {"model_id": "deepseek/deepseek-v4.1-flash-1017", "display_name": "DeepSeek V4.1 Flash", "status": "deepseek_test"},
     *(
@@ -143,7 +149,8 @@ DEEPSEEK_TEST_MODELS = [
         for model in CHEAP_RECENT_OPENROUTER_MODELS
         if model["status"] == "cheap_recent" and model["model_id"] not in DEEPSEEK_TEST_SITTING_OUT
     ),
-    {"model_id": "upstage/solar-mini-4-5", "display_name": "Solar Mini 4.5", "status": "deepseek_test"},
+    {"model_id": "xiaomi/mimo-v2.6-flash", "display_name": "MiMo V2.6 Flash", "status": "deepseek_test"},
+    {"model_id": "qwen/qwen3.8-omni-flash", "display_name": "Qwen3.8 Omni Flash", "status": "deepseek_test"},
 ]
 
 FREE_OPENROUTER_MODELS = [

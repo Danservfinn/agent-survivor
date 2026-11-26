@@ -45,7 +45,11 @@ class DeepSeekTestCastTest(unittest.TestCase):
         self.assertNotIn("tencent/hy4-flash", ids)
         # no provider of Nova Micro offers JSON mode
         self.assertNotIn("amazon/nova-micro-v1", ids)
-        self.assertIn("upstage/solar-mini-4-5", ids)
+        # MiniMax loses its reasoning in JSON mode; Solar Mini 4.5 ran away
+        self.assertNotIn("minimax/minimax-m3.1-flash", ids)
+        self.assertNotIn("upstage/solar-mini-4-5", ids)
+        self.assertIn("xiaomi/mimo-v2.6-flash", ids)
+        self.assertIn("qwen/qwen3.8-omni-flash", ids)
 
     def test_a_season_may_be_run_on_it(self) -> None:
         from backend import live_season
