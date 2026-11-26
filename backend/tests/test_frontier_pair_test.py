@@ -33,6 +33,24 @@ class FrontierPairCastTest(unittest.TestCase):
         self.assertIn("frontier_pair_test", live_season.ALLOWED_ROSTERS)
 
 
+class DeepSeekTestCastTest(unittest.TestCase):
+    def test_the_lab_mix_deepseek_and_eleven_cheap_models(self) -> None:
+        ids = [agent["model_id"] for agent in model_rosters.agents_for_roster("deepseek_test")]
+        self.assertEqual(len(ids), 12)
+        self.assertEqual(len(set(ids)), 12)
+        lab_deepseek = next(m["model_id"] for m in model_rosters.LAB_MIX_OPENROUTER_MODELS if m["model_id"].startswith("deepseek/"))
+        self.assertIn(lab_deepseek, ids)
+        self.assertNotIn("anthropic/claude-opus-5.5", ids)
+        self.assertNotIn("typesafe/jev-router", ids)
+        self.assertNotIn("tencent/hy4-flash", ids)
+
+    def test_a_season_may_be_run_on_it(self) -> None:
+        from backend import live_season
+
+        self.assertIn("deepseek_test", live_season.ALLOWED_ROSTERS)
+        self.assertIn("deepseek_test", [r["id"] for r in model_rosters.list_model_rosters()])
+
+
 class OperatorRunFlagsTest(unittest.TestCase):
     def _runner(self):
         root = Path(__file__).resolve().parents[2]

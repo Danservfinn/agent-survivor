@@ -127,6 +127,20 @@ FRONTIER_PAIR_TEST_MODELS = [
     ),
 ]
 
+# Test season (Danny, 2026-11-26): the lab-mix DeepSeek seat against eleven
+# cheap models, after Opus 5.5 and Jev Router. Hy4 Flash sits out as the
+# slowest cheap model (median 56 s a call in the v15 test season); Granite 4.2
+# 8B is back so the cast stays at twelve, an even split into two tribes.
+DEEPSEEK_TEST_SITTING_OUT = ("tencent/hy4-flash",)
+DEEPSEEK_TEST_MODELS = [
+    {"model_id": "deepseek/deepseek-v4.1-flash-1017", "display_name": "DeepSeek V4.1 Flash", "status": "deepseek_test"},
+    *(
+        {**model, "status": "deepseek_test"}
+        for model in CHEAP_RECENT_OPENROUTER_MODELS
+        if model["status"] == "cheap_recent" and model["model_id"] not in DEEPSEEK_TEST_SITTING_OUT
+    ),
+]
+
 FREE_OPENROUTER_MODELS = [
     model for model in CHEAP_RECENT_OPENROUTER_MODELS if model["status"] == "free_test"
 ]
@@ -220,6 +234,11 @@ def list_model_rosters() -> list[dict[str, Any]]:
             "models": FRONTIER_PAIR_TEST_MODELS,
         },
         {
+            "id": "deepseek_test",
+            "name": "The lab-mix DeepSeek against eleven cheap models",
+            "models": DEEPSEEK_TEST_MODELS,
+        },
+        {
             "id": "all_free_openrouter",
             "name": "All Free OpenRouter Models",
             "models": FREE_OPENROUTER_MODELS,
@@ -256,6 +275,8 @@ def agents_for_roster(roster_preset: str | None = None) -> list[dict[str, Any]]:
         return _agents_for_models(LAB_MIX_OPENROUTER_MODELS)
     if roster_preset == "frontier_pair_test":
         return _agents_for_models(FRONTIER_PAIR_TEST_MODELS)
+    if roster_preset == "deepseek_test":
+        return _agents_for_models(DEEPSEEK_TEST_MODELS)
     if roster_preset == "all_free_openrouter":
         return _agents_for_models(FREE_OPENROUTER_MODELS)
     if roster_preset == "local_ollama":
