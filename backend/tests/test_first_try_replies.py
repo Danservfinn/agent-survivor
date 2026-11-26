@@ -1,0 +1,114 @@
+"""Every reply readable as sent (2026-11-26): JSON mode where the model has it,
+no fixed temperature, only parameters the model honours, and a record of any
+fallback a call needed."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import live_cost, openrouter_client, prompt_log
+from backend.openrouter_client import _post_chat_completion
+
+CATALOG = {
+    "org/json-reasoner": {"prompt_per_m": 1.0, "completion_per_m": 1.0, "max_out": 32000, "reasoning": True, "json_mode": True},
+    "org/plain-small": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": True},
+    "org/no-json": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": False},
+}
+
+
+def _ok(content: str, finish: str = "stop") -> io.BytesIO:
+    return io.BytesIO(json.dumps({"choices": [{"message": {"content": content}, "finish_reason": finish}]}).encode())
+
+
+class FirstTryRequestTest(unittest.TestCase):
+    def setUp(self) -> None:
+        for patcher in (
+            patch.dict(os.environ, {"LLM_PROVIDER": "openrouter"}, clear=False),
+            patch.dict(live_cost._ACTIVE_TABLE, CATALOG, clear=True),
+            patch.object(openrouter_client.time, "sleep"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        openrouter_client._RUNAWAY_REASONING_MODELS.clear()
+        openrouter_client._RUNAWAY_STREAKS.clear()
+        self.sent: list[dict] = []
+
+    def _run(self, model: str, responses: list, **extra) -> dict:
+        def fake_urlopen(request, timeout=None, context=None):
+            self.sent.append(json.loads(request.data.decode()))
+            return responses.pop(0)
+
+        payload = {"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 420, "temperature": 0.7, **extra}
+        with patch.object(openrouter_client.urllib.request, "urlopen", side_effect=fake_urlopen):
+            return _post_chat_completion(payload, "test-key")
+
+    def test_json_mode_and_only_providers_that_honour_every_parameter(self) -> None:
+        response = self._run("org/json-reasoner", [_ok('{"ok": true}')])
+        sent = self.sent[0]
+        self.assertEqual(sent["response_format"], {"type": "json_object"})
+        self.assertTrue(sent["provider"]["require_parameters"])
+        self.assertIn("reasoning", sent)
+        # a fixed temperature ruled out every Claude and GPT provider
+        self.assertNotIn("temperature", sent)
+        self.assertEqual(response["_fallbacks"], [])
+
+    def test_no_reasoning_is_sent_to_a_model_without_it(self) -> None:
+        self._run("org/plain-small", [_ok('{"ok": true}')])
+        self.assertNotIn("reasoning", self.sent[0])
+        self.assertEqual(self.sent[0]["response_format"], {"type": "json_object"})
+
+    def test_no_json_mode_for_a_model_without_it_or_a_plain_text_call(self) -> None:
+        self._run("org/no-json", [_ok('{"ok": true}')])
+        self.assertNotIn("response_format", self.sent[0])
+        self._run("org/json-reasoner", [_ok("Just words.")], _response_format="text")
+        self.assertNotIn("response_format", self.sent[1])
+
+    def test_an_empty_reply_records_the_fallback_it_needed(self) -> None:
+        response = self._run("org/json-reasoner", [_ok(""), _ok('{"ok": true}')])
+        self.assertEqual(response["_fallbacks"], ["double_room"])
+        # the doubled-room retry still asks for JSON mode
+        self.assertEqual(self.sent[1]["response_format"], {"type": "json_object"})
+
+    def test_a_model_without_reasoning_never_gets_the_reasoning_off_retry_parameter(self) -> None:
+        response = self._run("org/plain-small", [_ok(""), _ok(""), _ok('{"ok": true}')])
+        self.assertTrue(all("reasoning" not in sent for sent in self.sent))
+        self.assertIn("reasoning_off", response["_fallbacks"])
+
+
+class PromptLogStrictnessTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.path = Path(tempfile.mkdtemp()) / "prompts.jsonl"
+
+    def _log(self, content: str, fallbacks: list[str] | None = None) -> dict:
+        body = {"choices": [{"message": {"content": content}, "finish_reason": "stop"}], "_fallbacks": fallbacks or []}
+        logged = prompt_log.wrap(lambda payload, key: body, self.path)
+        logged({"model": "m", "messages": [{"role": "user", "content": "x"}]}, "key")
+        return [json.loads(line) for line in self.path.read_text().splitlines()][-1]
+
+    def test_a_reply_valid_as_sent_is_strict(self) -> None:
+        entry = self._log('{"summary": "s", "dialogue": "d"}')
+        self.assertEqual((entry["parse"], entry["fallbacks"]), ("strict", []))
+
+    def test_a_reply_that_needed_the_lenient_parser_says_so(self) -> None:
+        entry = self._log('```json\n{"summary": "s", // note\n "dialogue": "d"}\n```', ["double_room"])
+        self.assertEqual(entry["parse"], "lenient")
+        self.assertEqual(entry["reply"]["dialogue"], "d")
+        self.assertEqual(entry["fallbacks"], ["double_room"])
+
+
+class CatalogTest(unittest.TestCase):
+    def test_supports_reads_the_loaded_catalog(self) -> None:
+        with patch.dict(live_cost._ACTIVE_TABLE, CATALOG, clear=True):
+            self.assertTrue(live_cost.supports("org/json-reasoner", "json_mode"))
+            self.assertFalse(live_cost.supports("org/plain-small", "reasoning"))
+            self.assertIsNone(live_cost.supports("org/unknown", "json_mode"))
+
+
+if __name__ == "__main__":
+    unittest.main()

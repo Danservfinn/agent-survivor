@@ -872,7 +872,10 @@ export default function MethodologyPage() {
                     Calls go through OpenRouter to each model&apos;s fastest providers ({facts.fairness.provider_sort}
                     ), at full or 8-bit precision only ({facts.fairness.precisions.filter((p) => p !== "unknown").join(", ")}
                     ), because lower-precision versions can reason worse and slow providers stretch a season. Answer
-                    time decides nothing: every challenge waits for every answer.
+                    time decides nothing: every challenge waits for every answer. Every call that asks for JSON is sent
+                    in JSON mode, only to providers that honour it, so a reply arrives readable as sent; no fixed
+                    temperature is set, so each model samples at its own default. A model none of whose providers
+                    offers JSON mode does not play.
                   </span>
                 </li>
                 <li>

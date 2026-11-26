@@ -23,7 +23,7 @@ from .llm_config import (
     redact_secrets,
 )
 from .challenge_bank import answer_format
-from .live_cost import max_output_tokens
+from .live_cost import max_output_tokens, supports
 from . import playbooks
 from .deception import add_deception_lines
 
@@ -52,7 +52,9 @@ REASONING_TOKEN_HEADROOM = 8000
 # picked a 4-bit Gemma every time, and 4-bit versions can reason worse, so
 # providers serving 4- or 6-bit (or int8) versions are skipped; closed models
 # report "unknown". Every roster model kept at least one provider (2026-11-25).
-PROVIDER_ROUTING = {"sort": "throughput", "quantizations": ["bf16", "fp16", "fp32", "fp8", "unknown"]}
+# require_parameters: only providers that honour every parameter sent, so a
+# call asking for JSON mode never lands on one that ignores it (2026-11-26).
+PROVIDER_ROUTING = {"sort": "throughput", "quantizations": ["bf16", "fp16", "fp32", "fp8", "unknown"], "require_parameters": True}
 
 # A provider failure (rate limit, 5xx, timeout) never counts against
 # the player: the call is held and retried for up to this long, then the season
@@ -1853,6 +1855,19 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
     def _capped(tokens: int) -> int:
         return min(tokens, output_cap) if output_cap else tokens
 
+    model_name = str(outbound_payload.get("model"))
+    # Every reply should be readable as sent, with no repair (Danny,
+    # 2026-11-26). JSON mode makes the provider return valid JSON: replays of
+    # the replies that failed that day (Nemo's // comments, Nemo's quotes
+    # inside text, Ling's stray quote) came back valid 12 of 12 with it.
+    # Fixed temperatures are not sent: with require_parameters they ruled out
+    # every Claude and GPT provider, which do not take one beside reasoning.
+    outbound_payload.pop("temperature", None)
+    if payload.get("_response_format") != "text" and supports(model_name, "json_mode"):
+        outbound_payload["response_format"] = {"type": "json_object"}
+    # the fallbacks this call needed, recorded in the prompt log; a season
+    # should need none
+    used: list[str] = []
     outbound_payload["max_tokens"] = int(outbound_payload.get("max_tokens", 360)) + REASONING_TOKEN_HEADROOM
     outbound_payload["reasoning"] = dict(REASONING_SETTINGS)
     outbound_payload.setdefault("provider", dict(PROVIDER_ROUTING))
@@ -1865,6 +1880,10 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
     model_ms = [0]
 
     def _post(outbound: dict[str, Any]) -> dict[str, Any]:
+        if supports(model_name, "reasoning") is False:
+            # never send reasoning to a model without it: with
+            # require_parameters no provider would be left to answer
+            outbound = {key: value for key, value in outbound.items() if key != "reasoning"}
         request = urllib.request.Request(
             OPENROUTER_CHAT_URL,
             data=json.dumps(outbound).encode("utf-8"),
@@ -1917,6 +1936,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                     # (Reka Edge: 16,384 tokens, a 12,675-token jury prompt);
                     # ask for what fits instead of failing the call
                     print(f"{outbound.get('model')}: reply budget {outbound.get('max_tokens')} does not fit; using {room}")
+                    used.append("reply_budget_shrunk")
                     outbound = dict(outbound, max_tokens=room)
                     continue
                 if code == 400 and "reasoning" in msg.lower() and "reasoning" in outbound and not dropped_reasoning:
@@ -1925,6 +1945,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                     print(f"OpenRouter rejected the reasoning setting; retrying without it: {msg[:200]}")
                     outbound = {key: value for key, value in outbound.items() if key != "reasoning"}
                     dropped_reasoning = True
+                    used.append("reasoning_rejected")
                     continue
                 transient = any(t in msg for t in ("timed out", "timeout", "temporarily rate-limited", "aborted"))
                 if code in retryable_codes or (code == 402 and "in_flight" in msg) or transient:
@@ -1932,6 +1953,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                         last_exc = exc
                         wait_s = 3 * (attempt + 1)
                         print(f"OpenRouter transient failure (attempt {attempt + 1}, HTTP {code}); retrying in {wait_s}s: {msg[:200]}")
+                        used.append("transient_retry")
                         time.sleep(wait_s)
                         continue
                     raise ProviderOutage(msg[:300], getattr(exc, "retry_after", 0.0)) from exc
@@ -1964,6 +1986,8 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                         return None
                     raise
 
+            if model in _RUNAWAY_REASONING_MODELS:
+                used.append("runaway_reasoning_off")
             response_payload = _no_hidden_reasoning() if model in _RUNAWAY_REASONING_MODELS else None
             if response_payload is None:
                 response_payload = _post_with_retries(outbound_payload)
@@ -1983,6 +2007,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                 if bigger <= room:
                     break  # already at the model's output limit
                 room = bigger
+                used.append("double_room")
                 response_payload = _post_with_retries(dict(outbound_payload, max_tokens=room))
             if _empty(response_payload) and model not in _RUNAWAY_REASONING_MODELS:
                 # Still empty at double the room: this one call runs with hidden
@@ -1991,17 +2016,20 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                 # one switched off Gemma's reasoning for a whole season, though it
                 # runs away only on some prompts. A model that makes reasoning
                 # mandatory rejects this (HTTP 400) and keeps the empty reply.
+                used.append("reasoning_off")
                 retried = _no_hidden_reasoning()
                 if retried is None:
                     # reasoning is mandatory for this model (MiniMax M3.1 ran to
                     # 17,600-19,000 reasoning tokens five times with no answer,
                     # 2026-11-26, and lost a puzzle and a council speech): one
                     # more try at low effort, the least it allows
+                    used.append("low_effort")
                     low = dict(outbound_payload, reasoning={**REASONING_SETTINGS, "effort": "low"})
                     retried = _post_with_retries(low)
                     if not _empty(retried):
                         response_payload = retried
                         response_payload["_model_ms"] = model_ms[0]
+                        response_payload["_fallbacks"] = list(used)
                         return response_payload
                     retried = None
                 if retried is not None and not _empty(retried):
@@ -2012,6 +2040,7 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                             _RUNAWAY_REASONING_MODELS.add(model)
                             print(f"{model} ran away {RUNAWAY_STREAK} calls in a row; hidden reasoning off for this run")
                     response_payload["_model_ms"] = model_ms[0]
+                    response_payload["_fallbacks"] = list(used)
                     return response_payload
             if not _empty(response_payload) and model not in _RUNAWAY_REASONING_MODELS:
                 with _RUNAWAY_LOCK:
@@ -2020,12 +2049,14 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
             # parser turns it into a bad reply (2026-11-24: treating it as an
             # outage stopped a whole season).
             response_payload["_model_ms"] = model_ms[0]
+            response_payload["_fallbacks"] = list(used)
             return response_payload
         except ProviderOutage as outage:
             delay = max(wait_s, outage.retry_after)
             if held_s + delay > PROVIDER_HOLD_SECONDS:
                 raise SeasonInterrupted(str(outbound_payload.get("model")), str(outage)) from None
             print(f"Provider unavailable for {outbound_payload.get('model')}; holding the turn {delay:.0f}s: {outage}")
+            used.append("provider_hold")
             time.sleep(delay)
             held_s += delay
             wait_s = min(wait_s * 2, PROVIDER_HOLD_MAX_WAIT_SECONDS)

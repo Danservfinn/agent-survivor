@@ -242,6 +242,16 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "fc5c3d86e23f44d9",
     },
+    {
+        "version": 20,
+        "since": "2026-11-26T17:45",
+        "title": "Readable on the first try",
+        "changes": [
+            "Every call that asks for JSON is sent in JSON mode, and only to providers that honour every parameter sent; replays of the replies that could not be read on v19 came back valid 12 of 12 that way. No fixed temperature is sent: each model samples at its own default.",
+            "Reasoning settings go only to models that have them. The prompt log records whether each reply was valid as sent and any fallback the call needed (more room, reasoning off, a retry), so a season can be checked for needing none.",
+        ],
+        "fingerprint": "5db51fbaefbc8234",
+    },
 ]
 
 

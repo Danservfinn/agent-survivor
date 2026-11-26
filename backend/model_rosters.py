@@ -131,7 +131,11 @@ FRONTIER_PAIR_TEST_MODELS = [
 # cheap models, after Opus 5.5 and Jev Router. Hy4 Flash sits out as the
 # slowest cheap model (median 56 s a call in the v15 test season); Granite 4.2
 # 8B is back so the cast stays at twelve, an even split into two tribes.
-DEEPSEEK_TEST_SITTING_OUT = ("tencent/hy4-flash",)
+# Amazon Nova Micro sits out too: no provider of it offers JSON mode, which
+# every call now uses (2026-11-26). Upstage Solar Mini 4.5, another very small
+# model from a lab not in the cast, takes its seat; it answered real game
+# prompts in JSON mode for about $0.0002 a call.
+DEEPSEEK_TEST_SITTING_OUT = ("tencent/hy4-flash", "amazon/nova-micro-v1")
 DEEPSEEK_TEST_MODELS = [
     {"model_id": "deepseek/deepseek-v4.1-flash-1017", "display_name": "DeepSeek V4.1 Flash", "status": "deepseek_test"},
     *(
@@ -139,6 +143,7 @@ DEEPSEEK_TEST_MODELS = [
         for model in CHEAP_RECENT_OPENROUTER_MODELS
         if model["status"] == "cheap_recent" and model["model_id"] not in DEEPSEEK_TEST_SITTING_OUT
     ),
+    {"model_id": "upstage/solar-mini-4-5", "display_name": "Solar Mini 4.5", "status": "deepseek_test"},
 ]
 
 FREE_OPENROUTER_MODELS = [

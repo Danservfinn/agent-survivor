@@ -43,6 +43,9 @@ class DeepSeekTestCastTest(unittest.TestCase):
         self.assertNotIn("anthropic/claude-opus-5.5", ids)
         self.assertNotIn("typesafe/jev-router", ids)
         self.assertNotIn("tencent/hy4-flash", ids)
+        # no provider of Nova Micro offers JSON mode
+        self.assertNotIn("amazon/nova-micro-v1", ids)
+        self.assertIn("upstage/solar-mini-4-5", ids)
 
     def test_a_season_may_be_run_on_it(self) -> None:
         from backend import live_season

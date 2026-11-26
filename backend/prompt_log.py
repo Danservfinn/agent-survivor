@@ -79,7 +79,14 @@ def _clean_reply(content: Any) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         return {"reply": None, "reply_unreadable_chars": len(content), "reply_raw": _scrub(content)}
     parsed.pop("think", None)
-    return {"reply": parsed}
+    # "strict": the reply was valid JSON as sent; "lenient": it needed the
+    # parser's repairs (a code fence, comments, a stray quote...). A season
+    # should need none (2026-11-26).
+    try:
+        strict = isinstance(json.loads(content), dict)
+    except ValueError:
+        strict = False
+    return {"reply": parsed, "parse": "strict" if strict else "lenient"}
 
 
 def _parse_error(exc: Exception) -> str:
@@ -112,6 +119,9 @@ def _entry(payload: dict[str, Any], response: dict[str, Any] | None, error: Base
     choice = ((response or {}).get("choices") or [{}])[0]
     entry.update(_clean_reply((choice.get("message") or {}).get("content")))
     entry["finish_reason"] = choice.get("finish_reason")
+    # fallbacks the request needed (openrouter_client._post_chat_completion):
+    # double room, reasoning off, a transient retry, a provider hold...
+    entry["fallbacks"] = list((response or {}).get("_fallbacks") or [])
     entry["model_ms"] = (response or {}).get("_model_ms")
     # what the provider billed for the call, so a report can show measured cost
     usage = (response or {}).get("usage")

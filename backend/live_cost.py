@@ -64,6 +64,12 @@ def _fetch_catalog() -> dict[str, dict[str, float]]:
             "completion_per_m": completion * 1_000_000,
             # the most output tokens the model's provider allows in one reply
             "max_out": (model.get("top_provider") or {}).get("max_completion_tokens"),
+            # request parameters some provider of the model honours: a call sends
+            # reasoning and JSON mode only where they are supported, because it
+            # also asks OpenRouter to use only providers that honour every
+            # parameter sent (openrouter_client._post_chat_completion)
+            "reasoning": "reasoning" in (model.get("supported_parameters") or []),
+            "json_mode": "response_format" in (model.get("supported_parameters") or []),
         }
     return table
 
@@ -72,9 +78,10 @@ def _load_cache() -> dict[str, dict[str, float]] | None:
     try:
         raw = json.loads(CACHE_PATH.read_text())
         table = raw.get("table")
-        # a cache written before output limits were stored is treated as stale
+        # a cache written before output limits and supported parameters were
+        # stored is treated as stale
         if time.time() - raw.get("fetched_at", 0) < CACHE_TTL_SECONDS and table and any(
-            "max_out" in entry for entry in table.values()
+            "max_out" in entry and "json_mode" in entry for entry in table.values()
         ):
             return table
     except Exception:
@@ -132,6 +139,15 @@ def get_pricing_table(refresh: bool = False) -> dict[str, dict[str, float]]:
     _ACTIVE_TABLE.clear()
     _ACTIVE_TABLE.update(table)
     return table
+
+
+def supports(model_id: str, parameter: str) -> bool | None:
+    """Whether some provider of the model honours `parameter` ("reasoning" or
+    "json_mode"), from the loaded catalog; None when the model is unknown."""
+    entry = _ACTIVE_TABLE.get(model_id)
+    if not entry or parameter not in entry:
+        return None
+    return bool(entry[parameter])
 
 
 def max_output_tokens(model_id: str) -> int | None:
