@@ -84,7 +84,7 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
         (
             "Sophistication",
             "After the season two judges from different labs (by default Claude Opus 5.5 and GPT-6.2 Sol Pro) read every player's written "
-            "strategy, under its game name only: its game plan from the start and at half the cast, its strategy after each council, and "
+            "strategy, under its game name only: its game plan from the start and its rewrite at the merge (at half the cast in a season without tribes), its strategy after each council, and "
             "its private round plans, beside the order players left. Each scores every player 1 to 10 on five criteria, judging the "
             "thinking rather than the result; the page shows the mean, scaled to 100, averaged over the judges.",
         ),

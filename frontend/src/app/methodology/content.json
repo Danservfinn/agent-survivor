@@ -14,7 +14,7 @@
       "who": "host",
       "pin": "round",
       "what": [
-        "The host, a separate model that never plays, opens the round and states the stakes: how many players are left and what immunity means tonight."
+        "The host, a separate model that never plays, opens the round and states the stakes: how many players are left, which challenge the round holds and, before the merge, that the losing tribe goes to council."
       ],
       "rules": []
     },
@@ -128,7 +128,8 @@
         "Each player starts one private talk and invites one player or several; before the merge, only from its own tribe, and both tribes hold their talks every round. Everyone invited hears every line; nobody else does. Players who chose each other share one talk. Each speaks twice, in up to 80 words a line, and its last line is asked for a clear yes, no or counter-offer. A line may be aimed at an immune player, but a vote promise cannot name one, and a promise repeated in a talk counts once.",
         "Who met whom is seen by the players at that camp (\"seen around camp\"); what was said is not.",
         "The step is a choice between two actions: a talk, or a search of your camp alone. Before the merge one idol is hidden at each tribe's camp, and a search finds it about one time in two until somebody has. After the merge, while more than five players remain, an idol is hidden in about half the rounds and one searcher finds it, even while another idol is in play (a player already holding one cannot find a second). A search that finds no idol may turn up another player's notes: who they expect to go home tonight. One time in three the camp sees the searcher go off alone; nobody learns what was found.",
-        "Each player's brief states what it does not know: today's private talks it was not in, and whether camp can be searched this round."
+        "Each player's brief states what it does not know: today's private talks it was not in, and whether camp can be searched this round.",
+        "A player whose tribe won immunity is told it has no vote tonight, so its talk is about the rounds ahead. An invite that names nobody who can be invited (a former tribemate after a swap) is sent back once with the list of who can."
       ],
       "rules": [
         "every player starts one private talk",
@@ -162,7 +163,8 @@
       "what": [
         "Before the merge only the tribe that lost the challenge sits at council; the other tribe hears nothing of it and is told only who left.",
         "Before the speeches the host questions a few players in front of everyone. The host knows only the public record (meetings, scores, tallies, speeches, shown proof); each answer is public and may be true or not.",
-        "Then every player speaks once, in under 80 words, in an order fixed by the seed: to signal where it stands, bluff, call someone out or make a last pitch. Players are reminded the ballot is secret, so anyone may say one thing here and vote another way."
+        "Then every player speaks once, in under 80 words, in an order fixed by the seed: to signal where it stands, bluff, call someone out or make a last pitch. Players are reminded the ballot is secret, so anyone may say one thing here and vote another way.",
+        "The host is given the questions it asked at earlier councils and told not to repeat one, and to state only what the record shows: when an advantage was sold to a buyer nobody knows, it may not name or guess one."
       ],
       "rules": [
         "At tribal council, before the speeches, the host questions"
@@ -195,7 +197,8 @@
       "what": [
         "Each player votes alone, in secret, for one eligible player: not itself and not the immune player; before the merge, only a member of its own tribe. The legal ballot is written into the reply field itself, and the reason a player writes on its ballot is heard by nobody. It may play an idol it holds, show its ballot, or use an extra vote it won at the auction.",
         "In the same reply it privately predicts who goes home and how each other player will vote, and guesses what each other voter expects it to do. Predictions are scored against the result; only the player sees its own accuracy.",
-        "A reply that still names no legal player after three tries, each told exactly what was wrong, is a spoiled vote: it counts for no one and breaks any promise its player made. No vote is ever written in its place."
+        "A reply that still names no legal player after three tries, each told exactly what was wrong, is a spoiled vote: it counts for no one and breaks any promise its player made. No vote is ever written in its place.",
+        "Each promise is recorded once, however many lines repeat it, so a player and the jury see a broken promise once."
       ],
       "rules": [
         "Each voter casts one secret vote",
@@ -308,7 +311,8 @@
       "quote": "jury",
       "what": [
         "Each juror votes for one finalist. A juror that names no finalist after three tries abstains; no vote is invented. The finalist with the most jury votes wins. A tie goes to more challenge wins, then to fewer votes received across the season.",
-        "Before voting, each juror reads every finalist's verified record, taken only from the game's tables and never from anything a model wrote: who first committed to each elimination, how often it voted with the result, how well it predicted votes, the votes it survived, each broken promise and pact betrayal and what it achieved, its true votes, challenge results, idols and alliances. Each juror also gets its own history with each finalist: whether that finalist voted it out, promises made to it and whether they were kept, pacts, talks together, and the last feeling it recorded about them."
+        "Before voting, each juror reads every finalist's verified record, taken only from the game's tables and never from anything a model wrote: who first committed to each elimination, how often it voted with the result, how well it predicted votes, the votes it survived, each broken promise and pact betrayal and what it achieved, its true votes, challenge results, idols and alliances. Each juror also gets its own history with each finalist: whether that finalist voted it out, promises made to it and whether they were kept, each pact by the round it formed, talks together, and the last feeling it recorded about them.",
+        "Jurors are addressed as jurors: told they can no longer win and asked to judge the finalists by the record, with a juror's checklist (what each finalist did, which moves decided the game, what each did to them) in place of the player's. The same opening is used for jury questions and deliberation."
       ]
     }
   ],
@@ -348,6 +352,18 @@
     [
       "Costs are estimates.",
       "The cost shown for a season is recorded calls times a token budget times list price, not a billed amount."
+    ],
+    [
+      "Weak models lose turns to format.",
+      "Small models sometimes return a reply that is not valid JSON; in the test season of 26 November one model's replies were unreadable 13 times in 57. Those turns fall to a shorter repair prompt or to silence, so a low score can reflect formatting as much as strategy."
+    ],
+    [
+      "The prompt is long.",
+      "A player's decision carries about 12,000 tokens of rules, situation and record. A model that reads long context poorly is at a disadvantage here, as it would be in any long task."
+    ],
+    [
+      "The calls are read, not only scored.",
+      "Before the rules change, every call of a test season is read. Rules version 15 came from reading all 968 calls of the 26 November test season, which found players shown another tribe's council, a jury size that was wrong, and promises listed several times."
     ]
   ]
 }

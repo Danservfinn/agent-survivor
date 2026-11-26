@@ -809,10 +809,12 @@ V3_REPLY_FIELDS = {
 
 # What goes in "dialogue". A ballot is secret, so it is not something said
 # aloud; spoken lines get a length cap (MiniMax's talk lines ran to 291 words).
+SPOKEN_LINE_MAX_WORDS = 80
+BALLOT_REASON_MAX_WORDS = 25
 DIALOGUE_FIELD = {
-    "default": "what you say aloud now, first person, at most 80 words (fewer if this step says so), written after you have decided",
-    "vote": "the reason you write on your ballot, first person, under 25 words. Nobody hears it; no other player reads it",
-    "jury_vote": "the reason you write on your jury ballot, first person, under 25 words",
+    "default": f"what you say aloud now, first person, at most {SPOKEN_LINE_MAX_WORDS} words (fewer if this step says so), written after you have decided",
+    "vote": f"the reason you write on your ballot, first person, under {BALLOT_REASON_MAX_WORDS} words. Nobody hears it; no other player reads it",
+    "jury_vote": f"the reason you write on your jury ballot, first person, under {BALLOT_REASON_MAX_WORDS} words",
     "talk_choice": "optional: a few words on your choice; nobody hears them",
     "immunity_choice": "what you say aloud as you keep or hand over immunity, first person, at most 40 words",
 }

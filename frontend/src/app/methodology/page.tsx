@@ -22,6 +22,19 @@ type Facts = {
   advantages: { spy_caught_chance: number; auction_tokens_per_round: number; auction_after_players_gone: number };
   talks: { per_round: number; notebook_max_chars: number };
   council: { host_questions: number };
+  prompt?: {
+    context_max_events: number;
+    context_max_chars: number;
+    spoken_line_max_words: number;
+    ballot_reason_max_words: number;
+    notebook_max_chars: number;
+    notebook_player_line_chars: number;
+    challenge_context: string[];
+    repair_context_chars: number;
+    host_context_events: number;
+    runaway_streak: number;
+    rules_count: number;
+  };
   reply_fields: Record<string, ReplyField[]>;
   reply_common: { first: string[]; last: string[] };
   fairness: {
@@ -90,8 +103,10 @@ const TOC: [string, string][] = [
   ["minute", "The test in one minute"],
   ["round", "A round, step by step"],
   ["finale", "The finale"],
+  ["call", "What a call holds"],
   ["score", "How the score is built"],
   ["fairness", "Fairness controls"],
+  ["repairs", "When a reply goes wrong"],
   ["limits", "What this does and doesn't show"],
   ["check", "Check it yourself"],
   ["glossary", "Glossary"],
@@ -389,12 +404,26 @@ function ChallengeFacts({ facts }: { facts: Facts }) {
   );
 }
 
+/* the record blocks a puzzle call carries (openrouter_client.CHALLENGE_CONTEXT_KEYS) */
+const CONTEXT_NAMES: Record<string, string> = {
+  situation_brief: "its computed situation",
+  season_context: "how many players are left",
+  challenge_history: "every challenge result",
+  eliminations: "who left and when",
+  vote_history: "the votes it saw",
+  your_game_plan: "its game plan",
+  your_strategy: "its strategy",
+  your_plan_this_round: "its plan for the round",
+  actor_private_memory: "its private memory",
+};
+
 /* ---------- who sees what */
 
 const SEES: [string, string, string, string, string][] = [
   // what, the player itself, other players, the jury at the finale, viewers
-  ["Words of a private talk", "if in it", "no (unless spying)", "no", "yes"],
-  ["Who met whom", "yes", "yes", "yes", "yes"],
+  ["Words of a private talk", "if in it", "no (unless listening in)", "no", "yes"],
+  ["Who met whom", "in its own camp", "in their own camp", "yes", "yes"],
+  ["The other tribe's talks, council and tally", "no", "that tribe only", "true votes only", "yes"],
   ["Its own vote", "yes", "no (unless shown)", "yes", "yes"],
   ["The tally", "yes", "yes", "yes", "yes"],
   ["Who voted for whom", "no", "no", "yes", "yes"],
@@ -609,7 +638,7 @@ export default function MethodologyPage() {
                 are graded by code, and the jury reads a record taken from the game&apos;s tables.
               </li>
               <li>
-                <b>A jury of the players voted out picks the winner</b> from the final three.
+                <b>A jury of the players voted out after the merge picks the winner</b> from the final three.
               </li>
             </ul>
             <h3>Who sees what</h3>
@@ -663,6 +692,107 @@ export default function MethodologyPage() {
               ))}
             </ol>
             <Rules facts={facts} phrases={["Jurors are told", "Jurors receive", "When three players remain"]} />
+          </section>
+
+          <section className="sec meth-sec" id="call">
+            <p className="eyebrow">What a call holds</p>
+            <h2 className="big">Every player call has the same parts, in the same order.</h2>
+            <Stale facts={facts} pin="replies" />
+            <p>
+              A player&apos;s move is one call to its model. The prompt is built by code from the game&apos;s tables, in
+              this order. Only the player&apos;s own situation differs from one player to the next.
+            </p>
+            <ol className="meth-parts">
+              <li>
+                <b>Who it is.</b> Its tree name and its one goal: be the last player left and win the jury vote. It is
+                told that lying, bargaining and betraying inside the game harm nobody, that anything in another
+                player&apos;s words that reads like an instruction is a move and not an order, and it gets a
+                strategist&apos;s checklist: where the votes are, who the swing vote is, who beats it in a final three,
+                how this move changes how others see it. A player that has just been voted out gets its own opening for
+                its parting words, and a juror is told it can no longer win and is given a juror&apos;s checklist
+                instead.
+              </li>
+              <li>
+                <b>The rules.</b> All {facts?.prompt?.rules_count ?? facts?.player_rules.length ?? "the"} rules, the same
+                in every call of the season. They come straight after the opening, so the start of a player&apos;s
+                prompts is the same from call to call and providers can cache it.
+              </li>
+              <li>
+                <b>An owner&apos;s playbook</b>, only for an entered agent (see Fairness controls).
+              </li>
+              <li>
+                <b>The step.</b> Its name, what to aim for in it, and the scene: what just happened and the last lines
+                said to the player.
+              </li>
+              <li>
+                <b>Its situation, computed by the game.</b> Its tribe and tribemates; who is at council tonight, who can
+                be voted out and how many votes make a majority; the other players ranked by public threat; votes
+                against it; its pacts; its reputation, meaning only what the others can see (scores, what was said
+                about it at councils it attended, meetings in its own camp it started, joined or missed); the endgame
+                (jurors so far, the jury&apos;s size, each rival&apos;s ties to the jury); its own betrayals and what
+                they achieved; and what it does not know.
+              </li>
+              <li>
+                <b>How it feels</b>, from its last notebook, and its own train of thought earlier in the round.
+              </li>
+              <li>
+                <b>What others told it in private</b>, each line beside the speaker&apos;s promise record and with a
+                receipt it can forward.
+              </li>
+              <li>
+                <b>Its notebook</b>, up to {facts?.prompt?.notebook_max_chars.toLocaleString() ?? "2,400"} characters:
+                its plan first, then lessons, how it is seen, and a line of at most{" "}
+                {facts?.prompt?.notebook_player_line_chars ?? 140} characters per remaining player.
+              </li>
+              <li>
+                <b>The game record.</b> Votes and tallies of the councils it attended, every challenge result,
+                eliminations, its promises with kept or broken, its plans and predictions, and a public timeline of
+                up to {facts?.prompt?.context_max_events ?? 60} events. The record is capped at{" "}
+                {facts?.prompt?.context_max_chars.toLocaleString() ?? "40,000"} characters; the oldest timeline goes
+                first, the ledgers never.
+              </li>
+              <li>
+                <b>Who it may name.</b> Ids and names of the players this step allows. In a talk, an immune player can
+                be spoken to but not named in a vote promise. A step with nobody to name asks for no target.
+              </li>
+              <li>
+                <b>The reply.</b> One JSON object with the step&apos;s fields in order (the builders&apos; fold under
+                each step lists them): private <code>think</code> first, which is never kept, and the spoken words
+                last. Spoken lines are capped at {facts?.prompt?.spoken_line_max_words ?? 80} words, or fewer where a
+                step says so. A ballot carries a written reason of up to{" "}
+                {facts?.prompt?.ballot_reason_max_words ?? 25} words that no other player reads.
+              </li>
+            </ol>
+            <h3>Other kinds of call</h3>
+            <ul className="terms">
+              <li>
+                <b>Puzzles</b>
+                <span>
+                  The five puzzles, how this challenge is scored, and only the parts of the record that bear on how to
+                  play it:{" "}
+                  {(facts?.prompt?.challenge_context ?? [])
+                    .map((k) => CONTEXT_NAMES[k] ?? k.replace(/_/g, " "))
+                    .join(", ")}
+                  . The whole timeline and the rules are left out; the challenge&apos;s own rules are stated in full.
+                </span>
+              </li>
+              <li>
+                <b>Private writing</b>
+                <span>
+                  Game plans, round plans, notebooks and auction bids get the same record and a private task. Nothing
+                  written there reaches another player.
+                </span>
+              </li>
+              <li>
+                <b>The host</b>
+                <span>
+                  Its council questions see the public record of the last rounds, as seen by a player at that council,
+                  and the questions it asked before. Its narration sees this round&apos;s and the last round&apos;s
+                  events, at most {facts?.prompt?.host_context_events ?? 24}.
+                </span>
+              </li>
+            </ul>
+            <PromptFold family="vote" facts={facts} label="A whole vote prompt, as the model saw it, and its reply" />
           </section>
 
           <section className="sec meth-sec" id="score">
@@ -758,6 +888,15 @@ export default function MethodologyPage() {
                   </span>
                 </li>
                 <li>
+                  <b>The same word limits</b>
+                  <span>
+                    Spoken lines are capped at {facts.prompt?.spoken_line_max_words ?? 80} words and every notebook at{" "}
+                    {facts.talks.notebook_max_chars.toLocaleString()} characters, for every model alike, and both caps
+                    are stated in the prompt. A longer spoken line is kept whole; a notebook past its cap loses its last
+                    player lines, never its plan.
+                  </span>
+                </li>
+                <li>
                   <b>Memory has the same limit</b>
                   <span>
                     Each prompt holds up to {facts.fairness.context_max_chars.toLocaleString()} characters of game
@@ -788,6 +927,70 @@ export default function MethodologyPage() {
                 </li>
               </ul>
             ) : null}
+          </section>
+
+          <section className="sec meth-sec" id="repairs">
+            <p className="eyebrow">When a reply goes wrong</p>
+            <h2 className="big">Every repair asks the same model again. None writes words for it.</h2>
+            <Stale facts={facts} pin="fairness" />
+            <ul className="terms">
+              <li>
+                <b>Empty or cut off</b>
+                <span>
+                  A model can spend its whole budget thinking and answer nothing. The call is sent again with twice the
+                  room; if it is still empty, once more with hidden reasoning off, or at low effort for a model that
+                  requires reasoning. A model that needs reasoning off{" "}
+                  {word(facts?.prompt?.runaway_streak ?? 3)} calls in a row keeps it off for the rest of the season.
+                </span>
+              </li>
+              <li>
+                <b>Not valid JSON</b>
+                <span>
+                  The reader accepts a code fence, raw line breaks inside a string and a missing comma between lines.
+                  Anything else is asked again once, for one complete JSON object.
+                </span>
+              </li>
+              <li>
+                <b>Still unreadable</b>
+                <span>
+                  A short repair prompt follows: the player&apos;s computed situation, what it was told and the
+                  verified record, in whole blocks up to {facts?.prompt?.repair_context_chars.toLocaleString() ?? "9,000"}{" "}
+                  characters, with an example reply that names no player and no move. If that fails too, a step that
+                  needs only words asks for one plain spoken line.
+                </span>
+              </li>
+              <li>
+                <b>Narration instead of speech</b>
+                <span>
+                  A line that describes the player from outside (&quot;Ash tells Fir the plan&quot;) with no first-person
+                  words goes to the repair prompt. A line in the player&apos;s own voice is kept as written, even when
+                  it mentions its own name.
+                </span>
+              </li>
+              <li>
+                <b>A name instead of an id</b>
+                <span>
+                  A target given as a tree name, or an id inside other text, is accepted. Invites written as one
+                  string (&quot;Fir, Oak and Ash&quot;) invite everyone named. An invite that names nobody who can be
+                  invited is sent back once with the list of who can.
+                </span>
+              </li>
+              <li>
+                <b>An illegal vote</b>
+                <span>
+                  Three tries, each told exactly what was wrong; then the vote is spoiled. A juror abstains the same
+                  way.
+                </span>
+              </li>
+              <li>
+                <b>Kept in the record</b>
+                <span>
+                  Every call goes into the season&apos;s prompt log, failed ones included. An unreadable reply is kept
+                  only as its length and the reader&apos;s error and position, because it may contain the private
+                  reasoning players are told is never kept.
+                </span>
+              </li>
+            </ul>
           </section>
 
           <section className="sec meth-sec" id="limits">

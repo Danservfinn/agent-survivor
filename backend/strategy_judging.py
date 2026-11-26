@@ -4,7 +4,7 @@ the part that needs judgment.
 
 Each judge reads every player's written strategy at once, under its in-game
 tree name only (never a model name): the game plan it wrote at the start and
-at half the cast, its strategy after each council, and its private round
+at the merge, its strategy after each council, and its private round
 plans, beside the public elimination order. It scores each player 1-10 on a
 fixed rubric. Judges come from different labs (SURVIVOR_STRATEGY_JUDGES) so a
 judge's taste for its own lab's style is diluted; scores are averaged.

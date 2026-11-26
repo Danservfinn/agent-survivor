@@ -126,6 +126,21 @@ def _code_facts() -> dict[str, Any]:
         },
         "talks": {"per_round": tc.PRIVATE_TALKS_PER_ROUND, "notebook_max_chars": tc.NOTEBOOK_MAX_CHARS},
         "council": {"host_questions": tc.HOST_QUESTIONS},
+        # what one call holds, and how a bad reply is handled (the "replies" and
+        # "fairness" sections of the page read these)
+        "prompt": {
+            "context_max_events": llm_context.MAX_CONTEXT_EVENTS,
+            "context_max_chars": llm_context.MAX_CONTEXT_CHARS,
+            "spoken_line_max_words": openrouter_client.SPOKEN_LINE_MAX_WORDS,
+            "ballot_reason_max_words": openrouter_client.BALLOT_REASON_MAX_WORDS,
+            "notebook_max_chars": tc.NOTEBOOK_MAX_CHARS,
+            "notebook_player_line_chars": tc.NOTEBOOK_PLAYER_LINE_CHARS,
+            "challenge_context": list(openrouter_client.CHALLENGE_CONTEXT_KEYS),
+            "repair_context_chars": openrouter_client.MINIMAL_CONTEXT_CHARS,
+            "host_context_events": llm_context.HOST_CONTEXT_EVENTS,
+            "runaway_streak": openrouter_client.RUNAWAY_STREAK,
+            "rules_count": len(llm_context.game_rules()),
+        },
         "reply_fields": _reply_fields(),
         "reply_common": {"first": list(COMMON_FIELDS_FIRST), "last": list(COMMON_FIELDS_LAST)},
         "fairness": {
@@ -202,6 +217,7 @@ def family_of(entry: dict[str, Any]) -> str | None:
             ("The challenge is over", "round_plan"),
             ("Before the game starts", "game_plan"),
             ("Half the cast is gone", "game_plan"),
+            ("The tribes have merged", "game_plan"),
             ("The auction is open", "auction"),
             ("The council is over", "notebook"),
         ):
