@@ -1,0 +1,102 @@
+{
+  "checked": "2026-11-26",
+  "method": "one real talk call per provider (JSON mode with the reply schema, high reasoning where the model has it); a provider passes if it returned valid JSON with every key, finished normally and, for a model that reasons, reasoned. Up to four passing providers per model, fastest first.",
+  "models": {
+    "deepseek/deepseek-v4.1-flash-1017": {
+      "providers": [
+        "Parasail",
+        "Venice",
+        "Makora",
+        "DigitalOcean"
+      ],
+      "failed": {
+        "Krea": "no reasoning"
+      }
+    },
+    "meta/muse-ember": {
+      "providers": [
+        "Google",
+        "Meta"
+      ],
+      "failed": {}
+    },
+    "deepseek/deepseek-v4-flash": {
+      "providers": [
+        "DeepInfra",
+        "Venice",
+        "Mancer 2",
+        "Parasail"
+      ],
+      "failed": {
+        "Baidu": "HTTP 429"
+      }
+    },
+    "ibm-granite/granite-4.2-8b": {
+      "providers": [
+        "CoreWeave"
+      ],
+      "failed": {}
+    },
+    "mistralai/mistral-nemo": {
+      "providers": [
+        "Mistral",
+        "Parasail"
+      ],
+      "failed": {
+        "DeepInfra": "HTTP 404"
+      }
+    },
+    "google/gemma-4-26b-a4b-it": {
+      "providers": [
+        "Makora",
+        "PrimeIntellect",
+        "SiliconFlow",
+        "CoreWeave"
+      ],
+      "failed": {
+        "DeepInfra": "HTTP 404",
+        "Venice": "HTTP 404"
+      }
+    },
+    "inclusionai/ling-3.0-flash": {
+      "providers": [
+        "Ant Digital"
+      ],
+      "failed": {}
+    },
+    "nvidia/nemotron-3.5-super-vl": {
+      "providers": [
+        "Crusoe",
+        "Together"
+      ],
+      "failed": {}
+    },
+    "kt/midm-k-3.0-pro": {
+      "providers": [
+        "KT"
+      ],
+      "failed": {}
+    },
+    "openai/gpt-6-luna": {
+      "providers": [
+        "Google",
+        "OpenAI",
+        "Amazon Bedrock",
+        "Azure"
+      ],
+      "failed": {}
+    },
+    "nex-agi/nex-n2.6": {
+      "providers": [
+        "Nex AGI"
+      ],
+      "failed": {}
+    },
+    "particle-ai/particle-1": {
+      "providers": [
+        "Particle AI"
+      ],
+      "failed": {}
+    }
+  }
+}

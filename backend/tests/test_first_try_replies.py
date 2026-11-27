@@ -182,3 +182,28 @@ class CatalogTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProviderPinsTest(unittest.TestCase):
+    def test_a_pinned_model_is_served_only_by_its_tested_providers(self) -> None:
+        sent = []
+
+        def fake_urlopen(request, timeout=None, context=None):
+            sent.append(json.loads(request.data.decode()))
+            return _ok('{"ok": true}')
+
+        pins = {"org/json-reasoner": ["Fast One", "Slow Two"]}
+        with patch.dict(os.environ, {"LLM_PROVIDER": "openrouter"}), patch.dict(live_cost._ACTIVE_TABLE, CATALOG, clear=True), patch.object(
+            openrouter_client, "provider_pins", return_value=pins
+        ), patch.object(openrouter_client.urllib.request, "urlopen", side_effect=fake_urlopen):
+            _post_chat_completion({"model": "org/json-reasoner", "messages": [{"role": "user", "content": "x"}], "max_tokens": 100}, "k")
+            _post_chat_completion({"model": "org/plain-small", "messages": [{"role": "user", "content": "x"}], "max_tokens": 100}, "k")
+        self.assertEqual(sent[0]["provider"]["only"], ["Fast One", "Slow Two"])
+        self.assertTrue(sent[0]["provider"]["require_parameters"])
+        self.assertNotIn("only", sent[1]["provider"])
+
+    def test_the_pins_file_reads_its_models(self) -> None:
+        pins = openrouter_client.provider_pins()
+        self.assertIsInstance(pins, dict)
+        for model, providers in pins.items():
+            self.assertTrue(providers, model)

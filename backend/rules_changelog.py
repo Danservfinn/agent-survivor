@@ -279,6 +279,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "71d994d57c54b33d",
     },
+    {
+        "version": 24,
+        "since": "2026-11-26T22:01",
+        "title": "Tested providers only",
+        "changes": [
+            "Each model is served only by providers tested for it (backend/provider_pins.json): one real talk call per provider, passing only with valid JSON holding every key and, for a model that reasons, with reasoning. 59 of 61 provider endpoints passed; Krea answered DeepSeek V4.1 Flash with no reasoning six times in six. A reply that is valid JSON but not an object is an unreadable reply, never a crash.",
+        ],
+        "fingerprint": "646b572a96aba60c",
+    },
 ]
 
 
@@ -374,6 +383,7 @@ def rule_material() -> dict[str, Any]:
         "player_prompt": code_hash(openrouter_client._agent_prompt_v3),
         "json_format_rule": openrouter_client.JSON_FORMAT_RULE,
         "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema),
+        "provider_pins": openrouter_client.provider_pins(),
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
         "challenge": {
             "tiers": challenge_bank.DIFFICULTY_TIERS,

@@ -878,7 +878,9 @@ export default function MethodologyPage() {
                     with a schema naming each key of its reply as required (a puzzle call also requires an answer to
                     every puzzle), only to providers that honour it, so a reply arrives readable and whole; no fixed
                     temperature is set, so each model samples at its own default. A model none of whose providers
-                    offers JSON mode and accepts the schema does not play.
+                    offers JSON mode and accepts the schema does not play. Each model is served only by providers
+                    tested for it: one real talk call each, passing only with every key returned and, for a model that
+                    reasons, with reasoning (one provider answered a model with no reasoning six times in six).
                   </span>
                 </li>
                 <li>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import os
 import re
 import ssl
@@ -63,6 +64,23 @@ CHALLENGE_REASONING_TOKEN_HEADROOM = 48000
 # report "unknown". Every roster model kept at least one provider (2026-11-25).
 # require_parameters: only providers that honour every parameter sent, so a
 # call asking for JSON mode never lands on one that ignores it (2026-11-26).
+# Providers tested for each model (backend/provider_pins.json): one real
+# talk call per provider, in JSON mode with the reply schema, passing only if
+# it returned every key and, for a model that reasons, reasoned. A pinned
+# model is served only by those providers. Krea answered DeepSeek V4.1 Flash
+# with no reasoning 6 times in 6, and MiniMax M3.1 Flash lost its reasoning
+# on Parasail and DigitalOcean (2026-11-26). Unpinned models use any provider.
+PROVIDER_PINS_PATH = Path(__file__).with_name("provider_pins.json")
+
+
+def provider_pins() -> dict[str, list[str]]:
+    try:
+        data = json.loads(PROVIDER_PINS_PATH.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {model: list(entry["providers"]) for model, entry in (data.get("models") or {}).items() if entry.get("providers")}
+
+
 PROVIDER_ROUTING = {"sort": "throughput", "quantizations": ["bf16", "fp16", "fp32", "fp8", "unknown"], "require_parameters": True}
 
 # A provider failure (rate limit, 5xx, timeout) never counts against
@@ -1930,6 +1948,9 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
     )
     outbound_payload["reasoning"] = dict(REASONING_SETTINGS)
     outbound_payload.setdefault("provider", dict(PROVIDER_ROUTING))
+    pinned = provider_pins().get(model_name)
+    if pinned and "only" not in outbound_payload["provider"]:
+        outbound_payload["provider"] = {**outbound_payload["provider"], "only": pinned}
     if payload.get("_reasoning_effort"):
         # a step may ask every player for more thought (the round plan); still the same for every model
         outbound_payload["reasoning"]["effort"] = payload["_reasoning_effort"]
