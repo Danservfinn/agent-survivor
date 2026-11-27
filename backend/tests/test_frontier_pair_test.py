@@ -48,7 +48,11 @@ class DeepSeekTestCastTest(unittest.TestCase):
         # MiniMax loses its reasoning in JSON mode; Solar Mini 4.5 ran away
         self.assertNotIn("minimax/minimax-m3.1-flash", ids)
         self.assertNotIn("upstage/solar-mini-4-5", ids)
-        self.assertIn("xiaomi/mimo-v2.6-flash", ids)
+        # Cohere's endpoint rejects the reply schema; MiMo ran out of room on puzzles
+        self.assertNotIn("cohere/command-r7b-12-2024", ids)
+        self.assertNotIn("xiaomi/mimo-v2.6-flash", ids)
+        self.assertIn("openai/gpt-6-luna", ids)
+        self.assertIn("nex-agi/nex-n2.6", ids)
         self.assertIn("qwen/qwen3.8-omni-flash", ids)
 
     def test_a_season_may_be_run_on_it(self) -> None:

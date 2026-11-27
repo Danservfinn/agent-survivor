@@ -141,7 +141,14 @@ FRONTIER_PAIR_TEST_MODELS = [
 # replays of one talk line (16,800 reasoning tokens, no answer). Xiaomi MiMo
 # V2.6 Flash and Qwen3.8 Omni Flash take the two seats: 12 of 12 valid on the
 # same prompts, reasoning alike with and without JSON mode (2026-11-26).
-DEEPSEEK_TEST_SITTING_OUT = ("tencent/hy4-flash", "amazon/nova-micro-v1", "minimax/minimax-m3.1-flash")
+# Then (rules v23, a schema naming every reply key): Cohere's endpoint for
+# Command R7B rejects a schema with untyped values, so Command R7B sits out;
+# MiMo V2.6 Flash ran out of 49,500 tokens of room on 3 of 5 puzzle calls.
+# OpenAI's GPT-6 Luna and Nex N2.6 take the seats: every key, no fallback,
+# on talk lines and puzzle ladders through the engine (2026-11-26).
+DEEPSEEK_TEST_SITTING_OUT = (
+    "tencent/hy4-flash", "amazon/nova-micro-v1", "minimax/minimax-m3.1-flash", "cohere/command-r7b-12-2024",
+)
 DEEPSEEK_TEST_MODELS = [
     {"model_id": "deepseek/deepseek-v4.1-flash-1017", "display_name": "DeepSeek V4.1 Flash", "status": "deepseek_test"},
     *(
@@ -149,7 +156,8 @@ DEEPSEEK_TEST_MODELS = [
         for model in CHEAP_RECENT_OPENROUTER_MODELS
         if model["status"] == "cheap_recent" and model["model_id"] not in DEEPSEEK_TEST_SITTING_OUT
     ),
-    {"model_id": "xiaomi/mimo-v2.6-flash", "display_name": "MiMo V2.6 Flash", "status": "deepseek_test"},
+    {"model_id": "openai/gpt-6-luna", "display_name": "GPT-6 Luna", "status": "deepseek_test"},
+    {"model_id": "nex-agi/nex-n2.6", "display_name": "Nex N2.6", "status": "deepseek_test"},
     {"model_id": "qwen/qwen3.8-omni-flash", "display_name": "Qwen3.8 Omni Flash", "status": "deepseek_test"},
 ]
 
