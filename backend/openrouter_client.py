@@ -31,12 +31,14 @@ from .deception import add_deception_lines
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 # Every OpenRouter call gets the same thinking budget, so no model gets more
-# reasoning than another: high effort since 2026-11-25 (low, then medium earlier
-# that day; raised once a full cheap-roster season on medium billed under $1). Hidden
+# reasoning than another: medium effort since 2026-11-27 (Danny), after high
+# effort (from 2026-11-25) ran models to 22,000 reasoning tokens on a whisper,
+# 49,000 on a puzzle ladder and into a provider's 16,384-token cap, and made a
+# season take many hours. Low, then medium, then high on 2026-11-25. Hidden
 # reasoning is turned off only for a model that ignores the budget and answers
 # empty (see _post_chat_completion). "exclude" keeps the reasoning text out of
 # the reply (it is still used and billed).
-REASONING_SETTINGS = {"effort": "high", "exclude": True}
+REASONING_SETTINGS = {"effort": "medium", "exclude": True}
 # Reasoning tokens count against max_tokens (high is about 80% of it, medium
 # about half), so each call's visible-reply budget gets this much extra room on
 # top: enough that a 1,500-token challenge reply still fits beside high

@@ -325,6 +325,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "af61266f68635d9a",
     },
+    {
+        "version": 29,
+        "since": "2026-11-27T10:40",
+        "title": "Medium reasoning",
+        "changes": [
+            "Every call asks for medium reasoning effort (was high since rules v4). At high effort models thought for up to 22,000 tokens on a whisper and 49,000 on a puzzle ladder, one ran into its provider's 16,384-token reasoning cap, and a season took many hours. Every model still gets the same setting.",
+        ],
+        "fingerprint": "338a1e6589d70b3e",
+    },
 ]
 
 
