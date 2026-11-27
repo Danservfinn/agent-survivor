@@ -115,16 +115,18 @@ class ReplySchemaTest(FirstTryRequestTest):
         self._schema_run("org/plain-small", [{"role": "user", "content": TEMPLATE_PROMPT}])
         self.assertEqual(self.sent[0]["response_format"], {"type": "json_object"})
 
-    def test_puzzle_keys_and_one_answer_per_puzzle(self) -> None:
+    def test_puzzle_calls_require_an_answer_per_puzzle(self) -> None:
         self._schema_run(
             "org/json-reasoner",
             [{"role": "user", "content": "puzzles"}],
             _reply_keys=["answers", "thrown", "explanation"],
-            _nested_keys={"answers": ["p1", "p2"]},
+            _schema_hints={"puzzles": ["p1", "p2"]},
         )
-        schema = self.sent[0]["response_format"]["json_schema"]["schema"]
-        self.assertEqual(schema["required"], ["answers", "thrown", "explanation"])
-        self.assertEqual(schema["properties"]["answers"]["required"], ["p1", "p2"])
+        fmt = self.sent[0]["response_format"]["json_schema"]
+        self.assertTrue(fmt["strict"])
+        self.assertEqual(fmt["schema"]["required"], ["answers", "thrown", "explanation"])
+        self.assertEqual(fmt["schema"]["properties"]["answers"]["required"], ["p1", "p2"])
+        self.assertEqual(fmt["schema"]["properties"]["thrown"]["items"]["enum"], ["p1", "p2"])
 
     def test_a_prompt_without_a_template_gets_json_mode(self) -> None:
         self._schema_run("org/json-reasoner", [{"role": "user", "content": "no template here"}])
@@ -211,15 +213,19 @@ class ProviderPinsTest(unittest.TestCase):
 
 class IdLimitsAndNarrationTest(unittest.TestCase):
     def test_id_fields_are_limited_to_the_steps_allowed_ids(self) -> None:
+        from backend import reply_types
+
         allowed = [{"agent_id": "agent-02"}, {"agent_id": "agent-03", "immune": True}, {"agent_id": "agent-05"}]
-        enums = openrouter_client._id_enums("vote", allowed)
-        self.assertEqual(enums["target_id"], ["agent-02", "agent-05"])  # never an immune player on a ballot
-        self.assertEqual(enums["invite"], ["agent-02", "agent-03", "agent-05"])
-        schema = openrouter_client._reply_schema(["summary", "target_id", "invite", "dialogue"], None, enums)
-        self.assertEqual(schema["properties"]["target_id"], {"enum": ["agent-02", "agent-05", None]})
-        self.assertEqual(schema["properties"]["invite"], {"type": "array", "items": {"enum": ["agent-02", "agent-03", "agent-05"]}})
-        self.assertEqual(schema["properties"]["summary"], {})
-        self.assertEqual(openrouter_client._id_enums("talk_choice", []), {})
+        hints = openrouter_client._action_hints("vote", allowed)
+        self.assertEqual(hints["target_ids"], ["agent-02", "agent-05"])  # never an immune player on a ballot
+        schema = reply_types.schema_for(["summary", "target_id", "predicted_votes", "invite", "dialogue"], hints)
+        props = schema["properties"]
+        self.assertEqual(props["target_id"]["enum"], ["agent-02", "agent-05", None])
+        self.assertEqual(props["invite"]["items"]["enum"], ["agent-02", "agent-03", "agent-05"])
+        # a prediction map is keyed by every other voter, immune or not
+        self.assertEqual(props["predicted_votes"]["required"], ["agent-02", "agent-03", "agent-05"])
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(openrouter_client._action_hints("talk_choice", []), {})
 
     def test_speech_with_tells_and_a_pronoun_is_speech(self) -> None:
         # Muse Ember's real talk line, 2026-11-27, thrown out as narration before

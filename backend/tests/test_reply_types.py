@@ -1,0 +1,50 @@
+"""Every reply field has a strict type (rules v30)."""
+from __future__ import annotations
+
+import unittest
+
+from backend import openrouter_client, reply_types
+from backend import turn_controller as tc
+
+
+def _field_sets() -> dict[str, dict[str, str]]:
+    sets = {f"v3:{kind}": dict(fields) for kind, fields in openrouter_client.V3_REPLY_FIELDS.items()}
+    for name in ("ROUND_PLAN_FIELDS", "GAME_PLAN_FIELDS", "PICK_FIELDS", "AUCTION_FIELDS", "FEELINGS_FIELDS", "RELAY_FIELDS", "BATTLE_FIELDS"):
+        sets[name] = getattr(tc, name)
+    sets["notebook"] = {"plan": "", "lessons": "", "image": "", "players": "object: each remaining player's name -> one line"}
+    return sets
+
+
+class ReplyTypesTest(unittest.TestCase):
+    def test_every_object_or_list_field_has_a_type(self) -> None:
+        for name, fields in _field_sets().items():
+            for field in reply_types.object_fields(fields):
+                self.assertIn(field, reply_types.FIELD_TYPES, f"{name}.{field} asks for an object or a list but has no type")
+
+    def test_every_field_set_builds_a_strict_schema_with_its_hints(self) -> None:
+        hints = {"ids": ["agent-01", "agent-02"], "vote_ids": ["agent-01"], "target_ids": ["agent-01"], "voters": ["agent-01", "agent-02"],
+                 "names": ["Ash", "Fir"], "puzzles": ["p1"]}
+        for name, fields in _field_sets().items():
+            keys = ["summary", *fields, "confidence", "dialogue"] if name.startswith("v3:") else list(fields)
+            schema = reply_types.schema_for(keys, hints)
+            self.assertIsNotNone(schema, name)
+            self.assertEqual(schema["required"], keys)
+            self.assertFalse(schema["additionalProperties"])
+
+    def test_a_map_without_its_keys_gives_no_strict_schema(self) -> None:
+        self.assertIsNone(reply_types.schema_for(["players"], {}))
+        self.assertIsNotNone(reply_types.schema_for(["players"], {"names": ["Ash"]}))
+
+    def test_types(self) -> None:
+        s = reply_types.schema_for(["pact", "pick", "split", "bids", "truth", "answers", "questions"], {"puzzles": ["p1"]})["properties"]
+        self.assertEqual(s["pact"]["type"], ["boolean", "null"])
+        self.assertEqual(s["pick"]["type"], ["integer", "null"])
+        self.assertEqual(s["split"]["items"]["type"], "integer")
+        self.assertEqual(s["bids"]["required"], ["extra_vote", "idol", "vote_peek"])
+        self.assertIn("lie", s["truth"]["enum"])
+        self.assertIn("anyOf", s["answers"]["properties"]["p1"])
+        self.assertEqual(s["questions"]["items"]["required"], ["to", "question"])
+
+
+if __name__ == "__main__":
+    unittest.main()

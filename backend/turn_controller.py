@@ -1928,6 +1928,17 @@ STRATEGY_FIELD = (
 )
 
 
+def _remaining_names(agent: dict[str, Any], context: dict[str, Any]) -> list[str]:
+    """The other players still in the game, by name: what the notebook's and
+    the feelings' maps are keyed by, so the reply schema can type them."""
+    agents = ((context or {}).get("visible_game_state") or {}).get("agents") or []
+    return [
+        str(a.get("name"))
+        for a in agents
+        if a.get("status") == "active" and a.get("agent_id") != agent.get("agent_id") and a.get("name")
+    ]
+
+
 def _request_notebook(
     agent: dict[str, Any], context: dict[str, Any]
 ) -> tuple[str | None, str | None, dict | None, str | None]:
@@ -1953,6 +1964,7 @@ def _request_notebook(
             },
             episode_context=context,
             max_tokens=1200,
+            schema_hints={"names": _remaining_names(agent, context)},
         )
         return (
             str(written.get("notebook") or "").strip() or None,
@@ -1979,6 +1991,7 @@ def _request_notebook(
         },
         episode_context=context,
         max_tokens=1200,
+        schema_hints={"names": _remaining_names(agent, context)},
     )
     return _render_notebook(written), _confessional_text(written), _feelings_from(written), _strategy_text(written)
 

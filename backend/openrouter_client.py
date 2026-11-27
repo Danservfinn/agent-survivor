@@ -24,6 +24,7 @@ from .llm_config import (
     redact_secrets,
 )
 from .challenge_bank import answer_format
+from . import reply_types
 from .live_cost import max_output_tokens, supports
 from . import playbooks
 from .deception import add_deception_lines
@@ -292,9 +293,12 @@ def request_private_writing(
     episode_context: dict[str, Any] | None = None,
     max_tokens: int = 700,
     reasoning_effort: str | None = None,
+    schema_hints: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A private note the player writes for itself (round plan, notebook).
-    Never shown to other players. Returns the parsed JSON object."""
+    Never shown to other players. Returns the parsed JSON object.
+    `schema_hints` names what a map field is keyed by (the remaining players'
+    names for "players" and "feelings"; see backend/reply_types.py)."""
     settings = get_llm_settings()
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if settings.provider == PROVIDER_OPENROUTER and not api_key:
@@ -329,6 +333,7 @@ Return strict JSON only:
         ],
         "temperature": 0.4,
         "max_tokens": max_tokens,
+        "_schema_hints": dict(schema_hints or {}),
     }
     if reasoning_effort:
         payload["_reasoning_effort"] = reasoning_effort
@@ -658,7 +663,7 @@ Rules:
         # the template's example answers are not JSON, so the keys are given:
         # an answer for every puzzle is required
         "_reply_keys": ["answers", "thrown", "explanation"],
-        "_nested_keys": {"answers": [puzzle["puzzle_id"] for puzzle in puzzles]},
+        "_schema_hints": {"puzzles": [puzzle["puzzle_id"] for puzzle in puzzles]},
     }
     response_payload = _post_chat_completion(payload, api_key)
     solve_ms = response_payload.get("_model_ms")
@@ -876,16 +881,19 @@ def _target_lines(allowed_targets: list[dict[str, Any]]) -> str:
     )
 
 
-def _id_enums(response_kind: str, allowed_targets: list[dict[str, Any]] | None) -> dict[str, list[str]]:
-    """The ids each id field of a reply may hold: a vote never names an immune player."""
+def _action_hints(response_kind: str, allowed_targets: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """What a player action's schema may name (backend/reply_types.py): the
+    allowed ids, the ids a vote or promise may name (never an immune player),
+    and the other voters a prediction map is keyed by."""
     allowed = [str(t["agent_id"]) for t in (allowed_targets or []) if t.get("agent_id")]
     votable = [str(t["agent_id"]) for t in _vote_targets(allowed_targets or [])]
     if not allowed:
         return {}
     return {
-        "target_id": votable if response_kind in {"vote", "jury_vote"} else allowed,
-        "promised_vote_target": votable,
-        "invite": allowed,
+        "ids": allowed,
+        "vote_ids": votable,
+        "target_ids": votable if response_kind in {"vote", "jury_vote"} else allowed,
+        "voters": allowed,
     }
 
 
@@ -1134,7 +1142,7 @@ def _request_agent_action_with_model(
         # only allowed ids can be named (2026-11-27: Mistral Nemo promised a
         # vote for a player not on its list, Granite invited a player from the
         # other tribe; both were caught only after the reply)
-        "_enums": _id_enums(response_kind, allowed_targets),
+        "_schema_hints": _action_hints(response_kind, allowed_targets),
     }
     response_payload = _post_chat_completion(payload, api_key)
     data: dict[str, Any]
@@ -1978,13 +1986,21 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
         # stored blank. A schema naming every key of the reply template as
         # required makes the provider return all of them (2026-11-26).
         keys = payload.get("_reply_keys") or _template_keys(payload.get("messages") or [])
-        if keys and supports(model_name, "structured_outputs"):
+        strict = reply_types.schema_for(keys, payload.get("_schema_hints")) if keys else None
+        if strict is not None and supports(model_name, "structured_outputs"):
+            # a strict, typed schema (rules v30): every key required, no other
+            # key, each value typed (ids limited to the step's own)
+            outbound_payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "strict": True, "schema": strict},
+            }
+        elif keys and supports(model_name, "structured_outputs"):
             outbound_payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
                     "name": "reply",
                     "strict": False,
-                    "schema": _reply_schema(keys, payload.get("_nested_keys"), payload.get("_enums")),
+                    "schema": _reply_schema(keys),
                 },
             }
     # the fallbacks this call needed, recorded in the prompt log; a season

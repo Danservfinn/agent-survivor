@@ -334,6 +334,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "338a1e6589d70b3e",
     },
+    {
+        "version": 30,
+        "since": "2026-11-27T11:37",
+        "title": "Strict, typed replies",
+        "changes": [
+            "Every reply schema is strict: each key required, no other key, and each value typed (ids limited to the step's own, booleans, numbers, lists and maps keyed by the players or puzzles). A loose schema was not enforced alike: one provider let a model leave out its talk invitations and lose the talk, another let a model promise a vote to a player not on its list. All 12 test-cast models answered all 12 kinds of call under the strict schemas, 144 of 144, with no fallback.",
+        ],
+        "fingerprint": "ed4ad5fe7a16e391",
+    },
 ]
 
 
@@ -409,6 +418,7 @@ def default_switches() -> dict[str, Any]:
 
 def rule_material() -> dict[str, Any]:
     """Everything that decides how the game plays, in one comparable structure."""
+    from . import reply_types
     from . import advantages, auction, benchmark_scoring, challenge_bank, llm_context, model_rosters, openrouter_client, public_gate, strategy_challenge, tribe_challenge, tribes
     from . import turn_controller as tc
 
@@ -428,7 +438,8 @@ def rule_material() -> dict[str, Any]:
         # the fields every reply shares and how the player prompt is put together (from v17)
         "player_prompt": code_hash(openrouter_client._agent_prompt_v3),
         "json_format_rule": openrouter_client.JSON_FORMAT_RULE,
-        "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema, openrouter_client._id_enums),
+        "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema, openrouter_client._action_hints),
+        "reply_types": reply_types.registry_fingerprint(),
         "narration_check": code_hash(openrouter_client._looks_like_narrated_speech),
         "provider_pins": openrouter_client.provider_pins(),
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
