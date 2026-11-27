@@ -2277,6 +2277,17 @@ def _message_content(response_payload: dict[str, Any]) -> str:
 
 
 def _parse_json_content(content: str) -> dict[str, Any]:
+    """The reply as a JSON object. Valid JSON that is not an object (Qwen3.8
+    Omni Flash returned [{...}] under a loose schema, 2026-11-26, and the
+    season stopped on 'list' object has no attribute 'get') is an unreadable
+    reply like any other, never a crash."""
+    value = _parse_json_value(content)
+    if not isinstance(value, dict):
+        raise ValueError(f"reply is a JSON {type(value).__name__}, not an object")
+    return value
+
+
+def _parse_json_value(content: str) -> Any:
     text = content.strip()
     if not text:
         raise ValueError("OpenRouter response had empty message content")

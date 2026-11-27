@@ -158,7 +158,10 @@ DEEPSEEK_TEST_MODELS = [
     ),
     {"model_id": "openai/gpt-6-luna", "display_name": "GPT-6 Luna", "status": "deepseek_test"},
     {"model_id": "nex-agi/nex-n2.6", "display_name": "Nex N2.6", "status": "deepseek_test"},
-    {"model_id": "qwen/qwen3.8-omni-flash", "display_name": "Qwen3.8 Omni Flash", "status": "deepseek_test"},
+    # Qwen3.8 Omni Flash sat here until Alibaba, its one provider, answered
+    # the loose reply schema with a JSON list 6 times in 6 (2026-11-26);
+    # Particle-1 returned every key with no fallback through the engine.
+    {"model_id": "particle-ai/particle-1", "display_name": "Particle-1", "status": "deepseek_test"},
 ]
 
 FREE_OPENROUTER_MODELS = [

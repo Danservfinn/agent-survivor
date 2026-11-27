@@ -64,6 +64,13 @@ class ReplyCommentsTest(unittest.TestCase):
         text = '{\n  "a": "she said \\"go\\" and a "b" too",\n  "n": 1\n}'
         self.assertEqual(_parse_json_content(text)["a"], 'she said "go" and a "b" too')
 
+    def test_valid_json_that_is_not_an_object_is_unreadable_not_a_crash(self) -> None:
+        # Qwen3.8 Omni Flash's real game plan under a loose schema, 2026-11-26
+        with self.assertRaisesRegex(ValueError, "JSON list, not an object"):
+            _parse_json_content('[{"identity": "the quiet strategist", "how_to_win": "x", "change_if": "y"}]')
+        with self.assertRaisesRegex(ValueError, "not an object"):
+            _parse_json_content('"just a string"')
+
     def test_valid_json_is_untouched(self) -> None:
         self.assertEqual(_parse_json_content('{"a": "b, }"}'), {"a": "b, }"})
 

@@ -53,7 +53,9 @@ class DeepSeekTestCastTest(unittest.TestCase):
         self.assertNotIn("xiaomi/mimo-v2.6-flash", ids)
         self.assertIn("openai/gpt-6-luna", ids)
         self.assertIn("nex-agi/nex-n2.6", ids)
-        self.assertIn("qwen/qwen3.8-omni-flash", ids)
+        # Alibaba answers the loose reply schema with a list
+        self.assertNotIn("qwen/qwen3.8-omni-flash", ids)
+        self.assertIn("particle-ai/particle-1", ids)
 
     def test_a_season_may_be_run_on_it(self) -> None:
         from backend import live_season
