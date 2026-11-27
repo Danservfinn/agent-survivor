@@ -230,3 +230,12 @@ class IdLimitsAndNarrationTest(unittest.TestCase):
         self.assertFalse(openrouter_client._looks_like_narrated_speech(line))
         self.assertTrue(openrouter_client._looks_like_narrated_speech("Hazel tells Ash that the plan is set."))
         self.assertTrue(openrouter_client._looks_like_narrated_speech("The model explains its plan."))
+
+
+class ErrorInsideOkResponseTest(FirstTryRequestTest):
+    def test_an_error_body_is_a_provider_failure_not_an_empty_answer(self) -> None:
+        # Granite 4.2 8B, 2026-11-27: a reply with no choices, read as empty
+        error_body = io.BytesIO(json.dumps({"error": {"message": "upstream provider failed", "code": 502}}).encode())
+        response = self._run("org/json-reasoner", [error_body, _ok('{"ok": true}')])
+        self.assertEqual(response["_fallbacks"], ["transient_retry"])
+        self.assertEqual(self.sent[1]["max_tokens"], self.sent[0]["max_tokens"])  # no doubled room

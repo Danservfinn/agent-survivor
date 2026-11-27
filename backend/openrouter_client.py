@@ -2023,6 +2023,13 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                 request, timeout=settings.timeout_seconds, context=_ssl_context()
             ) as response:
                 body = json.loads(response.read().decode("utf-8"))
+            if isinstance(body, dict) and body.get("error") and not body.get("choices"):
+                # an error delivered with HTTP 200 (a provider failing mid-call):
+                # a provider failure, retried and recorded as one, never read as
+                # an empty answer from the model (Granite 4.2 8B, 2026-11-27)
+                err = body["error"] if isinstance(body["error"], dict) else {"message": str(body["error"])}
+                code = err.get("code") if isinstance(err.get("code"), int) else 502
+                raise RuntimeError(redact_secrets(RuntimeError(f"OpenRouter HTTP {code}: {json.dumps(body)[:600]}")))
             # only answered calls count toward the model's time, never failed
             # requests or the waits between retries
             model_ms[0] += int((time.perf_counter() - started) * 1000)
