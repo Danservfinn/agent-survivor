@@ -220,7 +220,7 @@ class IdLimitsAndNarrationTest(unittest.TestCase):
         self.assertEqual(hints["target_ids"], ["agent-02", "agent-05"])  # never an immune player on a ballot
         schema = reply_types.schema_for(["summary", "target_id", "predicted_votes", "invite", "dialogue"], hints)
         props = schema["properties"]
-        self.assertEqual(props["target_id"]["enum"], ["agent-02", "agent-05", None])
+        self.assertEqual(props["target_id"]["anyOf"][0]["enum"], ["agent-02", "agent-05"])
         self.assertEqual(props["invite"]["items"]["enum"], ["agent-02", "agent-03", "agent-05"])
         # a prediction map is keyed by every other voter, immune or not
         self.assertEqual(props["predicted_votes"]["required"], ["agent-02", "agent-03", "agent-05"])

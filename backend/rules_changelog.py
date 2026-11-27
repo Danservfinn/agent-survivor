@@ -343,6 +343,16 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "ed4ad5fe7a16e391",
     },
+    {
+        "version": 31,
+        "since": "2026-11-27T12:50",
+        "title": "Strict schemas every provider accepts",
+        "changes": [
+            "A value may be null only where null means something (no target, not a lie); other values have one type, and a choice among words is written as anyOf. Claude's schema check rejected a word list beside a type list and allows at most 16 values with more than one type; a vote had 21 and a notebook 50. Every reply schema now stays within 16 for a full table.",
+            "Ripple 65B takes the seat of Nex N2.6, which failed in three seasons running on its one provider.",
+        ],
+        "fingerprint": "a278ba1a74a73c19",
+    },
 ]
 
 

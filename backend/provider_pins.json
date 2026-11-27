@@ -87,15 +87,15 @@
       ],
       "failed": {}
     },
-    "nex-agi/nex-n2.6": {
-      "providers": [
-        "Nex AGI"
-      ],
-      "failed": {}
-    },
     "particle-ai/particle-1": {
       "providers": [
         "Particle AI"
+      ],
+      "failed": {}
+    },
+    "ricursiveai/ripple-65b-preview": {
+      "providers": [
+        "PrimeIntellect"
       ],
       "failed": {}
     }

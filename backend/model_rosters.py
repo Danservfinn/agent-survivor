@@ -157,7 +157,11 @@ DEEPSEEK_TEST_MODELS = [
         if model["status"] == "cheap_recent" and model["model_id"] not in DEEPSEEK_TEST_SITTING_OUT
     ),
     {"model_id": "openai/gpt-6-luna", "display_name": "GPT-6 Luna", "status": "deepseek_test"},
-    {"model_id": "nex-agi/nex-n2.6", "display_name": "Nex N2.6", "status": "deepseek_test"},
+    # Nex N2.6 sat here until it failed in three seasons running on its one
+    # provider (empty at 16,387 and 12,594 reasoning tokens, then a 49,200-token
+    # runaway at medium effort). Ripple 65B answered all 12 kinds of call under
+    # the strict schemas with no fallback (2026-11-27).
+    {"model_id": "ricursiveai/ripple-65b-preview", "display_name": "Ripple 65B", "status": "deepseek_test"},
     # Qwen3.8 Omni Flash sat here until Alibaba, its one provider, answered
     # the loose reply schema with a JSON list 6 times in 6 (2026-11-26);
     # Particle-1 returned every key with no fallback through the engine.

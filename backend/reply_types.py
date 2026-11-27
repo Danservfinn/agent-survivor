@@ -19,11 +19,16 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+# Null only where it means something (no target, not a lie): Claude's schema
+# check allows at most 16 union-typed values in one schema ("exponential
+# compilation cost"); a vote with nullable prediction maps had 21 and a
+# notebook with nullable feelings 50 (2026-11-27). MAX_UNIONS holds it.
+MAX_UNIONS = 16
 STR: dict[str, Any] = {"type": ["string", "null"]}
 TEXT: dict[str, Any] = {"type": "string"}
-BOOL: dict[str, Any] = {"type": ["boolean", "null"]}
-INT: dict[str, Any] = {"type": ["integer", "null"]}
-NUMBER_OR_TEXT: dict[str, Any] = {"type": ["number", "string", "null"]}
+BOOL: dict[str, Any] = {"type": "boolean"}
+INT: dict[str, Any] = {"type": "integer"}
+NUMBER_OR_TEXT: dict[str, Any] = {"type": "number"}
 # a puzzle answer: a number, a word, a list, or a grid (list of lists of numbers)
 ANSWER: dict[str, Any] = {
     "anyOf": [
@@ -41,9 +46,21 @@ def obj(properties: dict[str, Any]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
+def one_of(values: list[str]) -> dict[str, Any]:
+    """One of these strings, or null. Written as anyOf: Claude's schema check
+    rejects an enum beside a type list ("Enum value does not match declared
+    type"), 2026-11-27; anyOf works on every provider tested."""
+    return {"anyOf": [{"type": "string", "enum": list(values)}, {"type": "null"}]}
+
+
 def one_of_ids(ids: list[str] | None) -> dict[str, Any]:
     """An allowed id, or null; any text when the call names no ids."""
-    return {"type": ["string", "null"], "enum": [*ids, None]} if ids else STR
+    return one_of(ids) if ids else STR
+
+
+def an_id(ids: list[str] | None) -> dict[str, Any]:
+    """An allowed id, never null (a map entry must name someone)."""
+    return {"type": "string", "enum": list(ids)} if ids else TEXT
 
 
 def _id_list(ids: list[str] | None) -> dict[str, Any]:
@@ -62,7 +79,7 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     "dialogue": lambda h: TEXT,
     "target_id": lambda h: one_of_ids(h.get("target_ids")),
     "promised_vote_target": lambda h: one_of_ids(h.get("vote_ids")),
-    "predicted_eliminated": lambda h: one_of_ids(h.get("vote_ids")),
+    "predicted_eliminated": lambda h: an_id(h.get("vote_ids")),
     "invite": lambda h: _id_list(h.get("ids")),
     "pact": lambda h: BOOL,
     "end_pact": lambda h: BOOL,
@@ -71,16 +88,19 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     "show_idol": lambda h: BOOL,
     "use_extra_vote": lambda h: BOOL,
     "search": lambda h: BOOL,
-    "truth": lambda h: {"type": ["string", "null"], "enum": ["true", "half", "lie", None]},
+    "truth": lambda h: {"type": "string", "enum": ["true", "half", "lie"]},
+    "lie_purpose": lambda h: STR,
+    "lie_goal_vote": lambda h: STR,
+    "receipt_id": lambda h: STR,
     "confidence": lambda h: NUMBER_OR_TEXT,
     "prediction_confidence": lambda h: NUMBER_OR_TEXT,
-    "predicted_votes": lambda h: _map(h.get("voters"), one_of_ids(h.get("vote_ids"))),
-    "expected_of_me": lambda h: _map(h.get("voters"), one_of_ids(h.get("vote_ids"))),
+    "predicted_votes": lambda h: _map(h.get("voters"), an_id(h.get("vote_ids"))),
+    "expected_of_me": lambda h: _map(h.get("voters"), an_id(h.get("vote_ids"))),
     # private writing (turn_controller *_FIELDS and the notebook)
-    "players": lambda h: _map(h.get("names"), STR),
+    "players": lambda h: _map(h.get("names"), TEXT),
     "feelings": lambda h: _map(
         h.get("names"),
-        obj({"feeling": STR, "strength": {"type": ["string", "null"], "enum": ["mild", "strong", None]}, "because": STR}),
+        obj({"feeling": TEXT, "strength": {"type": "string", "enum": ["mild", "strong"]}, "because": TEXT}),
     ),
     "pick": lambda h: INT,
     "take": lambda h: INT,
@@ -101,11 +121,22 @@ def schema_for(keys: list[str], hints: Hints | None = None) -> dict[str, Any] | 
     properties: dict[str, Any] = {}
     for key in keys:
         build = FIELD_TYPES.get(key)
-        schema = build(hints) if build else STR  # any other key holds text
+        schema = build(hints) if build else TEXT  # any other key holds text
         if schema is None:
             return None
         properties[key] = schema
-    return obj(properties)
+    schema = obj(properties)
+    return schema if unions(schema) <= MAX_UNIONS else None
+
+
+def unions(schema: Any) -> int:
+    """How many values in a schema may take more than one type."""
+    if isinstance(schema, dict):
+        own = 1 if ("anyOf" in schema or isinstance(schema.get("type"), list)) else 0
+        return own + sum(unions(value) for value in schema.values())
+    if isinstance(schema, list):
+        return sum(unions(value) for value in schema)
+    return 0
 
 
 def object_fields(descriptions: dict[str, str]) -> list[str]:

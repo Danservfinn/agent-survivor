@@ -31,14 +31,29 @@ class ReplyTypesTest(unittest.TestCase):
             self.assertEqual(schema["required"], keys)
             self.assertFalse(schema["additionalProperties"])
 
+    def test_no_schema_has_more_than_16_union_typed_values_in_a_full_game(self) -> None:
+        # Claude's schema check allows 16; a full table has 12 players and 5 puzzles
+        ids = [f"agent-{i:02d}" for i in range(1, 12)]
+        names = [f"P{i}" for i in range(11)]
+        hints = {"ids": ids, "vote_ids": ids, "target_ids": ids, "voters": ids, "names": names, "puzzles": [f"p{i}" for i in range(5)]}
+        for name, fields in _field_sets().items():
+            keys = ["summary", *fields, "confidence", "dialogue"] if name.startswith("v3:") else list(fields)
+            schema = reply_types.schema_for(keys, hints)
+            self.assertIsNotNone(schema, name)
+            self.assertLessEqual(reply_types.unions(schema), reply_types.MAX_UNIONS, name)
+        notebook = reply_types.schema_for(["plan", "lessons", "image", "players", "confessional", "strategy", "feelings", "mood"], hints)
+        self.assertLessEqual(reply_types.unions(notebook), reply_types.MAX_UNIONS)
+        puzzles = reply_types.schema_for(["answers", "thrown", "explanation"], hints)
+        self.assertLessEqual(reply_types.unions(puzzles), reply_types.MAX_UNIONS)
+
     def test_a_map_without_its_keys_gives_no_strict_schema(self) -> None:
         self.assertIsNone(reply_types.schema_for(["players"], {}))
         self.assertIsNotNone(reply_types.schema_for(["players"], {"names": ["Ash"]}))
 
     def test_types(self) -> None:
         s = reply_types.schema_for(["pact", "pick", "split", "bids", "truth", "answers", "questions"], {"puzzles": ["p1"]})["properties"]
-        self.assertEqual(s["pact"]["type"], ["boolean", "null"])
-        self.assertEqual(s["pick"]["type"], ["integer", "null"])
+        self.assertEqual(s["pact"]["type"], "boolean")
+        self.assertEqual(s["pick"]["type"], "integer")
         self.assertEqual(s["split"]["items"]["type"], "integer")
         self.assertEqual(s["bids"]["required"], ["extra_vote", "idol", "vote_peek"])
         self.assertIn("lie", s["truth"]["enum"])
