@@ -288,6 +288,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "646b572a96aba60c",
     },
+    {
+        "version": 25,
+        "since": "2026-11-26T22:17",
+        "title": "Providers re-tested",
+        "changes": [
+            "Every pinned provider was re-tested with 8 calls; three were dropped: DigitalOcean for DeepSeek V4.1 Flash (no reasoning on 3 of 14 calls), DeepInfra for DeepSeek V4 Flash and SiliconFlow for Gemma 4 26B (keys missing on 1 and 2 of 8). Morph serves DeepSeek V4.1 Flash instead.",
+        ],
+        "fingerprint": "800944fe08e90697",
+    },
 ]
 
 

@@ -1,16 +1,17 @@
 {
   "checked": "2026-11-26",
-  "method": "one real talk call per provider (JSON mode with the reply schema, high reasoning where the model has it); a provider passes if it returned valid JSON with every key, finished normally and, for a model that reasons, reasoned. Up to four passing providers per model, fastest first.",
+  "method": "one real talk call per provider (JSON mode with the reply schema, high reasoning where the model has it); a provider passes if it returned valid JSON with every key, finished normally and, for a model that reasons, reasoned. Up to four passing providers per model, fastest first. Then each pinned provider was re-tested with 8 calls (4 talk lines, 4 private plans); a provider with any failure was dropped. Morph was added for DeepSeek V4.1 Flash after reasoning on 20 of 20 calls that day.",
   "models": {
     "deepseek/deepseek-v4.1-flash-1017": {
       "providers": [
         "Parasail",
         "Venice",
         "Makora",
-        "DigitalOcean"
+        "Morph"
       ],
       "failed": {
-        "Krea": "no reasoning"
+        "Krea": "no reasoning",
+        "DigitalOcean": "no reasoning on 3 of 14 calls (a season call and 2 of 6 replays)"
       }
     },
     "meta/muse-ember": {
@@ -22,13 +23,13 @@
     },
     "deepseek/deepseek-v4-flash": {
       "providers": [
-        "DeepInfra",
         "Venice",
         "Mancer 2",
         "Parasail"
       ],
       "failed": {
-        "Baidu": "HTTP 429"
+        "Baidu": "HTTP 429",
+        "DeepInfra": "keys missing on 1 of 8 re-test calls"
       }
     },
     "ibm-granite/granite-4.2-8b": {
@@ -50,12 +51,12 @@
       "providers": [
         "Makora",
         "PrimeIntellect",
-        "SiliconFlow",
         "CoreWeave"
       ],
       "failed": {
         "DeepInfra": "HTTP 404",
-        "Venice": "HTTP 404"
+        "Venice": "HTTP 404",
+        "SiliconFlow": "keys missing on 2 of 8 re-test calls"
       }
     },
     "inclusionai/ling-3.0-flash": {
