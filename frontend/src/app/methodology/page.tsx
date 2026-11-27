@@ -956,6 +956,15 @@ export default function MethodologyPage() {
                 </span>
               </li>
               <li>
+                <b>Checked against its schema</b>
+                <span>
+                  Every reply is checked against the schema its call sent, whatever the provider enforced: every key
+                  present, each value of its type, ids only the step&apos;s own. A reply that fails is asked for once
+                  more, with each problem named (&quot;missing key invite&quot;), and the better of the two is kept.
+                  The prompt log records the retry and its reasons.
+                </span>
+              </li>
+              <li>
                 <b>Not valid JSON</b>
                 <span>
                   Every call that asks for JSON says how to write it: no comments, no trailing commas, no markdown,

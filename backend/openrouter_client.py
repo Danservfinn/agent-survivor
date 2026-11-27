@@ -1957,7 +1957,82 @@ def _without_hidden_reasoning(outbound: dict[str, Any]) -> dict[str, Any]:
     return retry
 
 
+def _reply_contract(payload: dict[str, Any]) -> tuple[list[str] | None, dict[str, Any] | None]:
+    """The keys a JSON reply must hold and the schema it is checked against
+    (the strict one the call sends, or keys only when none can be built)."""
+    if payload.get("_response_format") == "text":
+        return None, None
+    keys = payload.get("_reply_keys") or _template_keys(payload.get("messages") or [])
+    if not keys:
+        return None, None
+    return keys, reply_types.schema_for(keys, payload.get("_schema_hints")) or reply_types.loose(keys)
+
+
+def _reply_problems(response: dict[str, Any], schema: dict[str, Any]) -> list[str]:
+    try:
+        content = _message_content(response)
+    except (KeyError, IndexError, TypeError):
+        return ["the reply was empty"]
+    if not content.strip():
+        return ["the reply was empty"]
+    try:
+        value = _parse_json_value(content)
+    except ValueError:
+        return ["the reply was not valid JSON"]
+    return reply_types.problems(value, schema)
+
+
+def _badness(found: list[str]) -> int:
+    """How unusable a reply is: one with no object at all is worst."""
+    unusable = ("the reply was empty", "the reply was not valid JSON", "the reply must be an object")
+    return 1000 if any(problem.startswith(unusable) for problem in found) else len(found)
+
+
 def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:
+    """One model call, checked (rules v32). Every reply is checked against the
+    schema the call sent, whatever its provider enforced: every key present,
+    each value of its type, ids only the step's own. A reply that fails is
+    asked for once more, naming each problem, and the better of the two is
+    kept; the retry and its reasons are recorded with the call's fallbacks.
+    Google let a model leave out "invite" and lose a talk; Mistral let one
+    promise a vote to a player not on its list (2026-11-27)."""
+    response = _post_once(payload, api_key)
+    if get_llm_settings().provider != PROVIDER_OPENROUTER:
+        return response
+    keys, schema = _reply_contract(payload)
+    if not keys or schema is None:
+        return response
+    found = _reply_problems(response, schema)
+    if not found:
+        return response
+    try:
+        said = _message_content(response)
+    except (KeyError, IndexError, TypeError):
+        said = ""
+    retry = dict(payload)
+    retry["messages"] = [
+        *payload["messages"],
+        *([{"role": "assistant", "content": said}] if said.strip() else []),
+        {
+            "role": "user",
+            "content": "That reply cannot be used: "
+            + "; ".join(found[:8])
+            + ". Return the whole JSON object again with these fixed, and nothing else.",
+        },
+    ]
+    second = _post_once(retry, api_key)
+    still = _reply_problems(second, schema)
+    chosen = second if _badness(still) <= _badness(found) else response
+    fallbacks = [*(response.get("_fallbacks") or []), "validation_retry: " + "; ".join(found[:4])]
+    fallbacks += list(second.get("_fallbacks") or [])
+    if still:
+        fallbacks.append("still invalid after retry: " + "; ".join(still[:4]))
+    chosen["_fallbacks"] = fallbacks
+    chosen["_model_ms"] = int(response.get("_model_ms") or 0) + int(second.get("_model_ms") or 0)
+    return chosen
+
+
+def _post_once(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:
     settings = get_llm_settings()
     if settings.provider == PROVIDER_OLLAMA:
         return _post_ollama_chat(payload, settings)

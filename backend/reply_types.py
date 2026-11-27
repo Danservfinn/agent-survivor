@@ -156,3 +156,74 @@ def registry_fingerprint() -> str:
     from pathlib import Path
 
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+
+
+def loose(keys: list[str]) -> dict[str, Any]:
+    """Keys only: what a reply must hold when no typed schema can be built."""
+    return {"type": "object", "properties": {key: {} for key in keys}, "required": list(keys)}
+
+
+_TYPE_CHECK: dict[str, Callable[[Any], bool]] = {
+    "string": lambda v: isinstance(v, str),
+    "null": lambda v: v is None,
+    "boolean": lambda v: isinstance(v, bool) or (isinstance(v, str) and v.strip().lower() in {"true", "false"}),
+    # a number written as text is read fine by the engine; only non-numbers fail
+    "integer": lambda v: (isinstance(v, int) and not isinstance(v, bool)) or (isinstance(v, str) and v.strip().lstrip("-").isdigit()),
+    "number": lambda v: (isinstance(v, (int, float)) and not isinstance(v, bool)) or _numeric_text(v),
+    "object": lambda v: isinstance(v, dict),
+    "array": lambda v: isinstance(v, list),
+}
+
+
+def _numeric_text(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        float(value.strip())
+        return True
+    except ValueError:
+        return False
+
+
+def _shown(value: Any) -> str:
+    text = repr(value) if not isinstance(value, str) else f'"{value}"'
+    return text if len(text) <= 40 else text[:37] + "..."
+
+
+def problems(value: Any, schema: dict[str, Any], path: str = "") -> list[str]:
+    """What is wrong with a reply against its schema, in words a model can
+    act on ("missing key \\"invite\\"", "\\"target_id\\" must be one of ...").
+    The universal check (rules v32): it applies to every model, whether or
+    not its provider enforced the schema. Extra keys are ignored."""
+    if not schema:
+        return []
+    where = f'"{path}"' if path else "the reply"
+    if "anyOf" in schema:
+        if any(not problems(value, option, path) for option in schema["anyOf"]):
+            return []
+        allowed = [v for option in schema["anyOf"] for v in option.get("enum", [])]
+        nullable = any(option.get("type") == "null" for option in schema["anyOf"])
+        if allowed:
+            return [f"{where} must be one of {', '.join(allowed)}{' or null' if nullable else ''} (got {_shown(value)})"]
+        return [f"{where} has the wrong kind of value (got {_shown(value)})"]
+    kinds = schema.get("type")
+    if kinds is not None:
+        kinds = kinds if isinstance(kinds, list) else [kinds]
+        if not any(_TYPE_CHECK[k](value) for k in kinds if k in _TYPE_CHECK):
+            wanted = " or ".join({"null": "null", "string": "text", "boolean": "true or false", "integer": "a whole number",
+                                  "number": "a number", "object": "an object", "array": "a list"}[k] for k in kinds)
+            return [f"{where} must be {wanted} (got {_shown(value)})"]
+    if "enum" in schema and value not in schema["enum"]:
+        return [f"{where} must be one of {', '.join(str(v) for v in schema['enum'])} (got {_shown(value)})"]
+    found: list[str] = []
+    if isinstance(value, dict) and "properties" in schema:
+        for key in schema.get("required", []):
+            if key not in value:
+                found.append(f'missing key "{key}"' if not path else f'"{path}" is missing "{key}"')
+        for key, sub in schema["properties"].items():
+            if key in value:
+                found += problems(value[key], sub, f"{path}.{key}" if path else key)
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for i, item in enumerate(value):
+            found += problems(item, schema["items"], f"{path}[{i}]")
+    return found

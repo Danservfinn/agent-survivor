@@ -353,6 +353,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "a278ba1a74a73c19",
     },
+    {
+        "version": 32,
+        "since": "2026-11-27T14:19",
+        "title": "Every reply checked",
+        "changes": [
+            "Every reply is checked against the schema its call sent, for every model on every provider: every key present, each value of its type, ids only the step's own. A reply that fails is asked for once more with each problem named, and the better of the two is kept. Providers enforced schemas unevenly: one let a model leave out its talk invitations and lose the talk.",
+        ],
+        "fingerprint": "1660f199c47cf6a5",
+    },
 ]
 
 
@@ -451,6 +460,7 @@ def rule_material() -> dict[str, Any]:
         "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema, openrouter_client._action_hints),
         "reply_types": reply_types.registry_fingerprint(),
         "narration_check": code_hash(openrouter_client._looks_like_narrated_speech),
+        "reply_check": code_hash(openrouter_client._post_chat_completion, openrouter_client._reply_contract, openrouter_client._badness),
         "provider_pins": openrouter_client.provider_pins(),
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
         "challenge": {

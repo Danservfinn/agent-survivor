@@ -44,7 +44,8 @@ class FirstTryRequestTest(unittest.TestCase):
             self.sent.append(json.loads(request.data.decode()))
             return responses.pop(0)
 
-        payload = {"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 420, "temperature": 0.7, **extra}
+        payload = {"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 420, "temperature": 0.7}
+        payload.update(extra)
         with patch.object(openrouter_client.urllib.request, "urlopen", side_effect=fake_urlopen):
             return _post_chat_completion(payload, "test-key")
 
@@ -245,3 +246,54 @@ class ErrorInsideOkResponseTest(FirstTryRequestTest):
         response = self._run("org/json-reasoner", [error_body, _ok('{"ok": true}')])
         self.assertEqual(response["_fallbacks"], ["transient_retry"])
         self.assertEqual(self.sent[1]["max_tokens"], self.sent[0]["max_tokens"])  # no doubled room
+
+
+class ReplyValidatorTest(FirstTryRequestTest):
+    """Every reply checked against its schema; one re-ask naming the problems (rules v32)."""
+
+    def _talk(self, replies: list[str]) -> dict:
+        prompt = (
+            "Scene...\n\nReply with one JSON object, fields in this order:\n"
+            '{\n  "summary": "s",\n  "action": "talk or search",\n  "invite": "ids",\n  "confidence": "0-1",\n  "dialogue": "d"\n}\n'
+        )
+        return self._run(
+            "org/json-reasoner",
+            [_ok(text) for text in replies],
+            messages=[{"role": "user", "content": prompt}],
+            _schema_hints={"ids": ["agent-01", "agent-03"], "vote_ids": ["agent-01", "agent-03"], "target_ids": ["agent-01", "agent-03"], "voters": ["agent-01", "agent-03"]},
+        )
+
+    def test_a_missing_key_is_asked_for_once_by_name(self) -> None:
+        # GPT-6 Luna's real talk choice on Google, 2026-11-27: "invite" left out
+        bad = '{"summary": "talk with Yew", "action": "talk", "confidence": 0.8, "dialogue": "Yew, pact?"}'
+        good = '{"summary": "talk with Yew", "action": "talk", "invite": ["agent-03"], "confidence": 0.8, "dialogue": "Yew, pact?"}'
+        response = self._talk([bad, good])
+        self.assertEqual(len(self.sent), 2)
+        asked = self.sent[1]["messages"][-1]["content"]
+        self.assertIn('missing key "invite"', asked)
+        self.assertEqual(self.sent[1]["messages"][-2], {"role": "assistant", "content": bad})
+        self.assertIn("agent-03", openrouter_client._message_content(response))
+        self.assertTrue(response["_fallbacks"][0].startswith("validation_retry: missing key"))
+
+    def test_an_id_outside_the_list_is_named(self) -> None:
+        bad = '{"summary": "s", "action": "talk", "invite": ["agent-12"], "confidence": 0.5, "dialogue": "d"}'
+        good = '{"summary": "s", "action": "talk", "invite": ["agent-01"], "confidence": 0.5, "dialogue": "d"}'
+        self._talk([bad, good])
+        self.assertIn('"invite[0]" must be one of agent-01, agent-03', self.sent[1]["messages"][-1]["content"])
+
+    def test_a_valid_reply_is_not_asked_again(self) -> None:
+        good = '{"summary": "s", "action": "search", "invite": [], "confidence": "0.4", "dialogue": "d"}'
+        response = self._talk([good])
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(response["_fallbacks"], [])
+
+    def test_the_better_reply_is_kept_when_both_fail(self) -> None:
+        worse = "[]"
+        better = '{"summary": "s", "action": "talk", "confidence": 0.5, "dialogue": "d"}'
+        response = self._talk([better, worse])
+        self.assertEqual(openrouter_client._message_content(response), better)
+        self.assertTrue(any(f.startswith("still invalid after retry") for f in response["_fallbacks"]))
+
+    def test_a_plain_text_call_is_not_checked(self) -> None:
+        self._run("org/json-reasoner", [_ok("Just words.")], _response_format="text")
+        self.assertEqual(len(self.sent), 1)
