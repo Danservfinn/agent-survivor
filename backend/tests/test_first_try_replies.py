@@ -207,3 +207,26 @@ class ProviderPinsTest(unittest.TestCase):
         self.assertIsInstance(pins, dict)
         for model, providers in pins.items():
             self.assertTrue(providers, model)
+
+
+class IdLimitsAndNarrationTest(unittest.TestCase):
+    def test_id_fields_are_limited_to_the_steps_allowed_ids(self) -> None:
+        allowed = [{"agent_id": "agent-02"}, {"agent_id": "agent-03", "immune": True}, {"agent_id": "agent-05"}]
+        enums = openrouter_client._id_enums("vote", allowed)
+        self.assertEqual(enums["target_id"], ["agent-02", "agent-05"])  # never an immune player on a ballot
+        self.assertEqual(enums["invite"], ["agent-02", "agent-03", "agent-05"])
+        schema = openrouter_client._reply_schema(["summary", "target_id", "invite", "dialogue"], None, enums)
+        self.assertEqual(schema["properties"]["target_id"], {"enum": ["agent-02", "agent-05", None]})
+        self.assertEqual(schema["properties"]["invite"], {"type": "array", "items": {"enum": ["agent-02", "agent-03", "agent-05"]}})
+        self.assertEqual(schema["properties"]["summary"], {})
+        self.assertEqual(openrouter_client._id_enums("talk_choice", []), {})
+
+    def test_speech_with_tells_and_a_pronoun_is_speech(self) -> None:
+        # Muse Ember's real talk line, 2026-11-27, thrown out as narration before
+        line = (
+            "Ash, Rowan, we did Maple clean. Cedar is the danger now, he tells every side something different. "
+            "Are we three locked for next time we lose, and will you both actually vote Cedar with me?"
+        )
+        self.assertFalse(openrouter_client._looks_like_narrated_speech(line))
+        self.assertTrue(openrouter_client._looks_like_narrated_speech("Hazel tells Ash that the plan is set."))
+        self.assertTrue(openrouter_client._looks_like_narrated_speech("The model explains its plan."))

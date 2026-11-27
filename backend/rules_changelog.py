@@ -306,6 +306,16 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "fc23221d4bb257d8",
     },
+    {
+        "version": 27,
+        "since": "2026-11-27T04:48",
+        "title": "Only allowed ids; speech is speech",
+        "changes": [
+            "The reply schema limits each id field to the ids the step allows: a vote, a vote promise or a talk invitation can name only an allowed player (a vote never an immune one). A player promised a vote for someone not on its list, and another invited a player from the other tribe; both were caught only after the reply.",
+            "A spoken line with any first- or second-person word (I, me, we, you...) is never mistaken for narration: \"he tells every side something different ... with me?\" was thrown out before.",
+        ],
+        "fingerprint": "bb0b4af4f2361e7e",
+    },
 ]
 
 
@@ -400,7 +410,8 @@ def rule_material() -> dict[str, Any]:
         # the fields every reply shares and how the player prompt is put together (from v17)
         "player_prompt": code_hash(openrouter_client._agent_prompt_v3),
         "json_format_rule": openrouter_client.JSON_FORMAT_RULE,
-        "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema),
+        "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema, openrouter_client._id_enums),
+        "narration_check": code_hash(openrouter_client._looks_like_narrated_speech),
         "provider_pins": openrouter_client.provider_pins(),
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
         "challenge": {

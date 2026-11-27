@@ -871,6 +871,19 @@ def _target_lines(allowed_targets: list[dict[str, Any]]) -> str:
     )
 
 
+def _id_enums(response_kind: str, allowed_targets: list[dict[str, Any]] | None) -> dict[str, list[str]]:
+    """The ids each id field of a reply may hold: a vote never names an immune player."""
+    allowed = [str(t["agent_id"]) for t in (allowed_targets or []) if t.get("agent_id")]
+    votable = [str(t["agent_id"]) for t in _vote_targets(allowed_targets or [])]
+    if not allowed:
+        return {}
+    return {
+        "target_id": votable if response_kind in {"vote", "jury_vote"} else allowed,
+        "promised_vote_target": votable,
+        "invite": allowed,
+    }
+
+
 def _vote_targets(allowed_targets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The players a vote or a vote promise may name: never one marked immune."""
     return [target for target in allowed_targets if not target.get("immune")]
@@ -1113,6 +1126,10 @@ def _request_agent_action_with_model(
         ],
         "temperature": 0.7,
         "max_tokens": max_tokens,
+        # only allowed ids can be named (2026-11-27: Mistral Nemo promised a
+        # vote for a player not on its list, Granite invited a player from the
+        # other tribe; both were caught only after the reply)
+        "_enums": _id_enums(response_kind, allowed_targets),
     }
     response_payload = _post_chat_completion(payload, api_key)
     data: dict[str, Any]
@@ -1790,6 +1807,16 @@ def _looks_like_prompt_echo(text: str) -> bool:
     )
 
 
+# A line with any first- or second-person word is someone speaking, not
+# narration. Before 2026-11-27 the check missed a pronoun next to punctuation
+# and ignored we/you, so "Cedar is the danger now, he tells every side
+# something different. ... will you both actually vote Cedar with me?" was
+# thrown out as narration.
+_SPEAKER_WORDS = re.compile(
+    r"\b(i|i'm|i'll|i've|i'd|me|my|mine|we|we're|we'll|us|our|ours|let's|you|you're|you'll|your|yours)\b"
+)
+
+
 def _looks_like_narrated_speech(text: str) -> bool:
     lowered = text.strip().lower()
     narrated_starts = (
@@ -1813,7 +1840,7 @@ def _looks_like_narrated_speech(text: str) -> bool:
             " explains ",
             " tells ",
         )
-    ) and not any(marker in f" {lowered} " for marker in (" i ", " my ", " me ", " i'm ", " i'll "))
+    ) and not _SPEAKER_WORDS.search(lowered)
 
 
 def _normalize_actor_first_person_text(text: str, actor: dict[str, Any], *, fallback: str | None) -> str:
@@ -1894,12 +1921,20 @@ def _template_keys(messages: list[dict[str, Any]]) -> list[str] | None:
     return None
 
 
-def _reply_schema(keys: list[str], nested: dict[str, list[str]] | None = None) -> dict[str, Any]:
+def _reply_schema(
+    keys: list[str], nested: dict[str, list[str]] | None = None, enums: dict[str, list[str]] | None = None
+) -> dict[str, Any]:
     """Every key required, values unconstrained (the engine checks them);
-    `nested` names the keys an object-valued field must hold."""
+    `nested` names the keys an object-valued field must hold; `enums` limits
+    an id field to the ids the step allows (or null), and every id in an
+    "invite" list to them."""
     properties: dict[str, Any] = {key: {} for key in keys}
     for key, inner in (nested or {}).items():
         properties[key] = {"type": "object", "properties": {k: {} for k in inner}, "required": list(inner)}
+    for key, ids in (enums or {}).items():
+        if key not in properties or not ids:
+            continue
+        properties[key] = {"type": "array", "items": {"enum": list(ids)}} if key == "invite" else {"enum": [*ids, None]}
     return {"type": "object", "properties": properties, "required": list(keys)}
 
 
@@ -1941,7 +1976,11 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
         if keys and supports(model_name, "structured_outputs"):
             outbound_payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "reply", "strict": False, "schema": _reply_schema(keys, payload.get("_nested_keys"))},
+                "json_schema": {
+                    "name": "reply",
+                    "strict": False,
+                    "schema": _reply_schema(keys, payload.get("_nested_keys"), payload.get("_enums")),
+                },
             }
     # the fallbacks this call needed, recorded in the prompt log; a season
     # should need none
