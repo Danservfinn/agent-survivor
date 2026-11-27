@@ -6860,7 +6860,10 @@ def _maybe_run_revote(
         target_ids=[],
         visibility="audience",
         title="Revote Tally",
-        dialogue=f"Revote tally: {_format_jury_tally(conn, revote_counts)}",
+        # was "Revote tally: Jury tally: ..." (the jury formatter's own prefix)
+        dialogue="Revote tally: " + ", ".join(
+            f"{_agent_name(conn, agent_id)}: {count}" for agent_id, count in sorted(revote_counts.items())
+        ),
         subtitle="Second ballot",
         duration_ms=9000,
         animation="vote_reveal",

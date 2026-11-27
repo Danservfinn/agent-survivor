@@ -862,7 +862,7 @@ export default function MethodologyPage() {
                   <span>
                     Every call asks for {facts.fairness.reasoning_effort} reasoning effort, with{" "}
                     {facts.fairness.reasoning_headroom_tokens.toLocaleString()} extra tokens of room for it (
-                    {(facts.fairness.challenge_reasoning_headroom_tokens ?? 48000).toLocaleString()} for a puzzle call),
+                    {(facts.fairness.challenge_reasoning_headroom_tokens ?? 96000).toLocaleString()} for a puzzle call),
                     and the reasoning stays hidden. Each model&apos;s room is capped only by its own output limit. A call that
                     comes back empty is retried with twice the room, then once with reasoning off (or, for a model that
                     requires reasoning, at low effort).

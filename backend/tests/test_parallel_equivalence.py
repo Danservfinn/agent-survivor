@@ -137,10 +137,16 @@ class _Stub:
                 for k in (0, 4)
             },
             "mood": ("confident", "cornered")[h % 2],
-            # the auction: sealed bids (some over budget, so void). A wide range
-            # keeps top bids from tying (a tie wins nothing): with 0-6 all three
-            # items tied once a prompt wording changed, and nobody won anything
-            "bids": {"extra_vote": h % 19, "idol": (h >> 5) % 17, "vote_peek": (h >> 10) % 13},
+            # the auction: sealed bids (some over budget, so void; a tie wins
+            # nothing). Hash-chosen bids tied or went void on every item twice
+            # after prompt wording changed, so one seat always bids 10 for the
+            # extra vote and every other seat bids under 10 for it: an
+            # advantage is always won and the comparison always covers it
+            "bids": {
+                "extra_vote": 10 if kwargs["actor"]["agent_id"] == "agent-01" else h % 10,
+                "idol": (h >> 5) % 17,
+                "vote_peek": (h >> 10) % 13,
+            },
             # strategy rounds: a sealed number (some collide, so some rounds have no winner)
             "pick": 1 + h % 6,
             # tribe challenges: a relay claim (0 sits out) and a battlefield split

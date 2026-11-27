@@ -49,9 +49,12 @@ REASONING_SETTINGS = {"effort": "high", "exclude": True}
 REASONING_TOKEN_HEADROOM = 16000
 # Puzzle calls get more (rules v22): at high effort MiDM K 3.0 Pro used
 # 3,000-17,000 reasoning tokens on one level-1 ladder across six replays,
-# finishing every time, and MiMo V2.6 Flash ran out at 17,500. Unused room
-# costs nothing; each model is still capped at its own output limit.
-CHALLENGE_REASONING_TOKEN_HEADROOM = 48000
+# finishing every time, and MiMo V2.6 Flash ran out at 17,500. 96,000 since
+# rules v26: on the top level (an extreme and four master puzzles) six models
+# used 17,000-41,000 reasoning tokens and MiDM ran out of 49,500, finishing
+# on the retry at 30,620. Unused room costs nothing; each model is still
+# capped at its own output limit.
+CHALLENGE_REASONING_TOKEN_HEADROOM = 96000
 
 # OpenRouter spreads a model's calls across providers whose speed differs
 # several-fold (a Gemma 4 26B call took 14 s on one, 87 s on another, and one

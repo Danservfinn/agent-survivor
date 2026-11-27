@@ -297,6 +297,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "800944fe08e90697",
     },
+    {
+        "version": 26,
+        "since": "2026-11-27T03:15",
+        "title": "Room for the top puzzles",
+        "changes": [
+            "A puzzle call gets 96,000 extra tokens of room for hidden reasoning (was 48,000): on the top ladder level six models used 17,000 to 41,000 reasoning tokens and one ran out of room. Unused room costs nothing. The revote result no longer reads \"Revote tally: Jury tally\".",
+        ],
+        "fingerprint": "fc23221d4bb257d8",
+    },
 ]
 
 
