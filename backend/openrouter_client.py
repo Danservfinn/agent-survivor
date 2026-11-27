@@ -46,7 +46,10 @@ REASONING_SETTINGS = {"effort": "high", "exclude": True}
 # used 8,754 reasoning tokens on a puzzle call and only finished on the
 # doubled-room retry. 16,000 is what that retry gave, now on the first try;
 # unused room costs nothing.
-REASONING_TOKEN_HEADROOM = 16000
+# 48,000 since rules v28: Nemotron 3.5 Super used 5,000-22,400 reasoning
+# tokens on one whisper (12 replays on two providers; 4 ran out at 16,800,
+# 6 of 6 finished with 48,000 of room).
+REASONING_TOKEN_HEADROOM = 48000
 # Puzzle calls get more (rules v22): at high effort MiDM K 3.0 Pro used
 # 3,000-17,000 reasoning tokens on one level-1 ladder across six replays,
 # finishing every time, and MiMo V2.6 Flash ran out at 17,500. 96,000 since

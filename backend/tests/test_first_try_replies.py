@@ -16,7 +16,7 @@ from backend import live_cost, openrouter_client, prompt_log
 from backend.openrouter_client import _post_chat_completion
 
 CATALOG = {
-    "org/json-reasoner": {"prompt_per_m": 1.0, "completion_per_m": 1.0, "max_out": 32000, "reasoning": True, "json_mode": True, "structured_outputs": True},
+    "org/json-reasoner": {"prompt_per_m": 1.0, "completion_per_m": 1.0, "max_out": 400000, "reasoning": True, "json_mode": True, "structured_outputs": True},
     "org/plain-small": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": True, "structured_outputs": False},
     "org/no-json": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": False, "structured_outputs": False},
 }
@@ -71,7 +71,7 @@ class FirstTryRequestTest(unittest.TestCase):
 
     def test_a_puzzle_call_gets_more_reasoning_room(self) -> None:
         self._run("org/json-reasoner", [_ok('{"ok": true}')], _reasoning_room=openrouter_client.CHALLENGE_REASONING_TOKEN_HEADROOM)
-        self.assertEqual(self.sent[0]["max_tokens"], min(420 + openrouter_client.CHALLENGE_REASONING_TOKEN_HEADROOM, 32000))
+        self.assertEqual(self.sent[0]["max_tokens"], 420 + openrouter_client.CHALLENGE_REASONING_TOKEN_HEADROOM)
         self._run("org/json-reasoner", [_ok('{"ok": true}')])
         self.assertEqual(self.sent[1]["max_tokens"], 420 + openrouter_client.REASONING_TOKEN_HEADROOM)
 

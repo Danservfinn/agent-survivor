@@ -316,6 +316,15 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "bb0b4af4f2361e7e",
     },
+    {
+        "version": 28,
+        "since": "2026-11-27T05:57",
+        "title": "Room for long thinkers",
+        "changes": [
+            "Every call gets 48,000 extra tokens of room for hidden reasoning (puzzle calls keep 96,000): one model used up to 22,400 reasoning tokens on a whisper and ran out of 16,800 on a third of replays. Unused room costs nothing. A provider error delivered inside a normal reply is treated as a provider failure (retried and recorded), never as the model answering nothing.",
+        ],
+        "fingerprint": "af61266f68635d9a",
+    },
 ]
 
 
