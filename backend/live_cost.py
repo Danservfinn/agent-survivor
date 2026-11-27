@@ -70,6 +70,7 @@ def _fetch_catalog() -> dict[str, dict[str, float]]:
             # parameter sent (openrouter_client._post_chat_completion)
             "reasoning": "reasoning" in (model.get("supported_parameters") or []),
             "json_mode": "response_format" in (model.get("supported_parameters") or []),
+            "structured_outputs": "structured_outputs" in (model.get("supported_parameters") or []),
         }
     return table
 
@@ -81,7 +82,7 @@ def _load_cache() -> dict[str, dict[str, float]] | None:
         # a cache written before output limits and supported parameters were
         # stored is treated as stale
         if time.time() - raw.get("fetched_at", 0) < CACHE_TTL_SECONDS and table and any(
-            "max_out" in entry and "json_mode" in entry for entry in table.values()
+            "max_out" in entry and "structured_outputs" in entry for entry in table.values()
         ):
             return table
     except Exception:
@@ -142,8 +143,9 @@ def get_pricing_table(refresh: bool = False) -> dict[str, dict[str, float]]:
 
 
 def supports(model_id: str, parameter: str) -> bool | None:
-    """Whether some provider of the model honours `parameter` ("reasoning" or
-    "json_mode"), from the loaded catalog; None when the model is unknown."""
+    """Whether some provider of the model honours `parameter` ("reasoning",
+    "json_mode" or "structured_outputs"), from the loaded catalog; None when
+    the model is unknown."""
     entry = _ACTIVE_TABLE.get(model_id)
     if not entry or parameter not in entry:
         return None

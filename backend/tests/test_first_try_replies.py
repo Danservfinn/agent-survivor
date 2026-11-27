@@ -16,9 +16,9 @@ from backend import live_cost, openrouter_client, prompt_log
 from backend.openrouter_client import _post_chat_completion
 
 CATALOG = {
-    "org/json-reasoner": {"prompt_per_m": 1.0, "completion_per_m": 1.0, "max_out": 32000, "reasoning": True, "json_mode": True},
-    "org/plain-small": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": True},
-    "org/no-json": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": False},
+    "org/json-reasoner": {"prompt_per_m": 1.0, "completion_per_m": 1.0, "max_out": 32000, "reasoning": True, "json_mode": True, "structured_outputs": True},
+    "org/plain-small": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": True, "structured_outputs": False},
+    "org/no-json": {"prompt_per_m": 0.1, "completion_per_m": 0.1, "max_out": 16000, "reasoning": False, "json_mode": False, "structured_outputs": False},
 }
 
 
@@ -69,6 +69,12 @@ class FirstTryRequestTest(unittest.TestCase):
         self._run("org/json-reasoner", [_ok("Just words.")], _response_format="text")
         self.assertNotIn("response_format", self.sent[1])
 
+    def test_a_puzzle_call_gets_more_reasoning_room(self) -> None:
+        self._run("org/json-reasoner", [_ok('{"ok": true}')], _reasoning_room=openrouter_client.CHALLENGE_REASONING_TOKEN_HEADROOM)
+        self.assertEqual(self.sent[0]["max_tokens"], min(420 + openrouter_client.CHALLENGE_REASONING_TOKEN_HEADROOM, 32000))
+        self._run("org/json-reasoner", [_ok('{"ok": true}')])
+        self.assertEqual(self.sent[1]["max_tokens"], 420 + openrouter_client.REASONING_TOKEN_HEADROOM)
+
     def test_an_empty_reply_records_the_fallback_it_needed(self) -> None:
         response = self._run("org/json-reasoner", [_ok(""), _ok('{"ok": true}')])
         [stage] = response["_fallbacks"]
@@ -81,6 +87,68 @@ class FirstTryRequestTest(unittest.TestCase):
         response = self._run("org/plain-small", [_ok(""), _ok(""), _ok('{"ok": true}')])
         self.assertTrue(all("reasoning" not in sent for sent in self.sent))
         self.assertTrue(any(stage.startswith("reasoning_off") for stage in response["_fallbacks"]))
+
+
+TEMPLATE_PROMPT = (
+    "Scene...\n\nReply with one JSON object, fields in this order:\n"
+    '{\n  "summary": "one private sentence",\n  "target_id": "an allowed id",\n  "dialogue": "what you say"\n}\n\nRules for dialogue: ...'
+)
+
+
+class ReplySchemaTest(FirstTryRequestTest):
+    def _schema_run(self, model: str, messages: list, **extra) -> dict:
+        def fake_urlopen(request, timeout=None, context=None):
+            self.sent.append(json.loads(request.data.decode()))
+            return _ok('{"summary": "s", "target_id": "a", "dialogue": "d"}')
+
+        payload = {"model": model, "messages": messages, "max_tokens": 420, **extra}
+        with patch.object(openrouter_client.urllib.request, "urlopen", side_effect=fake_urlopen):
+            return _post_chat_completion(payload, "test-key")
+
+    def test_every_key_of_the_reply_template_is_required(self) -> None:
+        self._schema_run("org/json-reasoner", [{"role": "user", "content": TEMPLATE_PROMPT}])
+        fmt = self.sent[0]["response_format"]
+        self.assertEqual(fmt["type"], "json_schema")
+        self.assertEqual(fmt["json_schema"]["schema"]["required"], ["summary", "target_id", "dialogue"])
+
+    def test_a_model_without_structured_outputs_keeps_json_mode(self) -> None:
+        self._schema_run("org/plain-small", [{"role": "user", "content": TEMPLATE_PROMPT}])
+        self.assertEqual(self.sent[0]["response_format"], {"type": "json_object"})
+
+    def test_puzzle_keys_and_one_answer_per_puzzle(self) -> None:
+        self._schema_run(
+            "org/json-reasoner",
+            [{"role": "user", "content": "puzzles"}],
+            _reply_keys=["answers", "thrown", "explanation"],
+            _nested_keys={"answers": ["p1", "p2"]},
+        )
+        schema = self.sent[0]["response_format"]["json_schema"]["schema"]
+        self.assertEqual(schema["required"], ["answers", "thrown", "explanation"])
+        self.assertEqual(schema["properties"]["answers"]["required"], ["p1", "p2"])
+
+    def test_a_prompt_without_a_template_gets_json_mode(self) -> None:
+        self._schema_run("org/json-reasoner", [{"role": "user", "content": "no template here"}])
+        self.assertEqual(self.sent[0]["response_format"], {"type": "json_object"})
+
+    def test_a_rejected_schema_falls_back_to_json_mode_and_says_so(self) -> None:
+        import urllib.error
+
+        calls = []
+
+        def fake_urlopen(request, timeout=None, context=None):
+            sent = json.loads(request.data.decode())
+            calls.append(sent)
+            if sent["response_format"]["type"] == "json_schema":
+                body = json.dumps({"error": {"message": "Invalid schema for response_format", "code": 400}}).encode()
+                raise urllib.error.HTTPError("https://openrouter.ai", 400, "bad", {}, io.BytesIO(body))
+            return _ok('{"summary": "s", "target_id": "a", "dialogue": "d"}')
+
+        with patch.object(openrouter_client.urllib.request, "urlopen", side_effect=fake_urlopen):
+            response = _post_chat_completion(
+                {"model": "org/json-reasoner", "messages": [{"role": "user", "content": TEMPLATE_PROMPT}], "max_tokens": 420}, "k"
+            )
+        self.assertEqual(calls[-1]["response_format"], {"type": "json_object"})
+        self.assertIn("schema_rejected", response["_fallbacks"])
 
 
 class PromptLogStrictnessTest(unittest.TestCase):

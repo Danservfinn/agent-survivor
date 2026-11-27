@@ -46,6 +46,11 @@ REASONING_SETTINGS = {"effort": "high", "exclude": True}
 # doubled-room retry. 16,000 is what that retry gave, now on the first try;
 # unused room costs nothing.
 REASONING_TOKEN_HEADROOM = 16000
+# Puzzle calls get more (rules v22): at high effort MiDM K 3.0 Pro used
+# 3,000-17,000 reasoning tokens on one level-1 ladder across six replays,
+# finishing every time, and MiMo V2.6 Flash ran out at 17,500. Unused room
+# costs nothing; each model is still capped at its own output limit.
+CHALLENGE_REASONING_TOKEN_HEADROOM = 48000
 
 # OpenRouter spreads a model's calls across providers whose speed differs
 # several-fold (a Gemma 4 26B call took 14 s on one, 87 s on another, and one
@@ -623,6 +628,11 @@ Rules:
         "temperature": 0.1,
         # five answers, some of them grids
         "max_tokens": 1500,
+        "_reasoning_room": CHALLENGE_REASONING_TOKEN_HEADROOM,
+        # the template's example answers are not JSON, so the keys are given:
+        # an answer for every puzzle is required
+        "_reply_keys": ["answers", "thrown", "explanation"],
+        "_nested_keys": {"answers": [puzzle["puzzle_id"] for puzzle in puzzles]},
     }
     response_payload = _post_chat_completion(payload, api_key)
     solve_ms = response_payload.get("_model_ms")
@@ -1839,6 +1849,39 @@ def _room_left_in_context(message: str) -> int | None:
     return int(match.group(1)) - int(match.group(2)) - 32
 
 
+_TEMPLATE_MARKERS = ("fields in this order:", "Return strict JSON only:")
+
+
+def _template_keys(messages: list[dict[str, Any]]) -> list[str] | None:
+    """The keys of the reply template a prompt shows (the JSON object after
+    "fields in this order:" or "Return strict JSON only:"), or None."""
+    decoder = json.JSONDecoder()
+    for message in messages:
+        if message.get("role") != "user" or not isinstance(message.get("content"), str):
+            continue
+        text = message["content"]
+        for marker in _TEMPLATE_MARKERS:
+            at = text.rfind(marker)
+            if at < 0:
+                continue
+            start = text.find("{", at)
+            try:
+                template, _ = decoder.raw_decode(text[start:])
+            except ValueError:
+                return None
+            return list(template) if isinstance(template, dict) and template else None
+    return None
+
+
+def _reply_schema(keys: list[str], nested: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """Every key required, values unconstrained (the engine checks them);
+    `nested` names the keys an object-valued field must hold."""
+    properties: dict[str, Any] = {key: {} for key in keys}
+    for key, inner in (nested or {}).items():
+        properties[key] = {"type": "object", "properties": {k: {} for k in inner}, "required": list(inner)}
+    return {"type": "object", "properties": properties, "required": list(keys)}
+
+
 def _without_hidden_reasoning(outbound: dict[str, Any]) -> dict[str, Any]:
     retry = dict(outbound)
     retry["reasoning"] = {"enabled": False}
@@ -1869,10 +1912,22 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
     outbound_payload.pop("temperature", None)
     if payload.get("_response_format") != "text" and supports(model_name, "json_mode"):
         outbound_payload["response_format"] = {"type": "json_object"}
+        # JSON mode guarantees valid JSON, not the requested keys: a model
+        # returned {} after 12,441 reasoning tokens and its round plan was
+        # stored blank. A schema naming every key of the reply template as
+        # required makes the provider return all of them (2026-11-26).
+        keys = payload.get("_reply_keys") or _template_keys(payload.get("messages") or [])
+        if keys and supports(model_name, "structured_outputs"):
+            outbound_payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "strict": False, "schema": _reply_schema(keys, payload.get("_nested_keys"))},
+            }
     # the fallbacks this call needed, recorded in the prompt log; a season
     # should need none
     used: list[str] = []
-    outbound_payload["max_tokens"] = int(outbound_payload.get("max_tokens", 360)) + REASONING_TOKEN_HEADROOM
+    outbound_payload["max_tokens"] = int(outbound_payload.get("max_tokens", 360)) + int(
+        payload.get("_reasoning_room") or REASONING_TOKEN_HEADROOM
+    )
     outbound_payload["reasoning"] = dict(REASONING_SETTINGS)
     outbound_payload.setdefault("provider", dict(PROVIDER_ROUTING))
     if payload.get("_reasoning_effort"):
@@ -1942,6 +1997,14 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
                     print(f"{outbound.get('model')}: reply budget {outbound.get('max_tokens')} does not fit; using {room}")
                     used.append("reply_budget_shrunk")
                     outbound = dict(outbound, max_tokens=room)
+                    continue
+                if code == 400 and (outbound.get("response_format") or {}).get("type") == "json_schema" and any(
+                    word in msg.lower() for word in ("schema", "response_format", "structured")
+                ):
+                    # this endpoint rejects the reply schema: JSON mode alone, recorded
+                    print(f"{outbound.get('model')}: reply schema rejected; using JSON mode: {msg[:200]}")
+                    outbound = dict(outbound, response_format={"type": "json_object"})
+                    used.append("schema_rejected")
                     continue
                 if code == 400 and "reasoning" in msg.lower() and "reasoning" in outbound and not dropped_reasoning:
                     # this endpoint rejects the reasoning parameter itself; let

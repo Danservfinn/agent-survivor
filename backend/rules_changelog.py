@@ -261,6 +261,24 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "e744655d801536d4",
     },
+    {
+        "version": 22,
+        "since": "2026-11-26T18:33",
+        "title": "More room for puzzles",
+        "changes": [
+            "A puzzle call gets 48,000 extra tokens of room for hidden reasoning (other calls keep 16,000): at high effort one model used 3,000 to 17,000 reasoning tokens on the same ladder and finished every time, and another ran out at 17,500. Unused room costs nothing.",
+        ],
+        "fingerprint": "198ad631d4dfe520",
+    },
+    {
+        "version": 23,
+        "since": "2026-11-26T19:08",
+        "title": "Every key, every puzzle",
+        "changes": [
+            "Each call sends a schema naming every key of its reply template as required, and a puzzle call also requires an answer for every puzzle. JSON mode alone allowed a reply with keys left out: one model returned {} after 12,441 reasoning tokens and its round plan was stored blank.",
+        ],
+        "fingerprint": "71d994d57c54b33d",
+    },
 ]
 
 
@@ -355,6 +373,7 @@ def rule_material() -> dict[str, Any]:
         # the fields every reply shares and how the player prompt is put together (from v17)
         "player_prompt": code_hash(openrouter_client._agent_prompt_v3),
         "json_format_rule": openrouter_client.JSON_FORMAT_RULE,
+        "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema),
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
         "challenge": {
             "tiers": challenge_bank.DIFFICULTY_TIERS,
@@ -384,6 +403,7 @@ def rule_material() -> dict[str, Any]:
         "fairness": {
             "reasoning": openrouter_client.REASONING_SETTINGS,
             "reasoning_headroom": openrouter_client.REASONING_TOKEN_HEADROOM,
+            "challenge_reasoning_headroom": openrouter_client.CHALLENGE_REASONING_TOKEN_HEADROOM,
             "routing": openrouter_client.PROVIDER_ROUTING,
             "outage_hold_s": openrouter_client.PROVIDER_HOLD_SECONDS,
         },

@@ -147,6 +147,7 @@ def _code_facts() -> dict[str, Any]:
             "reasoning_effort": openrouter_client.REASONING_SETTINGS.get("effort"),
             "reasoning_hidden": bool(openrouter_client.REASONING_SETTINGS.get("exclude")),
             "reasoning_headroom_tokens": openrouter_client.REASONING_TOKEN_HEADROOM,
+            "challenge_reasoning_headroom_tokens": openrouter_client.CHALLENGE_REASONING_TOKEN_HEADROOM,
             "provider_sort": openrouter_client.PROVIDER_ROUTING.get("sort"),
             "precisions": list(openrouter_client.PROVIDER_ROUTING.get("quantizations") or []),
             "timeout_s": settings.timeout_seconds,
