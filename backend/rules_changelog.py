@@ -396,7 +396,7 @@ CHANGES: list[dict[str, Any]] = [
             "Survivor Index v8: the challenge part is a player's mean standing across the challenges it played, from 1 for the best move by the game's own measure to 0 for the worst or no usable move. Puzzle rounds of earlier seasons rank by puzzles right, so every season is scored the same way.",
             "Why: at the hardest level the puzzles pushed models past what they could think through in one reply (Ling 3.0 Flash spent its whole 32,768-token output three times; Gemma 4 26B and Nemotron 3.5 Super each used all 97,500 tokens of room). In these games the best move depends on what the others do, and each takes one short reply.",
         ],
-        "fingerprint": "f3302b5e12ba9fc7",
+        "fingerprint": "e11918f82119e8a0",
     },
 ]
 
