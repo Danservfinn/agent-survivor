@@ -165,7 +165,8 @@ def loose(keys: list[str]) -> dict[str, Any]:
 
 _TYPE_CHECK: dict[str, Callable[[Any], bool]] = {
     "string": lambda v: isinstance(v, str),
-    "null": lambda v: v is None,
+    # the engine reads "null", "none" and "" as no value (Nova Micro wrote "null")
+    "null": lambda v: v is None or (isinstance(v, str) and v.strip().lower() in {"null", "none", ""}),
     "boolean": lambda v: isinstance(v, bool) or (isinstance(v, str) and v.strip().lower() in {"true", "false"}),
     # a number written as text is read fine by the engine; only non-numbers fail
     "integer": lambda v: (isinstance(v, int) and not isinstance(v, bool)) or (isinstance(v, str) and v.strip().lstrip("-").isdigit()),
@@ -188,6 +189,31 @@ def _numeric_text(value: Any) -> bool:
 def _shown(value: Any) -> str:
     text = repr(value) if not isinstance(value, str) else f'"{value}"'
     return text if len(text) <= 40 else text[:37] + "..."
+
+
+# Extras: asked for, scored or shown when given, but never worth a move. A reply
+# missing one, or holding one the engine cannot read, is not asked again; the
+# engine drops it and the model loses only what it feeds (a prediction score,
+# a feeling, a notebook line). Nova Micro, with no JSON mode, made every move
+# of the entry check correctly but filled prediction maps with sentences and
+# skipped players in its feelings (rules v33, 2026-11-27).
+OPTIONAL_KEYS = frozenset({
+    "predicted_votes", "expected_of_me", "predicted_eliminated", "prediction_confidence",
+    "feelings", "mood", "players",
+    "show_idol", "show_ballot", "use_extra_vote", "play_idol", "receipt_id",
+    "truth", "lie_purpose", "lie_goal_vote", "confidence",
+    "pact", "end_pact", "promised_vote_target",
+    "thrown", "explanation", "why", "summary",
+    "image", "lessons", "confessional", "strategy",
+})
+
+
+def move_problems(value: Any, schema: dict[str, Any]) -> list[str]:
+    """Problems with the parts of a reply that make the move; extras are skipped."""
+    if not isinstance(value, dict) or "properties" not in schema:
+        return problems(value, schema)
+    core = {key: sub for key, sub in schema["properties"].items() if key not in OPTIONAL_KEYS}
+    return problems(value, {**schema, "properties": core, "required": [k for k in schema.get("required", []) if k in core]})
 
 
 def problems(value: Any, schema: dict[str, Any], path: str = "") -> list[str]:

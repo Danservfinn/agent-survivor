@@ -90,6 +90,29 @@ def provider_pins() -> dict[str, list[str]]:
     return {model: list(entry["providers"]) for model, entry in (data.get("models") or {}).items() if entry.get("providers")}
 
 
+# The reply formats a provider honours, strongest first: a strict schema,
+# JSON mode, or neither (the engine's own check covers every reply anyway).
+REPLY_FORMATS = ("schema", "json", "none")
+
+
+def pinned_format(model_id: str, providers: list[str] | None = None) -> str | None:
+    """The strongest format every pinned provider of the model honours (the
+    entry check records each one's), or None when nothing is recorded. A
+    request names only formats all its providers take: with
+    require_parameters a stronger one leaves no provider to answer (Claude
+    Platform on AWS takes JSON mode but not a schema, 2026-11-27)."""
+    try:
+        entry = (json.loads(PROVIDER_PINS_PATH.read_text()).get("models") or {}).get(model_id) or {}
+    except (OSError, ValueError):
+        return None
+    formats = entry.get("formats") or {}
+    names = providers or entry.get("providers") or []
+    known = [formats[name] for name in names if formats.get(name) in REPLY_FORMATS]
+    if not known or len(known) < len(names):
+        return None
+    return max(known, key=REPLY_FORMATS.index)
+
+
 PROVIDER_ROUTING = {"sort": "throughput", "quantizations": ["bf16", "fp16", "fp32", "fp8", "unknown"], "require_parameters": True}
 
 # A provider failure (rate limit, 5xx, timeout) never counts against
@@ -1979,7 +2002,9 @@ def _reply_problems(response: dict[str, Any], schema: dict[str, Any]) -> list[st
         value = _parse_json_value(content)
     except ValueError:
         return ["the reply was not valid JSON"]
-    return reply_types.problems(value, schema)
+    # only the move is checked: an extra (a prediction, a feeling, a label) is
+    # never worth a re-ask (reply_types.OPTIONAL_KEYS)
+    return reply_types.move_problems(value, schema)
 
 
 def _badness(found: list[str]) -> int:
@@ -2054,7 +2079,12 @@ def _post_once(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:
     # Fixed temperatures are not sent: with require_parameters they ruled out
     # every Claude and GPT provider, which do not take one beside reasoning.
     outbound_payload.pop("temperature", None)
-    if payload.get("_response_format") != "text" and supports(model_name, "json_mode"):
+    # what the call's providers take: named by the call (the entry check), or
+    # recorded for the pinned providers, or else what the model's catalog lists
+    reply_format = payload.get("_format") or pinned_format(model_name, payload.get("_providers")) or (
+        "schema" if supports(model_name, "structured_outputs") else "json" if supports(model_name, "json_mode") else "none"
+    )
+    if payload.get("_response_format") != "text" and reply_format in ("schema", "json"):
         outbound_payload["response_format"] = {"type": "json_object"}
         # JSON mode guarantees valid JSON, not the requested keys: a model
         # returned {} after 12,441 reasoning tokens and its round plan was
@@ -2062,14 +2092,14 @@ def _post_once(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:
         # required makes the provider return all of them (2026-11-26).
         keys = payload.get("_reply_keys") or _template_keys(payload.get("messages") or [])
         strict = reply_types.schema_for(keys, payload.get("_schema_hints")) if keys else None
-        if strict is not None and supports(model_name, "structured_outputs"):
+        if strict is not None and reply_format == "schema":
             # a strict, typed schema (rules v30): every key required, no other
             # key, each value typed (ids limited to the step's own)
             outbound_payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "reply", "strict": True, "schema": strict},
             }
-        elif keys and supports(model_name, "structured_outputs"):
+        elif keys and reply_format == "schema":
             outbound_payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
@@ -2086,7 +2116,8 @@ def _post_once(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:
     )
     outbound_payload["reasoning"] = dict(REASONING_SETTINGS)
     outbound_payload.setdefault("provider", dict(PROVIDER_ROUTING))
-    pinned = provider_pins().get(model_name)
+    # a call may name its providers itself (the entry check, backend/model_check.py)
+    pinned = payload.get("_providers") or provider_pins().get(model_name)
     if pinned and "only" not in outbound_payload["provider"]:
         outbound_payload["provider"] = {**outbound_payload["provider"], "only": pinned}
     if payload.get("_reasoning_effort"):

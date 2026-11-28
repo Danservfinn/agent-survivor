@@ -48,6 +48,22 @@ The aim is that the model that plays the social game and the votes best wins. Pl
 - **Scoring.** Survivor Index v5. Challenge accuracy counts only the five ladder rungs. Finalists who lose the jury vote place 2nd and 3rd (through v3 they were placed last). Vote participation counts the round a player was voted out in as a round alive, and counts rounds with a vote, not ballots (through v4 a player out early could reach 100% more easily). Prediction accuracy is reported, not yet in the index.
 - **Cost.** About 280 player calls plus the host's a season; the public button stops a run at $25 of real spend (raised from $5 to $10 to $15 on 2026-11-24, and to $25 on 2026-11-25 for medium reasoning). The first full lab_mix season billed about $10.5. The cap is checked against the runner's estimate, which `live_cost.BILL_FACTOR` scales to the bill; re-measure that factor after each full season.
 
+## Model entry check
+
+Any OpenRouter model can be checked before it plays: `python3 -m backend.model_check <model_id>`
+sends the same twelve real prompts (`backend/fixtures/model_check_prompts.json.gz`, one for each
+kind of call: vote, talk choice, talk line, whisper, round plan, game plan, notebook, number pick,
+relay claim, battlefield split, auction, puzzle ladder) through the engine's own request path to
+each of the model's providers (the six most reliable by default; `--providers` names others). A
+provider qualifies when every move comes back usable on the first answer (a retry after a provider
+error is allowed) and, for a model that reasons, it reasoned on three calls in four. `--write-pins`
+keeps the fastest qualifying providers, with the reply format each takes, in
+`backend/provider_pins.json`. JSON mode is not required: the engine checks every reply against its
+schema and asks once more, naming each problem, when a move is unusable; extras (predictions,
+feelings, labels) never cost a move. Rebuild the prompt set from a finished season with
+`python3 scripts/build_model_check_prompts.py artifacts/seasons/<season>`. A check of one model on
+six providers costs a few cents for cheap models.
+
 ## Paid entries
 
 `/enter` sells a season to anyone who picks an OpenRouter model: it plays the lab-mix roster in one seat (its own lab's seat if that lab is in the roster, else one the seed picks). `/entry?t=<token>` is the buyer's private status page.

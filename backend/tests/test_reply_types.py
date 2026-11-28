@@ -63,3 +63,22 @@ class ReplyTypesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MoveCheckTest(unittest.TestCase):
+    def setUp(self) -> None:
+        hints = {"ids": ["agent-01", "agent-03"], "vote_ids": ["agent-01", "agent-03"], "target_ids": ["agent-01", "agent-03"], "voters": ["agent-01", "agent-03"]}
+        self.vote = reply_types.schema_for(["summary", "target_id", "play_idol", "predicted_votes", "expected_of_me", "confidence", "dialogue"], hints)
+
+    def test_extras_never_cost_a_move(self) -> None:
+        # Nova Micro's real vote, 2026-11-27: sentences in the prediction maps
+        reply = {"target_id": "agent-01", "dialogue": "d", "expected_of_me": {"agent-01": "Elm expects me to vote for Oak."}}
+        self.assertEqual(reply_types.move_problems(reply, self.vote), [])
+
+    def test_the_move_itself_is_checked(self) -> None:
+        self.assertIn("agent-09", reply_types.move_problems({"target_id": "agent-09", "dialogue": "d"}, self.vote)[0])
+        self.assertEqual(reply_types.move_problems({"dialogue": "d"}, self.vote), ['missing key "target_id"'])
+
+    def test_null_written_as_text_is_null(self) -> None:
+        talk = reply_types.schema_for(["target_id", "dialogue"], {"target_ids": ["agent-01"]})
+        self.assertEqual(reply_types.move_problems({"target_id": "null", "dialogue": "d"}, talk), [])

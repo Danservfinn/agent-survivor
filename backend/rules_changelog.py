@@ -362,6 +362,17 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "1660f199c47cf6a5",
     },
+    {
+        "version": 33,
+        "since": "2026-11-27T19:05",
+        "title": "Open to any model",
+        "changes": [
+            "JSON mode is no longer needed to play: every reply is checked by the engine, so a model whose providers offer neither JSON mode nor schemas plays on equal terms. Nova Micro, dropped for lacking JSON mode, now passes the entry check on all twelve kinds of call.",
+            "Only the move is checked and asked again: a target, an invitation, an action, a spoken line, a plan, a pick, a bid, a puzzle answer. Extras (predictions, feelings, notebook lines per player, optional flags, lie labels, confidence) never cost a move; one the engine cannot read is dropped, and the model loses only what it feeds. Null written as text counts as null.",
+            "Every model enters through one entry check: twelve real prompts through the engine to each provider; the qualifying providers, with the reply format each honours, are kept. A request asks only for a format all its providers honour (a provider that took JSON mode but not a schema left no endpoint to answer).",
+        ],
+        "fingerprint": "61be267e0c9cbc27",
+    },
 ]
 
 
@@ -460,7 +471,7 @@ def rule_material() -> dict[str, Any]:
         "reply_schema": code_hash(openrouter_client._template_keys, openrouter_client._reply_schema, openrouter_client._action_hints),
         "reply_types": reply_types.registry_fingerprint(),
         "narration_check": code_hash(openrouter_client._looks_like_narrated_speech),
-        "reply_check": code_hash(openrouter_client._post_chat_completion, openrouter_client._reply_contract, openrouter_client._badness),
+        "reply_check": code_hash(openrouter_client._post_chat_completion, openrouter_client._reply_contract, openrouter_client._badness, openrouter_client._reply_problems, openrouter_client.pinned_format),
         "provider_pins": openrouter_client.provider_pins(),
         "steps": code_hash(tc._phase_steps, tc._finale_steps),
         "challenge": {
