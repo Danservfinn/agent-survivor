@@ -146,8 +146,14 @@ FRONTIER_PAIR_TEST_MODELS = [
 # MiMo V2.6 Flash ran out of 49,500 tokens of room on 3 of 5 puzzle calls.
 # OpenAI's GPT-6 Luna and Nex N2.6 take the seats: every key, no fallback,
 # on talk lines and puzzle ladders through the engine (2026-11-26).
+# Then (rules v34): Ling 3.0 Flash spent its whole 32,768-token output on the
+# hardest puzzles three times in two seasons, and MiDM K 3.0 Pro's one
+# provider (KT) sent 4 empty replies in 619 calls. Amazon Nova Micro, which
+# no longer needs JSON mode to play, and Xiaomi MiMo V2.6 Flash take the
+# seats; both passed the entry check (backend/model_check.py).
 DEEPSEEK_TEST_SITTING_OUT = (
-    "tencent/hy4-flash", "amazon/nova-micro-v1", "minimax/minimax-m3.1-flash", "cohere/command-r7b-12-2024",
+    "tencent/hy4-flash", "minimax/minimax-m3.1-flash", "cohere/command-r7b-12-2024",
+    "inclusionai/ling-3.0-flash", "kt/midm-k-3.0-pro",
 )
 DEEPSEEK_TEST_MODELS = [
     {"model_id": "deepseek/deepseek-v4.1-flash-1017", "display_name": "DeepSeek V4.1 Flash", "status": "deepseek_test"},
@@ -157,6 +163,7 @@ DEEPSEEK_TEST_MODELS = [
         if model["status"] == "cheap_recent" and model["model_id"] not in DEEPSEEK_TEST_SITTING_OUT
     ),
     {"model_id": "openai/gpt-6-luna", "display_name": "GPT-6 Luna", "status": "deepseek_test"},
+    {"model_id": "xiaomi/mimo-v2.6-flash", "display_name": "MiMo V2.6 Flash", "status": "deepseek_test"},
     # Nex N2.6 sat here until it failed in three seasons running on its one
     # provider (empty at 16,387 and 12,594 reasoning tokens, then a 49,200-token
     # runaway at medium effort). Ripple 65B answered all 12 kinds of call under

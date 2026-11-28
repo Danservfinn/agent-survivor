@@ -6,12 +6,12 @@
       "providers": [
         "Parasail",
         "Venice",
-        "Makora",
-        "Morph"
+        "Makora"
       ],
       "failed": {
         "Krea": "no reasoning",
-        "DigitalOcean": "no reasoning on 3 of 14 calls (a season call and 2 of 6 replays)"
+        "DigitalOcean": "no reasoning on 3 of 14 calls (a season call and 2 of 6 replays)",
+        "Morph": "empty reply after reasoning on 3 calls in 2 seasons (no other provider of this model had any in 600 calls)"
       }
     },
     "meta/muse-ember": {
@@ -59,22 +59,10 @@
         "SiliconFlow": "keys missing on 2 of 8 re-test calls"
       }
     },
-    "inclusionai/ling-3.0-flash": {
-      "providers": [
-        "Ant Digital"
-      ],
-      "failed": {}
-    },
     "nvidia/nemotron-3.5-super-vl": {
       "providers": [
         "Crusoe",
         "Together"
-      ],
-      "failed": {}
-    },
-    "kt/midm-k-3.0-pro": {
-      "providers": [
-        "KT"
       ],
       "failed": {}
     },
@@ -98,6 +86,30 @@
         "PrimeIntellect"
       ],
       "failed": {}
+    },
+    "xiaomi/mimo-v2.6-flash": {
+      "providers": [
+        "Tenstorrent",
+        "Xiaomi",
+        "Makora"
+      ],
+      "formats": {
+        "Tenstorrent": "schema",
+        "Xiaomi": "schema",
+        "Makora": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-27"
+    },
+    "amazon/nova-micro-v1": {
+      "providers": [
+        "Amazon Bedrock"
+      ],
+      "formats": {
+        "Amazon Bedrock": "none"
+      },
+      "failed": {},
+      "checked": "2026-11-27"
     }
   }
 }

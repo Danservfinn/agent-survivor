@@ -32,6 +32,7 @@ from .arena import (
     vote_to_start,
 )
 from .auth import require_operator
+from . import prompt_log
 from .database import ensure_database, seed_demo
 from .live_season import current_status as live_season_status
 from .live_season import latest_report as live_latest_report
@@ -458,6 +459,7 @@ def api_live_season_history() -> dict:
             if events == 0:
                 continue  # failed smoke attempt, not a real season
             card = score_season(db)
+            billed = prompt_log.totals(season_dir)
             report = {}
             report_path = season_dir / "scorecard.json"
             if report_path.exists():
@@ -472,8 +474,11 @@ def api_live_season_history() -> dict:
                     "roster": report.get("roster"),
                     "season_seed": report.get("season_seed"),
                     "elapsed_s": report.get("elapsed_s"),
-                    "cost_cents": (report.get("caps") or {}).get("estimated_cost_cents"),
-                    "live_calls": (report.get("caps") or {}).get("estimated_live_calls"),
+                    # the prompt log's calls and bill, as on the season's report;
+                    # the runner's estimates only for a season without a log
+                    "cost_cents": round(billed["billed_usd"] * 100, 2) if billed else (report.get("caps") or {}).get("estimated_cost_cents"),
+                    "live_calls": billed["calls"] if billed else (report.get("caps") or {}).get("estimated_live_calls"),
+                    "cost_basis": "billed" if billed else "estimated",
                     "cap_reached": (report.get("caps") or {}).get("cap_reached"),
                     "interrupted": report.get("interrupted"),
                     "index_version": card.get("index_version"),

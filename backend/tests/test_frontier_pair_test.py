@@ -43,14 +43,17 @@ class DeepSeekTestCastTest(unittest.TestCase):
         self.assertNotIn("anthropic/claude-opus-5.5", ids)
         self.assertNotIn("typesafe/jev-router", ids)
         self.assertNotIn("tencent/hy4-flash", ids)
-        # no provider of Nova Micro offers JSON mode
-        self.assertNotIn("amazon/nova-micro-v1", ids)
+        # Nova Micro has no JSON mode and plays anyway (rules v33-34)
+        self.assertIn("amazon/nova-micro-v1", ids)
         # MiniMax loses its reasoning in JSON mode; Solar Mini 4.5 ran away
         self.assertNotIn("minimax/minimax-m3.1-flash", ids)
         self.assertNotIn("upstage/solar-mini-4-5", ids)
-        # Cohere's endpoint rejects the reply schema; MiMo ran out of room on puzzles
+        # Cohere's endpoint rejects the reply schema; MiMo is back once puzzles are gone (v34)
         self.assertNotIn("cohere/command-r7b-12-2024", ids)
-        self.assertNotIn("xiaomi/mimo-v2.6-flash", ids)
+        self.assertIn("xiaomi/mimo-v2.6-flash", ids)
+        # Ling 3.0 Flash hit its output limit on puzzles; MiDM's one provider sent empty replies
+        self.assertNotIn("inclusionai/ling-3.0-flash", ids)
+        self.assertNotIn("kt/midm-k-3.0-pro", ids)
         self.assertIn("openai/gpt-6-luna", ids)
         # Nex N2.6 failed three seasons running; Ripple 65B took its seat
         self.assertNotIn("nex-agi/nex-n2.6", ids)

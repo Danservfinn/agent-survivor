@@ -28,7 +28,7 @@ from typing import Any
 
 from .season_character import build_character
 from .council_record import councils as council_records, tally_text
-from . import glossary, live_cost, report_facts, rules_changelog, season_story, season_video
+from . import glossary, live_cost, prompt_log, report_facts, rules_changelog, season_story, season_video
 from .benchmark_scoring import LADDER_RUNGS, SURVIVOR_INDEX_VERSION, WEIGHTS, score_season
 
 REPORT_VERSION = 1
@@ -1049,6 +1049,10 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         # the rules the season was played under: recorded since 2026-11-25, worked out from the start time before that
         "rules_version": stored.get("rules_version") or rules_changelog.version_for_season(season_dir.name),
         "contestant_calls": sum(m["calls"] for m in models),
+        # every model call of the season and the providers' bill, from the
+        # prompt log: the figure the history page shows too
+        "model_calls": (prompt_log.totals(season_dir) or {}).get("calls"),
+        "billed_usd": (prompt_log.totals(season_dir) or {}).get("billed_usd"),
         # the hero's figure is the sum of the per-model figures, on their one basis
         "contestant_est_cost_usd": round(sum(known_costs), 4) if known_costs else None,
         "cost_complete": bool(known_costs) and len(known_costs) == len(models),

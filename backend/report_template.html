@@ -593,8 +593,10 @@ function hero() {
   var councils = D.rounds.filter(function (r) { return r.eliminated_id; });
   var title = seasonTitle();
   var facts = [S.players + " models", "rounds " + S.first_round + " to " + S.last_round, councils.length + (councils.length === 1 ? " council" : " councils")];
-  if (S.contestant_calls) facts.push(S.contestant_calls + " contestant calls");
-  if (S.contestant_est_cost_usd) facts.push((S.cost_basis === "measured" ? "" : "about ") + "$" + S.contestant_est_cost_usd.toFixed(2) + " in model fees for the players' calls" + (S.cost_complete ? "" : " (some models unpriced)"));
+  if (S.model_calls) {
+    facts.push(S.model_calls + " model calls, $" + S.billed_usd.toFixed(2) + " billed in all");
+  } else if (S.contestant_calls) facts.push(S.contestant_calls + " contestant calls");
+  if (!S.model_calls && S.contestant_est_cost_usd) facts.push((S.cost_basis === "measured" ? "" : "about ") + "$" + S.contestant_est_cost_usd.toFixed(2) + " in model fees for the players' calls" + (S.cost_complete ? "" : " (some models unpriced)"));
   var social = S.rules === "social-game";
   var tribal = S.rules === "tribes";
   var blurb = tribal

@@ -214,3 +214,26 @@ def has_key_shapes(path: Path) -> bool:
                 return True
             tail = chunk[-200:]
     return False
+
+
+def totals(season_dir: Path | str) -> dict[str, Any] | None:
+    """Every model call of a season and what the providers billed for them,
+    from its prompt log (players, private writing, puzzles and host alike).
+    The one source for a season's call count and cost on the report and the
+    history page; None for a season with no log."""
+    season_dir = Path(season_dir)
+    plain, packed = season_dir / "prompts.jsonl", season_dir / "prompts.jsonl.gz"
+    path = plain if plain.exists() else packed if packed.exists() else None
+    if path is None:
+        return None
+    calls, billed = 0, 0.0
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            calls += 1
+            billed += float((entry.get("usage") or {}).get("cost") or 0)
+    return {"calls": calls, "billed_usd": round(billed, 4)}

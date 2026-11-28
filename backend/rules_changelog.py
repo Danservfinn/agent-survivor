@@ -373,6 +373,17 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "61be267e0c9cbc27",
     },
+    {
+        "version": 34,
+        "since": "2026-11-27T23:25",
+        "title": "Flat bids, two seats, one count",
+        "changes": [
+            "Auction bids are three plain numbers, one per item (0 or left out is no bid), not one nested object: under an enforced schema one model ran its bids into blank space on 1 call in 10, and another left an item out.",
+            "Morph no longer serves DeepSeek V4.1 Flash (empty replies on 3 calls in two seasons; its other providers had none in 600). Amazon Nova Micro and Xiaomi MiMo V2.6 Flash take the seats of Ling 3.0 Flash (its whole output spent on the hardest puzzles three times) and MiDM K 3.0 Pro (4 empty replies in 619 calls from its one provider).",
+            "A season's report and the history page show the same figures: every model call and the providers' bill, from the prompt log.",
+        ],
+        "fingerprint": "b049a11d74271419",
+    },
 ]
 
 

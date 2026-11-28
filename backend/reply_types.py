@@ -105,7 +105,10 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     "pick": lambda h: INT,
     "take": lambda h: INT,
     "split": lambda h: {"type": "array", "items": {"type": "integer"}},
-    "bids": lambda h: obj({"extra_vote": INT, "idol": INT, "vote_peek": INT}),
+    "bids": lambda h: obj({"extra_vote": INT, "idol": INT, "vote_peek": INT}),  # before rules v34
+    "bid_extra_vote": lambda h: INT,
+    "bid_idol": lambda h: INT,
+    "bid_vote_peek": lambda h: INT,
     # puzzles
     "answers": lambda h: _map(h.get("puzzles"), ANSWER),
     "thrown": lambda h: _id_list(h.get("puzzles")),
@@ -204,6 +207,8 @@ OPTIONAL_KEYS = frozenset({
     "truth", "lie_purpose", "lie_goal_vote", "confidence",
     "pact", "end_pact", "promised_vote_target",
     "thrown", "explanation", "why", "summary",
+    # a bid left out is no bid, a legal move
+    "bid_extra_vote", "bid_idol", "bid_vote_peek",
     "image", "lessons", "confessional", "strategy",
 })
 

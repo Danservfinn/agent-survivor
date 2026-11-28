@@ -4454,8 +4454,13 @@ AUCTION_TASK = (
     "on an item wins it and a tie wins nothing. Tokens have no other use. The extra vote and the peek winners "
     "are announced; the table learns only whether the idol sold."
 )
+# Three plain numbers, not one nested object (rules v34): under an enforced
+# schema Nemotron 3.5 Super ran its reply into blank space inside the nested
+# "bids" object on 1 call in 10, and Nova Micro left an item out of it.
 AUCTION_FIELDS = {
-    "bids": "object: item name (extra_vote, idol, vote_peek) -> whole number of tokens you bid; leave out items you skip",
+    "bid_extra_vote": "whole number of tokens you bid for the extra vote; 0 to skip it",
+    "bid_idol": "whole number of tokens you bid for the hidden idol; 0 to skip it",
+    "bid_vote_peek": "whole number of tokens you bid for the look at the last council's votes; 0 to skip it",
     "why": "one private sentence: what you want and why",
 }
 
@@ -4500,7 +4505,11 @@ def _auction_events(conn, round_number: int, turn_id: int) -> list[dict[str, Any
             if error is not None:
                 print(f"live auction bid failed for {agent['agent_id']}: {error}")
                 continue
-            raw[agent["agent_id"]] = (reply or {}).get("bids")
+            reply = reply or {}
+            # flat bids since rules v34; a "bids" object (older replies) still reads
+            raw[agent["agent_id"]] = reply.get("bids") if isinstance(reply.get("bids"), dict) else {
+                item: reply.get(f"bid_{item}") for item in AUCTION_ITEMS
+            }
     all_bids = {}
     for agent in active:
         bids = clean_bids(raw.get(agent["agent_id"]), budgets[agent["agent_id"]])
