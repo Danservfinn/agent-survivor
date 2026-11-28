@@ -129,7 +129,7 @@ class SeasonReportTest(unittest.TestCase):
             # only the losing tribe votes, and only for one of its own
             self.assertTrue({v["voter_id"] for v in r["votes"]} <= council)
             self.assertIn(r["eliminated_id"], council)
-        self.assertLessEqual({r["challenge"]["type"] for r in tribal}, {"tribe_two_thirds", "tribe_minority", "tribe_battlefields"})
+        self.assertLessEqual({r["challenge"]["type"] for r in tribal}, {"tribe_lowest_unique", "tribe_minority", "tribe_battlefields"})
         self.assertEqual([c["kind"] for c in tribal[-1]["tribes"]["after"]][-1], "merge")
         for r in rounds[len(tribal):]:
             self.assertFalse(r["tribes"] and r["tribes"]["tribal"])

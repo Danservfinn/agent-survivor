@@ -15,7 +15,8 @@ class ScheduleTest(unittest.TestCase):
     def test_no_puzzles_by_default(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(sg.puzzles_enabled())
-            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "two_thirds", "minority"))
+            # rules v36: lowest unique number replaced tribe two thirds of the average
+            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "lowest_unique", "minority"))
         with patch.dict(os.environ, {"SURVIVOR_PUZZLES": "1"}, clear=True):
             self.assertTrue(sg.puzzles_enabled())
             self.assertEqual(tribe_challenge.kinds(), tribe_challenge.KINDS)
@@ -104,14 +105,74 @@ class MinorityTest(unittest.TestCase):
         rounds = [
             {"a": "A", "b": "B", "c": "B", "d": "B", "e": "A"},  # A is the minority: a and e score
             {"a": "A", "b": "A", "c": "B", "d": "A", "e": "B"},  # B: c and e
-            {"a": "B", "c": "A", "d": "A", "e": "B"},            # level: nobody; b made no pick
+            {"a": "B", "c": "A", "d": "A", "e": "B"},            # level; b made no pick
         ]
         out = sg.minority(rounds, tribe_of, "k")
-        self.assertEqual([r["minority"] for r in out["rounds"]], ["A", "B", None])
-        self.assertEqual(out["points"], {"a": 1, "b": 0, "c": 1, "d": 0, "e": 2})
+        # rules v36: a level round goes to the seeded draw, which picks the side that scores
+        drawn = sg.draw(["A", "B"], sg.minority_round_key("k", 3))
+        self.assertEqual([r["minority"] for r in out["rounds"]], ["A", "B", drawn])
+        self.assertEqual([r["level"] for r in out["rounds"]], [False, False, True])
+        third = {aid for aid, side in rounds[2].items() if side == drawn}
+        base = {"a": 1, "b": 0, "c": 1, "d": 0, "e": 2}
+        self.assertEqual(out["points"], {aid: n + (1 if aid in third else 0) for aid, n in base.items()})
         self.assertEqual(out["picks_made"]["b"], 2)
-        self.assertEqual(out["tribe_share"], {EMBER: round(1 / 5, 4), TIDE: round(3 / 9, 4)})
+        ember = 1 + len(third & {"a", "b"})
+        tide = 3 + len(third & {"c", "d", "e"})
+        self.assertEqual(out["tribe_share"], {EMBER: round(ember / 5, 4), TIDE: round(tide / 9, 4)})
+
+    def test_a_level_round_is_drawn_the_same_way_every_time(self) -> None:
+        level = {"a": "A", "b": "B", "c": "A", "d": "B"}
+        sides = {sg.minority_side(level, f"k:{n}") for n in range(40)}
+        self.assertEqual(sides, {"A", "B"})  # the draw is not one-sided
+        self.assertEqual(sg.minority_side(level, "k:7"), sg.minority_side(level, "k:7"))
+        self.assertIsNone(sg.minority_side(level))  # no key: level scores nobody (replays)
+        self.assertIsNone(sg.minority_side({}, "k"))  # nobody picked
+        self.assertEqual(sg.minority_side({"a": "A", "b": "B", "c": "B"}, "k"), "A")
+
+    def test_the_task_says_how_a_level_round_is_settled(self) -> None:
+        earlier = [{"counts": {"A": 2, "B": 2}, "minority": "B", "level": True, "picks": {"x": "A"}}]
+        task = sg.minority_task(4, 2, earlier)
+        self.assertIn("If the sides are level, a draw fixed by the season seed picks the side that scores", task)
+        self.assertIn("the draw gave the point to B", task)
+
+
+class TribeLowestUniqueTest(unittest.TestCase):
+    tribe_of = {"a": EMBER, "b": EMBER, "c": EMBER, "d": TIDE, "e": TIDE, "f": TIDE}
+
+    def test_the_tribe_holding_the_lowest_unique_number_wins(self) -> None:
+        # 1 is shared by a and d; 2 is d's tribemate e's alone
+        out = sg.tribe_lowest_unique({"a": 1, "b": 3, "c": 5, "d": 1, "e": 2, "f": 4}, self.tribe_of, "k")
+        self.assertEqual((out["lowest_unique"], out["holder"], out["winner"]), (2, "e", TIDE))
+        self.assertEqual(out["decided_by"], "the lowest unique number")
+
+    def test_tribemates_who_pick_alike_knock_each_other_out(self) -> None:
+        out = sg.tribe_lowest_unique({"a": 1, "b": 1, "d": 2, "e": 3}, self.tribe_of, "k")
         self.assertEqual(out["winner"], TIDE)
+        self.assertEqual(out["holder"], "d")
+
+    def test_no_unique_number_goes_to_the_draw_or_to_the_tribe_that_picked(self) -> None:
+        out = sg.tribe_lowest_unique({"a": 1, "d": 1, "b": 2, "e": 2}, self.tribe_of, "k")
+        self.assertEqual(out["winner"], sg.draw([EMBER, TIDE], "k"))
+        self.assertEqual(out["decided_by"], "no unique number, a draw of lots")
+        out = sg.tribe_lowest_unique({"a": 1, "b": 1}, self.tribe_of, "k")
+        self.assertEqual(out["winner"], EMBER)
+        self.assertEqual(out["decided_by"], "the other tribe made no usable pick")
+        self.assertIn(sg.tribe_lowest_unique({}, self.tribe_of, "k")["winner"], (EMBER, TIDE))
+
+    def test_picks_run_from_one_to_twice_the_players(self) -> None:
+        self.assertEqual(sg.lowest_top(12), 24)
+        self.assertEqual(sg.clean_low_pick("24", 24), 24)
+        self.assertEqual(sg.clean_low_pick(7.0, 24), 7)
+        for bad in (0, 25, 2.5, "two", None, -1):
+            self.assertIsNone(sg.clean_low_pick(bad, 24), bad)
+
+    def test_standing_ranks_unique_numbers_low_first_and_shared_ones_last(self) -> None:
+        payload = {"challenge": "tribe_lowest_unique", "entrants": ["a", "b", "c", "d", "e"], "picks": {"a": 3, "b": 1, "c": 1, "d": 5}}
+        shares = sg.challenge_shares("tribe_lowest_unique", payload)
+        self.assertEqual(shares["a"], 1.0)
+        self.assertGreater(shares["d"], shares["b"])
+        self.assertEqual(shares["b"], shares["c"])
+        self.assertEqual(shares["e"], 0.0)
 
 
 class StandingTest(unittest.TestCase):

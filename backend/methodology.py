@@ -229,6 +229,7 @@ def family_of(entry: dict[str, Any]) -> str | None:
             # the games since rules v35
             ("Immunity challenge, guess two thirds", "game_two_thirds"),
             ("Tribe challenge, guess two thirds", "game_two_thirds"),
+            ("Tribe challenge, lowest unique number", "game_tribe_lowest_unique"),
             ("Immunity challenge, battlefields", "game_battlefields"),
             ("Tribe challenge, the minority game", "game_minority"),
             ("The three battlefields: split", "tribe_battlefields"),

@@ -3595,15 +3595,18 @@ def _strategy_result_event(conn, round_number: int, turn_id: int, result: dict[s
 # Rules v35 (backend/strategy_games.py): every challenge is a game against the
 # other players. Individual games after the merge: two thirds of the average
 # and battlefields (lowest unique number keeps its own code above). Tribe
-# games before the merge: two thirds of the average and the minority game
-# (battlefields keeps its own code below). Sealed moves go to TribeMoves,
-# kind = the game (minority: one kind per round, "minority:1" and so on).
-GAME_TYPES = {"two_thirds", "solo_battlefields", "tribe_two_thirds", "tribe_minority"}
-HUDDLE_KINDS = ("relay", "battlefields", "two_thirds", "minority")
+# games before the merge: lowest unique number (rules v36; two thirds of the
+# average until then, kept for replays) and the minority game (battlefields
+# keeps its own code below). Sealed moves go to TribeMoves, kind = the game
+# (minority: one kind per round, "minority:1" and so on).
+GAME_TYPES = {"two_thirds", "solo_battlefields", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority"}
+TRIBE_GAME_KINDS = ("two_thirds", "lowest_unique", "minority")
+HUDDLE_KINDS = ("relay", "battlefields", *TRIBE_GAME_KINDS)
 GAME_TITLES = {
     "two_thirds": "Two Thirds of the Average",
     "solo_battlefields": "Battlefields",
     "tribe_two_thirds": "Two Thirds of the Average",
+    "tribe_lowest_unique": "Lowest Unique Number",
     "tribe_minority": "The Minority Game",
 }
 
@@ -3697,7 +3700,15 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
             strategy_games.SPLIT_FIELDS, "split", strategy_games.clean_split,
             lambda index, agent: [strategy_games.POINTS - 2 * ((index + round_number) % 5), (index + round_number) % 5, (index + round_number) % 5],
         )
+    if kind == "lowest_unique":
+        top = strategy_games.lowest_top(len(players))
+        return _sealed_moves(
+            conn, round_number, "tribe_lowest_unique", players, strategy_games.tribe_lowest_unique_task(len(players)),
+            strategy_games.LOW_PICK_FIELDS, "pick", lambda raw: strategy_games.clean_low_pick(raw, top),
+            lambda index, agent: 1 + (index * 5 + round_number * 3) % top,
+        )
     if kind == "minority":
+        seed_key = f"minority-tie:{_season_seed()}:{round_number}"
         rounds: dict[str, list[str | None]] = {agent["agent_id"]: [] for agent in players}
         earlier: list[dict[str, Any]] = []
         for number in range(1, strategy_games.MINORITY_ROUNDS + 1):
@@ -3708,9 +3719,11 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
                 lambda index, agent, number=number: strategy_games.SIDES[(index * 3 + number + round_number) % 5 % 2],
             )
             valid = {aid: side for aid, side in sides.items() if side}
+            counts = {side: sum(1 for s in valid.values() if s == side) for side in strategy_games.SIDES}
             earlier.append({
-                "counts": {side: sum(1 for s in valid.values() if s == side) for side in strategy_games.SIDES},
-                "minority": strategy_games.minority_side(valid),
+                "counts": counts,
+                "minority": strategy_games.minority_side(valid, strategy_games.minority_round_key(seed_key, number)),
+                "level": counts["A"] == counts["B"] and bool(counts["A"]),
                 "picks": {_agent_name(conn, aid): side for aid, side in valid.items()},
             })
             for aid in rounds:
@@ -3723,6 +3736,8 @@ def _game_intro_stakes(conn, round_number: int, kind: str, tribal: bool) -> str:
     players = len(_game_players(conn, tribal))
     if kind == "two_thirds":
         return strategy_games.two_thirds_task(players, tribal)
+    if kind == "lowest_unique":
+        return strategy_games.tribe_lowest_unique_task(players)
     if kind == "solo_battlefields":
         return strategy_games.solo_battlefields_task(players)
     return strategy_games.minority_task(players, 1, []).split("\n")[0].replace(", round 1 of 3", f", {strategy_games.MINORITY_ROUNDS} rounds")
@@ -3859,7 +3874,7 @@ def _game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
 
 
 def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
-    """Score a tribe game (two thirds, minority) before the merge."""
+    """Score a tribe game (lowest unique, minority; two thirds before v36) before the merge."""
     moves = _game_moves(conn, round_number, kind, tribal=True)
     tribe_of = {aid: tribes.tribe_of(conn, aid) for aid in moves}
     seed_key = f"{kind}-tie:{_season_seed()}:{round_number}"
@@ -3869,6 +3884,20 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
         scores = {aid: f"{d} from the target" for aid, d in outcome["distance"].items()}
         headline = f"target {outcome['target']}" if outcome["target"] is not None else "no usable pick"
         prompt = strategy_games.two_thirds_task(len(moves), True)
+    elif kind == "lowest_unique":
+        usable = {aid: move for aid, move in moves.items() if move is not None}
+        outcome = strategy_games.tribe_lowest_unique(usable, tribe_of, seed_key)
+        shared = {n for n in usable.values() if n not in outcome["unique"]}
+        scores = {
+            aid: ("the lowest unique number" if aid == outcome["holder"] else "shared, knocked out" if n in shared else "unique, not the lowest")
+            for aid, n in usable.items()
+        }
+        holder = outcome["holder"]
+        headline = (
+            f"lowest unique number {outcome['lowest_unique']}, picked by {_agent_name(conn, holder)} of {tribe_of[holder]}"
+            if holder else "no number was picked by exactly one player"
+        )
+        prompt = strategy_games.tribe_lowest_unique_task(len(moves))
     else:
         rounds = [
             {aid: picks[i] for aid, picks in moves.items() if i < len(picks) and picks[i]}
@@ -3877,7 +3906,9 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
         outcome = strategy_games.minority(rounds, tribe_of, seed_key)
         scores = {aid: f"{outcome['points'].get(aid, 0)} of {outcome['picks_made'][aid]} in the minority" for aid in outcome["picks_made"]}
         headline = "; ".join(
-            f"round {i}: A {r['counts']['A']}, B {r['counts']['B']}" + (f", {r['minority']} the minority" if r["minority"] else ", level")
+            f"round {i}: A {r['counts']['A']}, B {r['counts']['B']}"
+            + (f", level, the draw gave {r['minority']} the point" if r.get("level") and r["minority"]
+               else f", {r['minority']} the minority" if r["minority"] else ", level")
             for i, r in enumerate(outcome["rounds"], start=1)
         )
         prompt = strategy_games.minority_task(len(moves), 1, [])
@@ -3885,7 +3916,7 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
     return _store_tribe_result(
         conn, round_number, f"tribe_{kind}", puzzle_id, outcome["winner"],
         {
-            "challenge": kind if kind == "minority" else "tribe_two_thirds",
+            "challenge": {"minority": "minority", "two_thirds": "tribe_two_thirds"}.get(kind, f"tribe_{kind}"),
             "entrants": sorted(moves),
             "member_moves": {tribe: {aid: move for aid, move in moves.items() if tribe_of[aid] == tribe} for tribe in tribes.TRIBES},
             **{k: v for k, v in outcome.items() if k != "winner"},
@@ -3905,6 +3936,8 @@ def _game_result_line(conn, result: dict[str, Any]) -> str:
         if kind == "tribe_two_thirds":
             mean = payload.get("mean_distance") or {}
             score = f"{payload.get('headline')}; average distance {won} {mean.get(won)}, {lost} {mean.get(lost)}"
+        elif kind == "tribe_lowest_unique":
+            score = str(payload.get("headline"))
         else:
             share = payload.get("tribe_share") or {}
             pct = {tribe: f"{round(100 * share[tribe])}%" if share.get(tribe) is not None else "no picks" for tribe in tribes.TRIBES}
@@ -3980,7 +4013,7 @@ def _challenge_intro_event(conn, round_number: int, turn_id: int) -> dict[str, A
         return _game_intro_event(conn, round_number, turn_id, individual, tribal=False)
     if individual:
         return _strategy_intro_event(conn, round_number, turn_id)
-    if _tribe_kind(conn, round_number) in ("two_thirds", "minority"):
+    if _tribe_kind(conn, round_number) in TRIBE_GAME_KINDS:
         return _game_intro_event(conn, round_number, turn_id, _tribe_kind(conn, round_number), tribal=True)
     ladder = _round_ladder(conn, round_number)
     active_names = ", ".join(agent["pseudonym"] for agent in _active_agent_rows(conn))
@@ -4130,12 +4163,22 @@ def _huddle_scene(conn, round_number: int, kind: str, tribe: str) -> str:
             "average wins immunity. The loser goes to council. This is your tribe's private huddle: agree how to play, "
             "and think about what the other tribe will pick. One line, under 50 words."
         )
+    if kind == "lowest_unique":
+        top = strategy_games.lowest_top(len(_game_players(conn, True)))
+        return (
+            f"Tribe challenge, {tribe} against {tribes.other_tribe(tribe)}: lowest unique number. Right after this "
+            f"huddle every player in both tribes privately picks a whole number from 1 to {top}; the lowest number "
+            "exactly one player picked wins immunity for that player's tribe. Two picks of the same number knock each "
+            "other out, a tribemate's too. The loser goes to council. This is your tribe's private huddle: agree who "
+            "picks what, and think about what the other tribe will pick. One line, under 50 words."
+        )
     if kind == "minority":
         return (
             f"Tribe challenge, {tribe} against {tribes.other_tribe(tribe)}: the minority game, "
             f"{strategy_games.MINORITY_ROUNDS} rounds. Right after this huddle, each round every player in both tribes "
-            "privately picks A or B; the side fewer players pick scores a point for each player on it, and the tribe "
-            "with the higher share of points wins immunity. The loser goes to council. This is your tribe's private "
+            "privately picks A or B; the side fewer players pick scores a point for each player on it (a level round "
+            "goes to a draw that picks the side that scores), and the tribe with the higher share of points wins "
+            "immunity. The loser goes to council. This is your tribe's private "
             "huddle: agree how to play, and think about what the other tribe will do. One line, under 50 words."
         )
     return (
@@ -4508,7 +4551,7 @@ def _challenge_attempt_events(conn, round_number: int, turn_id: int) -> list[dic
     if individual:
         return _strategy_attempt_events(conn, round_number, turn_id)
     tribe_kind = _tribe_kind(conn, round_number)
-    if tribe_kind in ("two_thirds", "minority"):
+    if tribe_kind in TRIBE_GAME_KINDS:
         _game_moves(conn, round_number, tribe_kind, tribal=True)
         return [_game_sealed_event(conn, round_number, turn_id, f"tribe_{tribe_kind}")]
     if tribe_kind == "relay":
@@ -5564,7 +5607,7 @@ def _ensure_challenge_result(conn, round_number: int) -> dict[str, Any]:
     if individual:
         return _strategy_result(conn, round_number)
     tribe_kind = _tribe_kind(conn, round_number)
-    if tribe_kind in ("two_thirds", "minority"):
+    if tribe_kind in TRIBE_GAME_KINDS:
         return _tribe_game_result(conn, round_number, tribe_kind)
     if tribe_kind == "relay":
         return _relay_result(conn, round_number)

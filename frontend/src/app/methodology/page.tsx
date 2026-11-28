@@ -361,6 +361,7 @@ function StepCard({ step, facts, report, n }: { step: Step; facts: Facts | null;
       {step.id === "challenge" ? (
         <>
           <PromptFold family="tribe_battlefields" facts={facts} label="The battlefields prompt and a real split" />
+          <PromptFold family="game_tribe_lowest_unique" facts={facts} label="The tribe lowest-unique-number prompt and a real pick" />
           <PromptFold family="game_two_thirds" facts={facts} label="The two-thirds prompt and a real pick" />
           <PromptFold family="game_minority" facts={facts} label="The minority-game prompt and a real pick" />
           <PromptFold family="strategy_pick" facts={facts} label="The lowest-unique-number prompt and a real pick" />
@@ -379,8 +380,8 @@ function ChallengeFacts({ facts }: { facts: Facts }) {
   if (!g || g.puzzles) return <PuzzleFacts facts={facts} />;
   const rows: [string, string, string, string][] = [
     ["Three battlefields", "tribes", `split ${g.points} points over ${g.fields} fields`, "the tribe's average split wins two fields; even: the tribe that agreed more"],
-    ["Two thirds of the average", "tribes", `a whole number, 0 to ${g.guess_top}`, "the tribe closer on average to two thirds of the average of every pick"],
-    ["The minority game", "tribes", `A or B, ${g.minority_rounds} rounds`, "the side fewer pick scores; the higher share of points wins"],
+    ["Lowest unique number", "tribes", "a whole number, 1 to twice the players", "the tribe holding the lowest number picked by one player only; none unique: a draw"],
+    ["The minority game", "tribes", `A or B, ${g.minority_rounds} rounds`, "the side fewer pick scores (level: a draw picks it); the higher share of points wins"],
     ["Lowest unique number", "after the merge", "a whole number, 1 to twice the players", "the lowest number picked by one player only; none unique: nobody"],
     ["Two thirds of the average", "after the merge", `a whole number, 0 to ${g.guess_top}`, "the pick closest to two thirds of the average"],
     ["Battlefields", "after the merge", `split ${g.points} points over ${g.fields} fields`, "most matches won against every other split; then more fields won"],

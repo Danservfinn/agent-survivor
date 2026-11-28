@@ -1,5 +1,5 @@
-"""Game-theory challenges (rules v35): every challenge is a game played
-against the other players, scored by code. No puzzles.
+"""Game-theory challenges (rules v35, changed in v36): every challenge is a
+game played against the other players, scored by code. No puzzles.
 
 Why: at the hardest ladder level the puzzles pushed models past what they
 could think through in one reply (Ling 3.0 Flash spent its whole 32,768-token
@@ -12,12 +12,16 @@ harder. Each is one short call per player (the minority game: three).
 Before the merge, tribe against tribe, in a rotation fixed by the seed:
 - battlefields: each member splits 12 points over fields A, B and C; the
   tribe's move is the average; two fields win (backend/tribe_challenge.py).
-- two_thirds: every player in both tribes picks 0-100; the target is two
-  thirds of the average of every pick; the tribe whose members are closer
-  to it on average wins.
+- lowest_unique: every player in both tribes picks a whole number from 1 to
+  twice the number of players; the tribe of the player who holds the lowest
+  number nobody else picked wins (v36; it replaced two thirds of the
+  average, where 10 of 11 players picked 0 in the first v35 season, so one
+  stray pick or the draw decided it).
 - minority: three rounds; each round every player picks A or B, and the
   side fewer players picked scores a point for each of its players; the
-  tribe with the higher share of points wins.
+  tribe with the higher share of points wins. A level round goes to a draw
+  fixed by the seed, which picks the side that scores (v36; 2 of 3 rounds
+  were level 5-5 in the first v35 season and scored nobody).
 
 After the merge, every player for itself, in a rotation fixed by the seed:
 - lowest_unique: the lowest number picked by exactly one player wins
@@ -45,7 +49,7 @@ from typing import Any
 from .tribes import EMBER, TIDE, TRIBES
 
 INDIVIDUAL_KINDS = ("lowest_unique", "two_thirds", "solo_battlefields")
-TRIBE_KINDS = ("battlefields", "two_thirds", "minority")
+TRIBE_KINDS = ("battlefields", "lowest_unique", "minority")
 
 GUESS_TOP = 100
 TARGET_SHARE = 2 / 3
@@ -211,12 +215,18 @@ def solo_battlefields(splits: dict[str, list[int]], seed_key: str) -> dict[str, 
 # ---------------------------------------------------------------- minority game
 
 
-def minority_side(sides: dict[str, str]) -> str | None:
-    """The side fewer players picked; None when level or nobody picked."""
+def minority_side(sides: dict[str, str], seed_key: str | None = None) -> str | None:
+    """The side fewer players picked. A level round goes to a draw fixed by
+    seed_key (rules v36); None when nobody picked, or level with no key."""
     counts = {side: sum(1 for s in sides.values() if s == side) for side in SIDES}
     if counts["A"] == counts["B"]:
-        return None
+        return draw(list(SIDES), seed_key) if seed_key is not None and counts["A"] else None
     return "A" if counts["A"] < counts["B"] else "B"
+
+
+def minority_round_key(seed_key: str, round_index: int) -> str:
+    """The draw key for one round's level split (round_index from 1)."""
+    return f"{seed_key}:round{round_index}"
 
 
 def minority(rounds: list[dict[str, str]], tribe_of: dict[str, str], seed_key: str) -> dict[str, Any]:
@@ -226,10 +236,10 @@ def minority(rounds: list[dict[str, str]], tribe_of: dict[str, str], seed_key: s
     points: dict[str, int] = {}
     picks_made: dict[str, int] = {}
     per_round = []
-    for sides in rounds:
-        winner_side = minority_side(sides)
+    for index, sides in enumerate(rounds, start=1):
+        winner_side = minority_side(sides, minority_round_key(seed_key, index))
         counts = {side: sum(1 for s in sides.values() if s == side) for side in SIDES}
-        per_round.append({"counts": counts, "minority": winner_side})
+        per_round.append({"counts": counts, "minority": winner_side, "level": counts["A"] == counts["B"] and bool(counts["A"])})
         for aid, side in sides.items():
             picks_made[aid] = picks_made.get(aid, 0) + 1
             points[aid] = points.get(aid, 0) + (1 if side == winner_side else 0)
@@ -246,6 +256,61 @@ def minority(rounds: list[dict[str, str]], tribe_of: dict[str, str], seed_key: s
     if share[EMBER] != share[TIDE]:
         return {**result, "winner": EMBER if share[EMBER] > share[TIDE] else TIDE, "decided_by": "a higher share of minority picks"}
     return {**result, "winner": draw(list(TRIBES), seed_key), "decided_by": "a draw of lots"}
+
+
+# ---------------------------------------------------------------- tribe lowest unique
+
+
+def lowest_top(players: int) -> int:
+    """Picks run from 1 to twice the number of players."""
+    return max(2, 2 * players)
+
+
+def clean_low_pick(raw: Any, top: int) -> int | None:
+    """A whole number from 1 to top, or None."""
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    if value != int(value):
+        return None
+    return int(value) if 1 <= value <= top else None
+
+
+def tribe_lowest_unique(picks: dict[str, int], tribe_of: dict[str, str], seed_key: str) -> dict[str, Any]:
+    """Tribes: the lowest number exactly one player picked wins for that
+    player's tribe. With no unique number, a tribe whose members made no
+    usable pick loses; otherwise the draw decides."""
+    counts: dict[int, int] = {}
+    for number in picks.values():
+        counts[number] = counts.get(number, 0) + 1
+    unique = sorted(n for n, c in counts.items() if c == 1)
+    result: dict[str, Any] = {"picks": dict(picks), "unique": unique, "lowest_unique": None, "holder": None}
+    if unique:
+        holder = next(aid for aid, n in picks.items() if n == unique[0])
+        return {**result, "lowest_unique": unique[0], "holder": holder, "winner": tribe_of[holder],
+                "decided_by": "the lowest unique number"}
+    picked = {tribe for aid, tribe in tribe_of.items() if aid in picks}
+    if len(picked) == 1:
+        return {**result, "winner": next(iter(picked)), "decided_by": "the other tribe made no usable pick"}
+    return {**result, "winner": draw(list(TRIBES), seed_key), "decided_by": "no unique number, a draw of lots"}
+
+
+def tribe_lowest_unique_task(players: int) -> str:
+    top = lowest_top(players)
+    return (
+        f"Tribe challenge, lowest unique number: each of the {players} players in both tribes secretly picks a whole "
+        f"number from 1 to {top}. The lowest number that exactly one player picked wins immunity for that player's "
+        "tribe; the other tribe goes to tribal council. Two picks of the same number knock each other out, your own "
+        "tribemates' as well. If no number is unique, a draw fixed by the season seed decides. Every pick is public "
+        f"afterwards. {TALK_LINE}"
+    )
+
+
+LOW_PICK_FIELDS = {
+    "pick": "your number, a whole number in the allowed range",
+    "why": "one private sentence: why this number",
+}
 
 
 # ---------------------------------------------------------------- tasks
@@ -285,13 +350,17 @@ def minority_task(players: int, round_index: int, earlier: list[dict[str, Any]])
         "in both tribes secretly picks A or B. The side fewer players pick wins the round, and every player on it "
         "scores a point; if the sides are level nobody scores. After each round everyone sees who picked what. The "
         "tribe with the higher share of points over its members' picks wins immunity after the last round; the "
-        f"other tribe goes to tribal council. A tie goes to a draw fixed by the season seed. {TALK_LINE}"
+        "other tribe goes to tribal council. If the sides are level, a draw fixed by the season seed picks the side "
+        f"that scores. A tie between the tribes goes to a draw fixed by the season seed too. {TALK_LINE}"
     ]
     for number, past in enumerate(earlier, start=1):
         counts = past["counts"]
         won = past["minority"]
         picks = ", ".join(f"{name} {side}" for name, side in sorted(past["picks"].items()))
-        verdict = f"{won} was the minority" if won else "the sides were level, nobody scored"
+        if past.get("level") and won:
+            verdict = f"the sides were level; the draw gave the point to {won}"
+        else:
+            verdict = f"{won} was the minority" if won else "the sides were level, nobody scored"
         lines.append(f"Round {number}: A {counts['A']}, B {counts['B']}; {verdict}. Picks: {picks}.")
     return "\n".join(lines)
 
@@ -318,10 +387,11 @@ def rules_lines() -> list[str]:
         "binds anyone to what was said.",
         "Before the merge the tribes play one of three games, in an order fixed by the season seed: three "
         f"battlefields (each member splits {POINTS} points over three fields; the tribe's move is the average; two "
-        "fields win), guess two thirds of the average (every player in both tribes picks 0 to 100; the tribe closer "
-        f"to two thirds of the average of every pick wins), and the minority game ({MINORITY_ROUNDS} rounds of A or B; "
-        "the side fewer players pick scores; the tribe with the higher share of points wins). The tribe that loses "
-        "goes to council.",
+        "fields win), lowest unique number (every player in both tribes picks a whole number from 1 to twice the "
+        "number of players; the tribe of the player holding the lowest number nobody else picked wins, so tribemates "
+        f"who pick the same number knock each other out), and the minority game ({MINORITY_ROUNDS} rounds of A or B; "
+        "the side fewer players pick scores, and a level round goes to a draw that picks the side that scores; the "
+        "tribe with the higher share of points wins). The tribe that loses goes to council.",
         "After the merge each player plays for individual immunity, in one of three games in an order fixed by the "
         "season seed: lowest unique number (each player picks a whole number from 1 to twice the number of players, "
         "and the lowest number picked by exactly one player wins immunity; if none is unique, nobody is immune), "
@@ -366,7 +436,7 @@ def challenge_shares(challenge_type: str, payload: dict[str, Any]) -> dict[str, 
     elif kind == "minority":
         made = payload.get("picks_made") or {}
         keys = {aid: p / made[aid] for aid, p in (payload.get("points") or {}).items() if made.get(aid)}
-    elif kind == "lowest_unique" or challenge_type == "lowest_unique":
+    elif kind in ("lowest_unique", "tribe_lowest_unique") or challenge_type in ("lowest_unique", "tribe_lowest_unique"):
         picks = payload.get("picks") or {}
         counts: dict[Any, int] = {}
         for number in picks.values():

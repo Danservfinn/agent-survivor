@@ -52,14 +52,18 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.says_one_group("there are no tribes")
 
     def test_the_three_tribe_games(self) -> None:
-        self.assertEqual(sorted(tribe_challenge.kinds()), ["battlefields", "minority", "two_thirds"])
+        self.assertEqual(sorted(tribe_challenge.kinds()), ["battlefields", "lowest_unique", "minority"])
         self.assertEqual((tribe_challenge.POINTS, tribe_challenge.FIELDS), (12, 3))
         self.assertEqual((strategy_games.POINTS, strategy_games.FIELDS), (12, 3))
         self.says("each member splits 12 points over three fields; the tribe's move is the average; two fields win")
-        self.assertEqual((strategy_games.GUESS_TOP, strategy_games.TARGET_SHARE), (100, 2 / 3))
-        self.says("every player in both tribes picks 0 to 100; the tribe closer to two thirds of the average of every pick wins")
+        # rules v36: tribe lowest unique number, picks 1 to twice the players
+        self.assertEqual(strategy_games.lowest_top(12), 24)
+        self.says("every player in both tribes picks a whole number from 1 to twice the number of players; the tribe of "
+                  "the player holding the lowest number nobody else picked wins")
+        self.assertNotIn("the tribe closer to two thirds", self.rules)
         self.assertEqual(strategy_games.MINORITY_ROUNDS, 3)
-        self.says("the minority game (3 rounds of A or B; the side fewer players pick scores")
+        self.says("the minority game (3 rounds of A or B; the side fewer players pick scores, and a level round goes to "
+                  "a draw that picks the side that scores")
         self.says("There is no individual immunity before the merge")
         self.says("there are no puzzles")
         self.assertNotIn("puzzle solved", self.rules)

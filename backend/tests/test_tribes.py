@@ -321,7 +321,7 @@ class SeasonTest(unittest.TestCase):
 
     def test_all_three_tribe_games_are_played_with_no_puzzle(self) -> None:
         kinds = {r[0] for r in self.conn.execute("SELECT challenge_type FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")}
-        self.assertEqual(kinds, {"tribe_two_thirds", "tribe_minority", "tribe_battlefields"})
+        self.assertEqual(kinds, {"tribe_lowest_unique", "tribe_minority", "tribe_battlefields"})
         # every tribe game opens with a huddle in each tribe
         huddled = {r[0] for r in self.conn.execute("SELECT DISTINCT round FROM StoryEvents WHERE kind = 'tribe_huddle'")}
         tribal = {r[0] for r in self.conn.execute("SELECT round FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")}
@@ -332,6 +332,18 @@ class SeasonTest(unittest.TestCase):
         kinds_stored = {r[0] for r in self.conn.execute("SELECT DISTINCT kind FROM TribeMoves WHERE round = ?", (minority["round"],))}
         self.assertEqual(kinds_stored, {"minority:1", "minority:2", "minority:3"})
         self.assertEqual(len(json.loads(minority["result_payload"])["rounds"]), 3)
+        # rules v36: tribe lowest unique number, picks from 1 to twice the players
+        low = self.conn.execute(
+            "SELECT round, winning_tribe_id, result_payload FROM ChallengeResults WHERE challenge_type = 'tribe_lowest_unique'"
+        ).fetchone()
+        payload = json.loads(low["result_payload"])
+        top = 2 * len(payload["entrants"])
+        self.assertTrue(all(1 <= n <= top for n in payload["picks"].values()))
+        if payload["holder"]:
+            holder_tribe = self.conn.execute(
+                "SELECT tribe FROM TribeRounds WHERE round = ? AND agent_id = ?", (low["round"], payload["holder"])
+            ).fetchone()[0]
+            self.assertEqual(low["winning_tribe_id"], holder_tribe)
 
     def test_the_jury_is_the_players_voted_out_after_the_merge(self) -> None:
         merged_after = self.conn.execute("SELECT round FROM TribeEvents WHERE kind = 'merge'").fetchone()[0]
