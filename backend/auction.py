@@ -3,7 +3,7 @@ round with three players gone. Each player bids sealed amounts of its tokens
 on three items. Highest bid wins an item; a tie means nobody gets it.
 
 Tokens: TOKENS_PER_ROUND for every round the player has played, plus one per
-puzzle it solved. They have no other use, so the whole game is how a player
+puzzle it solved (seasons before rules v35, which have puzzles). They have no other use, so the whole game is how a player
 splits them across the items.
 
 Items:
@@ -19,6 +19,7 @@ import json
 from typing import Any
 
 from .llm_config import advantages_enabled
+from .strategy_games import puzzles_enabled
 
 TOKENS_PER_ROUND = 3
 PLAYERS_GONE_BEFORE_AUCTION = 3
@@ -136,8 +137,9 @@ def your_advantages(conn, agent_id: str, round_number: int, first_round: int) ->
         when = "at the merge" if tribes.events(conn, "draw") else f"when {cast - PLAYERS_GONE_BEFORE_AUCTION} players remain"
         entry["auction"] = (
             f"Once, {when}, everyone bids tokens in a sealed "
-            f"auction for: {'; '.join(ITEMS.values())}. You earn {TOKENS_PER_ROUND} tokens a round and 1 per "
-            "puzzle solved. Highest bid wins; a tie wins nothing."
+            f"auction for: {'; '.join(ITEMS.values())}. You earn {TOKENS_PER_ROUND} tokens a round"
+            + ("" if not puzzles_enabled() else " and 1 per puzzle solved")
+            + ". Highest bid wins; a tie wins nothing."
         )
     if held:
         entry["held"] = held

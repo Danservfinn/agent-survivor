@@ -5,6 +5,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, CAMP_LABEL, Campfire, CirclePlayer, FIRE_CIRCLE, FIRE_FINALE, H, JURY_BOX, Point, TRIBE_COLOR, Torch, W, campLayout, juryLines, seatLayout, seatScale } from "./season-circle";
 import { orgColor } from "./score-table";
 
+// the games since rules v35 (backend/strategy_games.py)
+const GAME_WORDS: Record<string, string> = {
+  two_thirds: "guess two thirds of the average, closest pick wins",
+  solo_battlefields: "battlefields, each split of 12 points against every other",
+  tribe_two_thirds: "guess two thirds of the average, the tribe closer on average wins",
+  tribe_minority: "the minority game, three rounds of A or B",
+};
+
 /* ---------------------------------------------------------------- data */
 
 /** The parts of the season report (/api/live-season/report) the stage plays. */
@@ -30,6 +38,9 @@ export type StageReport = {
       immunity_ids: string[];
       relay?: Record<string, { agent_id: string; correct: boolean; seconds: number }[]> | null;
       member_splits?: Record<string, Record<string, number[] | null>> | null;
+      // a game since rules v35: every player's move and how it scored
+      board?: { agent_id: string; tribe: string | null; move: string; result: string }[] | null;
+      headline?: string | null;
     } | null;
     idol: { giver_id: string | null; recipient_id: string | null } | null;
     talks: { kind: string; participants: string[]; lines: { agent_id: string | null; text: string }[] }[];
@@ -134,7 +145,17 @@ export function buildBeats(report: StageReport): Beat[] {
       ms: 2800,
     });
 
-    if (r.challenge && tribal) {
+    if (r.challenge?.board) {
+      const badges: Record<string, string> = {};
+      r.challenge.board.forEach((b) => (badges[b.agent_id] = b.move));
+      const what = GAME_WORDS[r.challenge.type ?? ""] ?? "a game against the other players";
+      const caption = tribal?.winning_tribe
+        ? `Tribe challenge: ${what}. ${tribal.winning_tribe} wins immunity, decided by ${tribal.decided_by ?? "the game"}. ${tribal.losing_tribe} goes to council and must vote one of its own out.`
+        : immune.length
+          ? `The challenge: ${what}. ${list(immune)} wins and can't be voted out this round.`
+          : `The challenge: ${what}. Nobody wins, so nobody is safe this round.`;
+      beats.push({ ...base, kind: "challenge", label: tribal ? "Tribe challenge" : "Challenge", caption, quotes: [], badges, immune, ms: tribal ? 5200 : 3600 });
+    } else if (r.challenge && tribal) {
       const badges: Record<string, string> = {};
       const kind = r.challenge.type;
       r.challenge.standings.forEach((s) => {

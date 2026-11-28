@@ -305,7 +305,9 @@ class IdolGiftTest(_SeasonDb):
 # These tests step through the one-group game from round 1 (no tribes). That
 # mode still exists behind SURVIVOR_TRIBES; the tribe game is covered in
 # test_tribes.py and test_tribe_challenges.py.
-_ONE_GROUP = patch.dict(os.environ, {"SURVIVOR_TRIBES": "0"})
+# and on the puzzle schedule from before rules v35 (SURVIVOR_PUZZLES), which
+# replays and these step-through checks still use
+_ONE_GROUP = patch.dict(os.environ, {"SURVIVOR_TRIBES": "0", "SURVIVOR_PUZZLES": "1"})
 
 
 def setUpModule() -> None:

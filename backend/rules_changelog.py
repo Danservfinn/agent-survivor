@@ -384,6 +384,20 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "b049a11d74271419",
     },
+    {
+        "version": 35,
+        "since": "2026-11-27T23:51",
+        "title": "Games, not puzzles",
+        "changes": [
+            "Every challenge is a game against the other players, scored by code; there are no puzzles. Moves are sealed and public with the result, and players may talk a game over beforehand without anything binding them.",
+            "Before the merge the tribes play, in an order fixed by the season seed: three battlefields (unchanged), guess two thirds of the average (every player in both tribes picks 0 to 100; the tribe closer on average to two thirds of the average of every pick wins) and the minority game (three rounds of A or B; the side fewer players pick scores; the tribe with the higher share of points wins). Each opens with a private huddle in each tribe. The tribe puzzle ladder and the relay are gone.",
+            "After the merge, in an order fixed by the seed: lowest unique number (as before, now one round in three), guess two thirds of the average (closest pick wins) and battlefields (each player's split of 12 points against every other player's; most matches won wins, then more fields won). The puzzle ladder is gone.",
+            "A tie a game's own rule leaves goes to a draw fixed by the seed; a move that breaks a game's rules does not play. Auction tokens are 3 a round (no puzzles to earn more by).",
+            "Survivor Index v8: the challenge part is a player's mean standing across the challenges it played, from 1 for the best move by the game's own measure to 0 for the worst or no usable move. Puzzle rounds of earlier seasons rank by puzzles right, so every season is scored the same way.",
+            "Why: at the hardest level the puzzles pushed models past what they could think through in one reply (Ling 3.0 Flash spent its whole 32,768-token output three times; Gemma 4 26B and Nemotron 3.5 Super each used all 97,500 tokens of room). In these games the best move depends on what the others do, and each takes one short reply.",
+        ],
+        "fingerprint": "f3302b5e12ba9fc7",
+    },
 ]
 
 

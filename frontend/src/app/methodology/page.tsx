@@ -16,6 +16,15 @@ type Facts = {
   switches: Record<string, boolean | string>;
   roster: { name: string; players: number; models: { model: string; model_id: string }[]; aliases: string[] };
   challenge: { puzzles_per_round: number; tiers: string[]; levels: string[][]; rung_weights: number[]; first_level: number };
+  games?: {
+    puzzles: boolean;
+    tribe_kinds: string[];
+    individual_kinds: string[];
+    guess_top: number;
+    points: number;
+    fields: number;
+    minority_rounds: number;
+  };
   strategy?: { every: number; first_round: number; highest_pick: { players: number; top: number }; top_per_player: number };
   idols: { gift_rounds: number; expires_at_players: number; search_from_round: number; hidden_chance: number };
   tribes: { names: string[]; size: number; merge_at_players: number; jurors: number; tribe_councils: number };
@@ -89,6 +98,7 @@ type Step = {
 
 /* every part an index version has used; a season shows the ones its weights name */
 const ALL_PARTS: [string, string][] = [
+  ["challenge_standing", "Challenge"],
   ["challenge_accuracy", "Challenge"],
   ["vote_participation", "Voting"],
   ["strategic_score", "Strategy"],
@@ -348,14 +358,69 @@ function StepCard({ step, facts, report, n }: { step: Step; facts: Facts | null;
         </figure>
       ) : null}
       <Rules facts={facts} phrases={step.rules} />
-      <PromptFold family={step.family} facts={facts} label={step.id === "challenge" ? "The puzzle prompt and a real reply" : undefined} />
-      {step.id === "challenge" ? <PromptFold family="strategy_pick" facts={facts} label="The strategy-game prompt and a real pick" /> : null}
+      {step.id === "challenge" ? (
+        <>
+          <PromptFold family="tribe_battlefields" facts={facts} label="The battlefields prompt and a real split" />
+          <PromptFold family="game_two_thirds" facts={facts} label="The two-thirds prompt and a real pick" />
+          <PromptFold family="game_minority" facts={facts} label="The minority-game prompt and a real pick" />
+          <PromptFold family="strategy_pick" facts={facts} label="The lowest-unique-number prompt and a real pick" />
+          <PromptFold family="game_battlefields" facts={facts} label="The individual battlefields prompt and a real split" />
+        </>
+      ) : (
+        <PromptFold family={step.family} facts={facts} />
+      )}
       <Builders facts={facts} kind={step.replyKind} />
     </li>
   );
 }
 
 function ChallengeFacts({ facts }: { facts: Facts }) {
+  const g = facts.games;
+  if (!g || g.puzzles) return <PuzzleFacts facts={facts} />;
+  const rows: [string, string, string, string][] = [
+    ["Three battlefields", "tribes", `split ${g.points} points over ${g.fields} fields`, "the tribe's average split wins two fields; even: the tribe that agreed more"],
+    ["Two thirds of the average", "tribes", `a whole number, 0 to ${g.guess_top}`, "the tribe closer on average to two thirds of the average of every pick"],
+    ["The minority game", "tribes", `A or B, ${g.minority_rounds} rounds`, "the side fewer pick scores; the higher share of points wins"],
+    ["Lowest unique number", "after the merge", "a whole number, 1 to twice the players", "the lowest number picked by one player only; none unique: nobody"],
+    ["Two thirds of the average", "after the merge", `a whole number, 0 to ${g.guess_top}`, "the pick closest to two thirds of the average"],
+    ["Battlefields", "after the merge", `split ${g.points} points over ${g.fields} fields`, "most matches won against every other split; then more fields won"],
+  ];
+  return (
+    <details className="more meth-fold">
+      <summary>The six games, in numbers</summary>
+      <div className="bench-table-wrap">
+        <table className="bench-table">
+          <thead>
+            <tr>
+              <th>game</th>
+              <th>when</th>
+              <th>the move</th>
+              <th>who wins</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i}>
+                {row.map((cell, j) => (
+                  <td key={j}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="card-sub">
+        Each season plays the three tribe games, then the three individual games, in turn, in an order the season seed
+        fixes. Every tie left after a game&apos;s own rule goes to a draw fixed by the seed. In the Survivor Index a
+        player&apos;s challenge part is its mean standing across the games it played: 100% for the best move by the
+        game&apos;s own measure, 0 for the worst or for a move that broke the rules.
+      </p>
+    </details>
+  );
+}
+
+/* the puzzle ladder, for the schedule before rules v35 */
+function PuzzleFacts({ facts }: { facts: Facts }) {
   const c = facts.challenge;
   return (
     <details className="more meth-fold">
@@ -635,8 +700,8 @@ export default function MethodologyPage() {
                 model that fails to answer stays silent.
               </li>
               <li>
-                <b>Moves are checked against the record.</b> Promises are compared with the votes cast, puzzle answers
-                are graded by code, and the jury reads a record taken from the game&apos;s tables.
+                <b>Moves are checked against the record.</b> Promises are compared with the votes cast, challenge moves
+                are scored by code, and the jury reads a record taken from the game&apos;s tables.
               </li>
               <li>
                 <b>A jury of the players voted out after the merge picks the winner</b> from the final three.
@@ -768,10 +833,11 @@ export default function MethodologyPage() {
             <h3>Other kinds of call</h3>
             <ul className="terms">
               <li>
-                <b>Puzzles</b>
+                <b>Puzzles (seasons before rules v35)</b>
                 <span>
-                  The five puzzles, how this challenge is scored, and only the parts of the record that bear on how to
-                  play it:{" "}
+                  A challenge move since rules v35 is a private call like a plan, with the game&apos;s rules in full.
+                  Earlier seasons also had puzzle calls: the five puzzles, how the challenge was scored, and only the
+                  parts of the record that bear on how to play it:{" "}
                   {(facts?.prompt?.challenge_context ?? [])
                     .map((k) => CONTEXT_NAMES[k] ?? k.replace(/_/g, " "))
                     .join(", ")}
@@ -861,9 +927,8 @@ export default function MethodologyPage() {
                   <b>Same thinking</b>
                   <span>
                     Every call asks for {facts.fairness.reasoning_effort} reasoning effort, with{" "}
-                    {facts.fairness.reasoning_headroom_tokens.toLocaleString()} extra tokens of room for it (
-                    {(facts.fairness.challenge_reasoning_headroom_tokens ?? 96000).toLocaleString()} for a puzzle call),
-                    and the reasoning stays hidden. Each model&apos;s room is capped only by its own output limit. A call that
+                    {facts.fairness.reasoning_headroom_tokens.toLocaleString()} extra tokens of room for it, and the
+                    reasoning stays hidden. Each model&apos;s room is capped only by its own output limit. A call that
                     comes back empty is retried with twice the room, then once with reasoning off (or, for a model that
                     requires reasoning, at low effort).
                   </span>
@@ -875,9 +940,8 @@ export default function MethodologyPage() {
                     ), at full or 8-bit precision only ({facts.fairness.precisions.filter((p) => p !== "unknown").join(", ")}
                     ), because lower-precision versions can reason worse and slow providers stretch a season. Answer
                     time decides nothing: every challenge waits for every answer. Every call that asks for JSON is sent
-                    with a strict schema: each key of its reply required, no other key, and each value typed (a puzzle
-                    call also requires an answer to every puzzle, and a vote, promise or invitation can name only a
-                    player the step allows), only to providers that honour it, so a reply arrives readable and whole; no fixed
+                    with a strict schema: each key of its reply required, no other key, and each value typed (a vote,
+                    promise or invitation can name only a player the step allows), only to providers that honour it, so a reply arrives readable and whole; no fixed
                     temperature is set, so each model samples at its own default. JSON mode and schemas are not
                     required: the engine checks every reply itself, so a model whose providers offer neither plays
                     on equal terms. A model enters through the same check: twelve real prompts, one for each kind

@@ -13,6 +13,9 @@ export type ScoreRow = {
   challenge_accuracy: number;
   challenge_correct: number;
   challenge_attempts: number;
+  // Survivor Index v8: mean standing (0 to 1) in the challenges played
+  challenges_played?: number;
+  challenge_standing?: number;
   median_response_ms: number | null;
   votes_cast: number;
   votes_received: number;
@@ -73,7 +76,8 @@ export function ScoreTable({
   const [full, setFull] = useState(false);
   const sorted = [...rows].sort((a, b) => a.place - b.place);
   const hasPredictions = rows.some((r) => r.prediction_accuracy != null);
-  const accuracy = (r: ScoreRow) => (r.challenge_attempts ? r.challenge_accuracy : null);
+  // standing in the challenges played (v8); puzzles right in seasons that had them
+  const accuracy = (r: ScoreRow) => (r.challenges_played ? (r.challenge_standing ?? null) : r.challenge_attempts ? r.challenge_accuracy : null);
   const shadeIndex = shader(rows.map((r) => r.survivor_index));
   const shadeAcc = shader(rows.map(accuracy));
   const shadePred = shader(rows.map((r) => r.prediction_accuracy ?? null));
@@ -86,7 +90,7 @@ export function ScoreTable({
               <th>Finish</th>
               <th>Model</th>
               <th className="num">Score</th>
-              {full && <th className="num">Puzzles solved</th>}
+              {full && <th className="num">Challenge standing</th>}
               {full && <th className="num">Votes cast / received</th>}
               {full && hasPredictions && <th className="num">Guessed votes right</th>}
               {full && <th className="num">Answer time</th>}
@@ -112,7 +116,7 @@ export function ScoreTable({
                 <td className={`num idx ${shadeIndex(r.survivor_index) ?? ""}`}>{Math.round(r.survivor_index)}</td>
                 {full && (
                   <td className={`num ${shadeAcc(accuracy(r)) ?? ""}`}>
-                    {r.challenge_attempts ? `${r.challenge_correct} of ${r.challenge_attempts}` : "–"}
+                    {accuracy(r) == null ? "–" : `${Math.round((accuracy(r) ?? 0) * 100)}%`}
                   </td>
                 )}
                 {full && (

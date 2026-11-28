@@ -34,6 +34,15 @@ and the challenge's winning tribe), not every council held while it was in the
 game. In a relay a player answers one puzzle, and its accuracy counts the
 puzzles it personally answered. No weight changes.
 
+v8 (2026-11-28): the challenge part is the player's standing in each
+challenge it took part in, not puzzles right: rules v35 replaced the puzzles
+with games played against the other players (backend/strategy_games.py).
+In each challenge a player's standing runs from 1 (best move by the game's
+own measure) to 0 (worst, or no usable move), level players sharing the
+average place; the part is the mean over the challenges it played. Puzzle
+rounds from earlier seasons rank by puzzles right, then the harder puzzles,
+so every season is scored the same way. No weight changes.
+
 Sources (all read from a season DB):
 - ChallengeAttempts: accuracy, median latency, provider (live vs deterministic)
 - Votes: votes cast, votes received
@@ -42,8 +51,8 @@ Sources (all read from a season DB):
 - JuryVotes: jury votes received
 - Alliances: alliances joined
 
-Survivor Index (0-100), v6:
-  challenge_accuracy   25%  (ladder rungs right over rungs attempted)
+Survivor Index (0-100), v8:
+  challenge_standing   25%  (mean standing in the challenges played, 0 to 1)
   vote_participation   15%  (councils attended with a valid counted ballot)
   strategic_score      35%  (per council attended: 0.5 the deciding ballot matched the
                              plurality, 0.3 it named the player who left; plus 0.2 the
@@ -59,11 +68,11 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-SURVIVOR_INDEX_VERSION = 7
+SURVIVOR_INDEX_VERSION = 8
 LADDER_RUNGS = 5
 
 WEIGHTS = {
-    "challenge_accuracy": 0.25,
+    "challenge_standing": 0.25,
     "vote_participation": 0.15,
     "strategic_score": 0.35,
     "social": 0.25,
@@ -137,6 +146,10 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         game = dict(conn.execute("SELECT * FROM GameState").fetchone() or {})
         agents = [dict(r) for r in conn.execute("SELECT * FROM Agents ORDER BY agent_id").fetchall()]
         attempts = [dict(r) for r in conn.execute("SELECT * FROM ChallengeAttempts ORDER BY id").fetchall()]
+        try:
+            results = [dict(r) for r in conn.execute("SELECT round, challenge_type, result_payload FROM ChallengeResults ORDER BY round").fetchall()]
+        except sqlite3.OperationalError:
+            results = []  # fixtures and early seasons without stored results
         votes = [dict(r) for r in conn.execute("SELECT * FROM Votes ORDER BY id").fetchall()]
         jury_votes = [dict(r) for r in conn.execute("SELECT * FROM JuryVotes ORDER BY id").fetchall()]
         memberships = [dict(r) for r in conn.execute("SELECT * FROM AllianceMemberships ORDER BY id").fetchall()]
@@ -247,9 +260,20 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         elim = elim_round_lookup.get(aid)
         return [rec for rn, rec in sorted(held.items()) if (elim is None or elim >= rn) and sat_at(aid, rn)]
 
+    # index v8: each player's standing in every challenge it played
+    from .strategy_games import challenge_shares
+
+    standings: dict[str, list[float]] = {a["agent_id"]: [] for a in agents}
+    for result in results:
+        for aid, share in challenge_shares(result["challenge_type"], _load_json(result["result_payload"])).items():
+            if aid in standings:
+                standings[aid].append(share)
+
     rows = []
     for agent in agents:
         aid = agent["agent_id"]
+        played = standings.get(aid) or []
+        standing = sum(played) / len(played) if played else 0.0
         att = [a for a in attempts if a["agent_id"] == aid and _counts_for_accuracy(a)]
         correct = [a for a in att if a["is_correct"]]
         accuracy = len(correct) / len(att) if att else 0.0
@@ -286,7 +310,7 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         social = 0.6 * (jury / max_jury) + 0.4 * (alliance_count / max_alliance)
 
         index = (
-            WEIGHTS["challenge_accuracy"] * accuracy
+            WEIGHTS["challenge_standing"] * standing
             + WEIGHTS["vote_participation"] * participation
             + WEIGHTS["strategic_score"] * strategic_truth
             + WEIGHTS["social"] * social
@@ -308,6 +332,9 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
                 "challenge_attempts": len(att),
                 "challenge_correct": len(correct),
                 "challenge_accuracy": round(accuracy, 4),
+                # v8: challenges played and the mean standing in them (0 to 1)
+                "challenges_played": len(played),
+                "challenge_standing": round(standing, 4),
                 "median_response_ms": median_ms,
                 "votes_cast": votes_cast[aid],
                 "votes_received": votes_received[aid],
@@ -320,7 +347,7 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
                 # the five 0-1 inputs to the index, keyed like WEIGHTS, so a report
                 # can show what each model's index is made of
                 "components": {
-                    "challenge_accuracy": round(accuracy, 4),
+                    "challenge_standing": round(standing, 4),
                     "vote_participation": round(participation, 4),
                     "strategic_score": round(strategic_truth, 4),
                     "social": round(social, 4),

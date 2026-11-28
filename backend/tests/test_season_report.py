@@ -106,15 +106,15 @@ class SeasonReportTest(unittest.TestCase):
             self.assertNotIn("agent", str(r["round"]))
             self.assertEqual(sum(r["tally"].values()), len([v for v in r["votes"] if not v["revote"] and v["voter_id"] != "host"]))
 
-    def test_challenge_standings_match_recorded_scores(self) -> None:
-        # the first round in which every player answered the ladder (tribe against tribe, or alone)
-        first = next(r for r in self.report["rounds"] if r["challenge"]["type"] in ("tribe_ladder", "ladder"))
-        self.assertEqual(len(first["challenge"]["difficulties"]), 5)
-        row = self.conn.execute("SELECT result_payload FROM ChallengeResults WHERE round = ?", (first["round"],)).fetchone()
-        scores = json.loads(row["result_payload"])["scores"]
-        for standing in first["challenge"]["standings"]:
-            self.assertEqual(standing["correct"], scores[standing["agent_id"]]["correct"])
-            self.assertEqual(sum(standing["rungs"]), standing["correct"])
+    def test_every_game_shows_each_players_move(self) -> None:
+        # rules v35: a game's board lists every player in it, with its move and result
+        games = [r for r in self.report["rounds"] if r["challenge"] and r["challenge"].get("board") is not None]
+        self.assertTrue(games)
+        for r in games:
+            row = self.conn.execute("SELECT result_payload FROM ChallengeResults WHERE round = ?", (r["round"],)).fetchone()
+            entrants = json.loads(row["result_payload"])["entrants"]
+            self.assertEqual(sorted(b["agent_id"] for b in r["challenge"]["board"]), sorted(entrants))
+            self.assertTrue(all(b["move"] and b["result"] for b in r["challenge"]["board"]))
 
     def test_tribe_rounds_say_who_was_where_and_who_went_to_council(self) -> None:
         rounds = self.report["rounds"]
@@ -129,7 +129,7 @@ class SeasonReportTest(unittest.TestCase):
             # only the losing tribe votes, and only for one of its own
             self.assertTrue({v["voter_id"] for v in r["votes"]} <= council)
             self.assertIn(r["eliminated_id"], council)
-        self.assertEqual({r["challenge"]["type"] for r in tribal}, {"tribe_ladder", "tribe_relay", "tribe_battlefields"})
+        self.assertLessEqual({r["challenge"]["type"] for r in tribal}, {"tribe_two_thirds", "tribe_minority", "tribe_battlefields"})
         self.assertEqual([c["kind"] for c in tribal[-1]["tribes"]["after"]][-1], "merge")
         for r in rounds[len(tribal):]:
             self.assertFalse(r["tribes"] and r["tribes"]["tribal"])

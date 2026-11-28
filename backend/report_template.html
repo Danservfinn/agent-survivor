@@ -641,13 +641,20 @@ function hero() {
 var hasPred = M.some(function (m) { return m.prediction_accuracy != null; });
 var hasProm = M.some(function (m) { return m.promises_made; });
 var hasCost = M.some(function (m) { return m.est_cost_per_round_usd != null; });
+// the games since rules v35 (backend/strategy_games.py)
+var GAME_NAMES = {
+  two_thirds: "guess two thirds of the average, closest pick wins",
+  solo_battlefields: "battlefields, every split of 12 points against every other",
+  tribe_two_thirds: "guess two thirds of the average, the tribe closer on average wins",
+  tribe_minority: "the minority game, three rounds of A or B"
+};
 var COST_WORD = S.cost_basis === "measured" ? "Cost" : "Est. cost";
 var hasTime = M.some(function (m) { return m.median_response_ms != null; });
 var COLS = [
   { g: "Result", k: "survivor_index", def: "Survivor Index", label: "Survivor Index", unit: "0 to 100", get: function (m) { return m.survivor_index; }, fmt: f1, cls: "idx" },
   { g: "Result", k: "place", def: "Place", label: "Place", unit: "of " + M.length, get: function (m) { return m.place_known ? m.place : null; }, fmt: String, low: true },
   { g: "Result", k: "jury", label: "Jury votes", get: function (m) { return m.jury_votes; }, fmt: String },
-  { g: "Challenge", k: "acc", def: "Challenge", show: function (m) { return ratio(m.challenge_correct, m.challenge_attempts); }, label: "Puzzles right", unit: "share", get: function (m) { return m.challenge_attempts ? m.challenge_accuracy : null; }, fmt: pct, tip: function (m) { return frac(m.challenge_correct, m.challenge_attempts) + " puzzles"; } },
+  { g: "Challenge", k: "acc", def: "Challenge", label: "Challenge standing", unit: "mean, 0 to 100%", get: function (m) { return m.challenges_played ? m.challenge_standing : null; }, fmt: pct, tip: function (m) { return m.challenges_played + " challenges played" + (m.challenge_attempts ? "; " + frac(m.challenge_correct, m.challenge_attempts) + " puzzles right" : ""); } },
   { g: "Challenge", k: "imm", label: "Immunity", unit: "wins", get: function (m) { return m.immunity_wins; }, fmt: String },
   hasTime ? { g: "Challenge", k: "ms", label: "Answer time", unit: "median s", get: function (m) { return m.median_response_ms == null ? null : m.median_response_ms / 1000; }, fmt: f1, low: true } : null,
   { g: "Votes", k: "with", def: "Voted with outcome", show: function (m) { return ratio(m.voted_with_outcome, m.votes_decided); }, label: "Voted with outcome", unit: "share of councils", get: function (m) { return m.with_outcome_rate; }, fmt: pct, tip: function (m) { return m.voted_with_outcome + " of " + m.votes_decided + " councils"; } },
@@ -784,11 +791,11 @@ function modelDetail(m) {
   if (m.model_id) facts.push(["Model id", m.model_id]);
   var dl = h("dl", { class: "kv" });
   facts.forEach(function (f) { dl.appendChild(h("div", null, h("dt", { text: f[0] }), h("dd", { text: String(f[1]) }))); });
-  var tbl = h("table", { class: "mini" }, h("thead", null, h("tr", null, ["Round", "Puzzles", "Voted for", "With outcome", "Votes against"].map(function (t) { return h("th", { text: t }); }))),
+  var tbl = h("table", { class: "mini" }, h("thead", null, h("tr", null, ["Round", "Challenge", "Voted for", "With outcome", "Votes against"].map(function (t) { return h("th", { text: t }); }))),
     h("tbody", null, m.per_round.map(function (r) {
       return h("tr", null,
         h("td", { class: "num", text: "R" + r.round }),
-        h("td", { class: "num", text: (r.challenge_of ? r.challenge_correct + "/" + r.challenge_of : "–") + (r.immune ? " · immune" : "") }),
+        h("td", { class: "num", text: (r.challenge_move != null ? r.challenge_move : r.challenge_of ? r.challenge_correct + "/" + r.challenge_of : "–") + (r.immune ? " · immune" : "") }),
         h("td", { text: r.voted_id ? nm(r.voted_id) : "–" }),
         h("td", { class: r.with_outcome ? "yes" : "no", text: r.voted_id ? (r.with_outcome ? "yes" : "no") : "–" }),
         h("td", { class: "num", text: r.votes_against + (r.eliminated ? " · out" : "") }));
@@ -937,7 +944,7 @@ function tribeAfter(r) {
 function ladder() {
   var rounds = D.rounds.filter(function (r) { return r.challenge; });
   var card = h("div", { class: "card card-pad" }, h("h3", { text: "Challenge record" }),
-    h("p", { class: "card-sub", text: "Puzzles answered right in each round's challenge. In a relay, ✓ or · for the one puzzle a model ran and – if it sat out; in three battlefields, its split of 12 points; in a strategy round (#), the number the model picked, where the lowest number nobody else picked won. A dark outline marks the immunity winner; a red underline marks the round a model was voted out." }));
+    h("p", { class: "card-sub", text: "Each round's challenge. In a game (seasons since rules v35) the cell is the model's move: a number picked, a split of 12 points over fields A, B and C, or its A or B picks in the minority game; hover for how it scored. The last column is the model's mean standing across the challenges it played. In seasons with puzzles: puzzles answered right; in a relay, ✓ or · for the one puzzle a model ran and – if it sat out; in three battlefields, its split of 12 points; in a strategy round (#), the number the model picked, where the lowest number nobody else picked won. A dark outline marks the immunity winner; a red underline marks the round a model was voted out." }));
   if (!rounds.length) return add(card, [h("div", { class: "empty", text: "No challenge was recorded." })]);
   var order = M.slice().sort(byPlace);
   var table = h("table", { class: "heat", "aria-label": "Challenge record: puzzles answered right by each model in each round" }, h("thead", null, h("tr", null, h("th"), rounds.map(function (r) { return h("th", { text: "R" + r.round }); }), h("th", { text: "all" }))));
@@ -945,6 +952,15 @@ function ladder() {
   order.forEach(function (m) {
     var tr = h("tr", null, h("th", { text: m.model }));
     rounds.forEach(function (r) {
+      if (r.challenge.board) {
+        var mv = r.challenge.board.filter(function (x) { return x.agent_id === m.agent_id; })[0];
+        if (!mv) { tr.appendChild(h("td", { class: "off" })); return; }
+        var wonG = r.challenge.immunity_ids.indexOf(m.agent_id) >= 0, goneG = r.eliminated_id === m.agent_id, tribeG = tribeOf(r, m.agent_id);
+        tr.appendChild(h("td", { class: (wonG ? "imm " : "") + (goneG ? "out" : ""), style: "font-size:11px",
+          "data-tip": m.model + ", round " + r.round + "\n" + (GAME_NAMES[r.challenge.type] || "Game") + ": " + mv.move + " (" + mv.result + ")" + (wonG ? "\nWon immunity" : "") + (tribeG && r.tribes && r.tribes.winning_tribe ? "\n" + tribeG + (r.tribes.winning_tribe === tribeG ? " won immunity" : " went to council") : "") + (goneG ? "\nVoted out this round" : ""),
+          text: mv.move }));
+        return;
+      }
       if (r.challenge.type === "lowest_unique") {
         var pk = (r.challenge.picks || []).filter(function (x) { return x.agent_id === m.agent_id; })[0];
         if (!pk) { tr.appendChild(h("td", { class: "off" })); return; }
@@ -978,7 +994,7 @@ function ladder() {
         "data-tip": m.model + ", round " + r.round + "\n" + st.correct + " of " + st.of + " right" + (st.sudden_death ? "\nSudden death: " + st.sudden_death.filter(Boolean).length + " of " + st.sudden_death.length : "") + (imm ? "\nWon immunity" : "") + (out ? "\nVoted out this round" : ""),
         text: st.of > 1 ? st.correct : (st.correct ? "✓" : "·") }));
     });
-    tr.appendChild(h("td", { class: "off num", style: "font-weight:700", text: frac(m.challenge_correct, m.challenge_attempts) }));
+    tr.appendChild(h("td", { class: "off num", style: "font-weight:700", text: m.challenge_attempts ? frac(m.challenge_correct, m.challenge_attempts) : m.challenges_played ? pct(m.challenge_standing) : "–" }));
     tb.appendChild(tr);
   });
   table.appendChild(tb);
@@ -1164,7 +1180,21 @@ function roundCard(r, open) {
   var body = h("div", { class: "round-b" });
 
   var tl = tribeLine(r);
-  if (r.challenge && (r.challenge.type === "tribe_relay" || r.challenge.type === "tribe_battlefields")) {
+  if (r.challenge && r.challenge.board) {
+    var gc = h("div", null, h("p", { class: "sub-l", text: (r.challenge.type.indexOf("tribe_") === 0 ? "Tribe challenge · " : "Challenge · ") + (GAME_NAMES[r.challenge.type] || "game") }));
+    if (r.challenge.headline) gc.appendChild(h("p", { class: "note", style: "margin:0 0 6px", text: r.challenge.headline + (r.challenge.decided_by ? " · decided by " + r.challenge.decided_by : "") }));
+    var groups = r.tribes && r.tribes.tribal ? Object.keys(r.tribes.members) : [null];
+    groups.forEach(function (t) {
+      if (t) gc.appendChild(h("p", { class: "note", style: "margin:8px 0 2px;font-weight:700", text: t + (r.tribes.winning_tribe === t ? " · won immunity" : " · went to council") }));
+      r.challenge.board.filter(function (b) { return !t || b.tribe === t; }).forEach(function (b) {
+        var immune = r.challenge.immunity_ids.indexOf(b.agent_id) >= 0;
+        gc.appendChild(h("div", { class: "ch-row" }, h("span", null, who(b.agent_id), immune ? h("span", { class: "badge", text: "immune" }) : null), h("span", { class: "note", text: b.result }), h("span", { class: "ch-score", text: b.move })));
+      });
+    });
+    if (!r.challenge.winner_id && !(r.tribes && r.tribes.tribal)) gc.appendChild(h("p", { class: "note", style: "margin-top:8px", text: "Nobody won immunity this round." }));
+    if (tl) gc.appendChild(h("p", { class: "note", style: "margin-top:8px", text: tl }));
+    body.appendChild(gc);
+  } else if (r.challenge && (r.challenge.type === "tribe_relay" || r.challenge.type === "tribe_battlefields")) {
     var relay = r.challenge.type === "tribe_relay";
     var tc = h("div", null, h("p", { class: "sub-l", text: relay ? "Tribe challenge · relay, one member per puzzle" : "Tribe challenge · three battlefields, 12 points each" }));
     Object.keys(r.tribes.members).forEach(function (t) {
@@ -1438,7 +1468,7 @@ function quoteBlock(text) {
   return [q, more];
 }
 function playerStats(m) {
-  return [["Index", f1(m.survivor_index)], ["Place", m.place_known ? ordinal(m.place) : "–"], ["Puzzles", frac(m.challenge_correct, m.challenge_attempts)],
+  return [["Index", f1(m.survivor_index)], ["Place", m.place_known ? ordinal(m.place) : "–"], m.challenge_attempts ? ["Puzzles", frac(m.challenge_correct, m.challenge_attempts)] : ["Challenge", m.challenges_played ? pct(m.challenge_standing) : "–"],
     ["With the vote", m.votes_decided ? m.voted_with_outcome + "/" + m.votes_decided : "–"], ["Promises kept", m.promises_made ? m.promises_kept + "/" + m.promises_made : "–"]];
 }
 function players() {
@@ -1474,7 +1504,7 @@ function shareCard(id) {
       h("div", { class: "sc-stats" }, playerStats(model).map(function (st) { return h("div", { class: "card" }, h("div", { class: "k-lab", text: st[0] }), h("div", { class: "k-val", text: st[1] })); })),
       h("div", { class: "sc-rounds" }, model.per_round.slice(0, 9).map(function (r) {
         return h("div", null, h("div", { class: "k-lab", text: "Round " + r.round }),
-          h("div", { class: "sc-r1", text: r.challenge_of ? r.challenge_correct + "/" + r.challenge_of + " puzzles" + (r.immune ? ", immune" : "") : "no challenge" }),
+          h("div", { class: "sc-r1", text: r.challenge_move != null ? "played " + r.challenge_move + (r.immune ? ", immune" : "") : r.challenge_of ? r.challenge_correct + "/" + r.challenge_of + " puzzles" + (r.immune ? ", immune" : "") : "no challenge" }),
           h("div", { class: "sc-r2" + (r.with_outcome ? " yes" : ""), text: r.voted_id ? "voted " + nm(r.voted_id) : "no vote" }),
           h("div", { class: "sc-r3", text: r.eliminated ? "voted out" : r.votes_against + (r.votes_against === 1 ? " vote against" : " votes against") }));
       })),

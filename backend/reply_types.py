@@ -104,6 +104,8 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     ),
     "pick": lambda h: INT,
     "take": lambda h: INT,
+    # the minority game (rules v35): A or B, nothing else
+    "side": lambda h: {"type": "string", "enum": ["A", "B"]},
     "split": lambda h: {"type": "array", "items": {"type": "integer"}},
     "bids": lambda h: obj({"extra_vote": INT, "idol": INT, "vote_peek": INT}),  # before rules v34
     "bid_extra_vote": lambda h: INT,

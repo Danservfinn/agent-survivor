@@ -25,9 +25,17 @@ FIELDS = 3
 POINTS = 12
 
 
+def kinds() -> tuple[str, ...]:
+    """The three kinds in rotation: since rules v35 battlefields and two games
+    with no puzzles (backend/strategy_games.py); KINDS on the old schedule."""
+    from .strategy_games import TRIBE_KINDS, puzzles_enabled
+
+    return KINDS if puzzles_enabled() else TRIBE_KINDS
+
+
 def kind_for_round(seed: int, round_number: int, first_round: int) -> str:
     """The season's rotation of the three kinds, in an order set by the seed."""
-    order = list(KINDS)
+    order = list(kinds())
     random.Random(f"tribe-rotation:{seed}").shuffle(order)
     return order[(round_number - first_round) % len(order)]
 

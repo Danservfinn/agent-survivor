@@ -108,7 +108,8 @@ class ScoringTest(unittest.TestCase):
         self.report = score_season(self.db)
 
     def test_version_and_weights_frozen(self) -> None:
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 7)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 8)
+        self.assertIn("challenge_standing", WEIGHTS)  # v8: standing in each game, not puzzles right
         self.assertNotIn("placement", WEIGHTS)
         self.assertAlmostEqual(sum(WEIGHTS.values()), 1.0)
 

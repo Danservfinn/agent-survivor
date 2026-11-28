@@ -11,7 +11,7 @@ from backend.tribes import EMBER, TIDE
 class RotationTest(unittest.TestCase):
     def test_all_three_kinds_come_round_in_a_seeded_order(self) -> None:
         kinds = [tch.kind_for_round(7, r, 1) for r in range(1, 7)]
-        self.assertEqual(sorted(kinds[:3]), sorted(tch.KINDS))
+        self.assertEqual(sorted(kinds[:3]), sorted(tch.kinds()))
         self.assertEqual(kinds[:3], kinds[3:])
         self.assertGreater(len({tuple(tch.kind_for_round(s, r, 1) for r in (1, 2, 3)) for s in range(12)}), 1)
 

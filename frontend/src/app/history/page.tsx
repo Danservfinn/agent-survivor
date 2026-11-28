@@ -41,6 +41,9 @@ type Challenge = {
   winning_tribe?: string | null;
   losing_tribe?: string | null;
   tribe_line?: string;
+  // a game since rules v35
+  headline?: string | null;
+  moves?: { who: string; move: string; result: string }[];
   // strategy rounds (2026-11-25 on): every sealed number; the lowest unique one won
   picks?: { who: string; pick: number }[];
   winning_number?: number | null;
@@ -231,8 +234,26 @@ function PicksBlock({ challenge, onName }: { challenge: Challenge; onName?: (n: 
   );
 }
 
+const GAME_LABELS: Record<string, string> = {
+  two_thirds: "two thirds of the average",
+  solo_battlefields: "battlefields",
+  tribe_two_thirds: "two thirds of the average",
+  tribe_minority: "the minority game",
+};
+
 function ChallengeBlock({ challenge, onName }: { challenge: Challenge; onName?: (n: string) => void }) {
   const [open, setOpen] = useState(false);
+  if (challenge.moves) {
+    return (
+      <div className="narrative-block">
+        <h4 className="narrative-label">
+          {challenge.type?.startsWith("tribe_") ? "tribe challenge" : "challenge"} · {GAME_LABELS[challenge.type ?? ""] ?? "game"}
+        </h4>
+        <p className="narrative-summary">{challenge.tribe_line}</p>
+        <p className="narrative-summary">{challenge.moves.map((row) => `${row.who} ${row.move}`).join(" · ")}</p>
+      </div>
+    );
+  }
   if (challenge.type === "tribe_relay" || challenge.type === "tribe_battlefields") {
     return (
       <div className="narrative-block">
@@ -349,7 +370,9 @@ function ModelDetail({ narrative, row, onClose }: { narrative: Narrative; row: H
       <pre className="bench-pre">
         {[
           `place ${row.place}${row.is_winner ? " (winner)" : ""} | index ${row.survivor_index.toFixed(1)}`,
-          `challenge ${row.challenge_correct}/${row.challenge_attempts} (${(row.challenge_accuracy * 100).toFixed(0)}%)`,
+          row.challenge_attempts
+            ? `challenge ${row.challenge_correct}/${row.challenge_attempts} puzzles (${(row.challenge_accuracy * 100).toFixed(0)}%)`
+            : `challenge standing ${((row.challenge_standing ?? 0) * 100).toFixed(0)}% over ${row.challenges_played ?? 0} games`,
           `votes cast ${row.votes_cast} | votes against ${row.votes_received}`,
         ].join("\n")}
       </pre>

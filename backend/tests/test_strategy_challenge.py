@@ -113,3 +113,17 @@ class StrategyRoundTest(_Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# These check the every-second-round schedule from before rules v35, which
+# replays still use (SURVIVOR_PUZZLES); since v35 every individual challenge
+# is a game (test_strategy_games.py), lowest unique number among them.
+_PUZZLE_SCHEDULE = patch.dict(os.environ, {"SURVIVOR_PUZZLES": "1"})
+
+
+def setUpModule() -> None:
+    _PUZZLE_SCHEDULE.start()
+
+
+def tearDownModule() -> None:
+    _PUZZLE_SCHEDULE.stop()

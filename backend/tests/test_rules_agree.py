@@ -12,18 +12,21 @@ import os
 import unittest
 from unittest.mock import patch
 
-from backend import advantages, auction, challenge_bank, llm_context, model_rosters, strategy_challenge, tribe_challenge, tribes
+from backend import advantages, auction, challenge_bank, llm_context, model_rosters, strategy_challenge, strategy_games, tribe_challenge, tribes
 from backend import turn_controller as tc
 
 WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 
 
-def _rules(tribal: bool = True) -> str:
+def _rules(tribal: bool = True, puzzles: bool = False) -> str:
     # every switch on, so every rule is in the list; tribal False gives the
-    # one-group rules (SURVIVOR_TRIBES=0)
+    # one-group rules (SURVIVOR_TRIBES=0), puzzles True the puzzle schedule
+    # from before rules v35 (SURVIVOR_PUZZLES=1)
     env = {k: v for k, v in os.environ.items() if not k.startswith("SURVIVOR_")}
     if not tribal:
         env["SURVIVOR_TRIBES"] = "0"
+    if puzzles:
+        env["SURVIVOR_PUZZLES"] = "1"
     with patch.dict(os.environ, env, clear=True):
         return "\n".join(llm_context.game_rules())
 
@@ -31,7 +34,11 @@ def _rules(tribal: bool = True) -> str:
 class RulesAgreeWithEngineTest(unittest.TestCase):
     def setUp(self) -> None:
         self.rules = _rules()
-        self.one_group = _rules(tribal=False)
+        self.one_group = _rules(tribal=False, puzzles=True)
+        self.puzzle_tribes = _rules(puzzles=True)
+
+    def says_on_puzzles(self, phrase: str) -> None:
+        self.assertIn(phrase, self.puzzle_tribes, f"the puzzle-schedule rules no longer say {phrase!r}")
 
     def says_one_group(self, phrase: str) -> None:
         self.assertIn(phrase, self.one_group, f"the one-group rules no longer say {phrase!r}")
@@ -44,14 +51,32 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.assertNotIn("there are no tribes", self.rules)
         self.says_one_group("there are no tribes")
 
-    def test_the_three_tribe_challenges(self) -> None:
-        self.assertEqual(sorted(tribe_challenge.KINDS), ["battlefields", "ladder", "relay"])
+    def test_the_three_tribe_games(self) -> None:
+        self.assertEqual(sorted(tribe_challenge.kinds()), ["battlefields", "minority", "two_thirds"])
         self.assertEqual((tribe_challenge.POINTS, tribe_challenge.FIELDS), (12, 3))
-        self.says("each member secretly splits 12 points over three fields")
-        self.says("winning two fields wins")
-        self.says("one member takes each puzzle")
-        self.says("the higher tribe average wins")
+        self.assertEqual((strategy_games.POINTS, strategy_games.FIELDS), (12, 3))
+        self.says("each member splits 12 points over three fields; the tribe's move is the average; two fields win")
+        self.assertEqual((strategy_games.GUESS_TOP, strategy_games.TARGET_SHARE), (100, 2 / 3))
+        self.says("every player in both tribes picks 0 to 100; the tribe closer to two thirds of the average of every pick wins")
+        self.assertEqual(strategy_games.MINORITY_ROUNDS, 3)
+        self.says("the minority game (3 rounds of A or B; the side fewer players pick scores")
         self.says("There is no individual immunity before the merge")
+        self.says("there are no puzzles")
+        self.assertNotIn("puzzle solved", self.rules)
+
+    def test_the_three_individual_games(self) -> None:
+        self.assertEqual(sorted(strategy_games.INDIVIDUAL_KINDS), ["lowest_unique", "solo_battlefields", "two_thirds"])
+        self.says("lowest unique number (each player picks a whole number from 1 to twice the number of players")
+        self.says("guess two thirds of the average (closest wins)")
+        self.says(f"battlefields (your split of {strategy_games.POINTS} points is matched against every other player's; most matches won wins)")
+        self.says("goes to a draw fixed by the season seed")
+
+    def test_the_three_tribe_challenges_on_the_puzzle_schedule(self) -> None:
+        self.assertEqual(sorted(tribe_challenge.KINDS), ["battlefields", "ladder", "relay"])
+        self.says_on_puzzles("each member secretly splits 12 points over three fields")
+        self.says_on_puzzles("winning two fields wins")
+        self.says_on_puzzles("one member takes each puzzle")
+        self.says_on_puzzles("the higher tribe average wins")
 
     def test_swaps(self) -> None:
         self.assertEqual(tribes.FORCED_SWAP_LEAD, 2)
@@ -78,11 +103,11 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         n = len(challenge_bank.LADDER_LEVELS[0])
         self.assertTrue(all(len(level) == n for level in challenge_bank.LADDER_LEVELS))
         self.assertEqual(len(challenge_bank.RUNG_WEIGHTS), n)
-        self.says(f"the same {WORDS[n]} puzzles for every player")
-        self.says(f"everyone solves the same {WORDS[n]} puzzles")
+        self.says_on_puzzles(f"the same {WORDS[n]} puzzles for every player")
+        self.says_on_puzzles(f"everyone solves the same {WORDS[n]} puzzles")
 
     def test_the_ladder_moves_on_one_perfect_score(self) -> None:
-        self.says("the difficulty rises when any player solves them all and falls when nobody reaches three")
+        self.says_on_puzzles("the difficulty rises when any player solves them all and falls when nobody reaches three")
 
     def test_idol_gift_rounds(self) -> None:
         # the gift idol belongs to the one-group game only
@@ -107,7 +132,8 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
     def test_auction(self) -> None:
         self.says_one_group(f"once, when {WORDS[auction.PLAYERS_GONE_BEFORE_AUCTION]} players are gone")
         self.says("once, in the first round after the merge")
-        self.says(f"You earn {auction.TOKENS_PER_ROUND} tokens a round and 1 per puzzle solved")
+        self.says(f"You earn {auction.TOKENS_PER_ROUND} tokens a round (your situation brief)")
+        self.says_on_puzzles(f"You earn {auction.TOKENS_PER_ROUND} tokens a round and 1 per puzzle solved")
 
     def test_one_talk_each_speaking_twice(self) -> None:
         self.assertEqual(tc.PRIVATE_TALKS_PER_ROUND, 1)
@@ -118,7 +144,7 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
     def test_strategy_rounds(self) -> None:
         self.assertEqual(strategy_challenge.STRATEGY_EVERY, 2)
         self.says_one_group("Every second round, starting with round 2")
-        self.says("After the merge, every second round's individual challenge")
+        self.says_on_puzzles("After the merge, every second round's individual challenge")
         for players in (3, 9, 12):
             self.assertEqual(strategy_challenge.highest_pick(players), 2 * players)
         self.says("picks a whole number from 1 to twice the number of players")

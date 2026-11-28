@@ -319,14 +319,19 @@ class SeasonTest(unittest.TestCase):
                 members = json.loads(talk["payload"]).get("participant_ids") or []
                 self.assertEqual(len({tribe_of[m] for m in members}), 1)
 
-    def test_all_three_tribe_challenges_are_played(self) -> None:
+    def test_all_three_tribe_games_are_played_with_no_puzzle(self) -> None:
         kinds = {r[0] for r in self.conn.execute("SELECT challenge_type FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")}
-        self.assertEqual(kinds, {"tribe_ladder", "tribe_relay", "tribe_battlefields"})
-        self.assertTrue(self.conn.execute("SELECT COUNT(*) FROM StoryEvents WHERE kind = 'tribe_huddle'").fetchone()[0])
-        # a relay member answers one puzzle only
-        relay_round = self.conn.execute("SELECT round FROM ChallengeResults WHERE challenge_type = 'tribe_relay'").fetchone()[0]
-        per_player = [r[0] for r in self.conn.execute("SELECT COUNT(*) FROM ChallengeAttempts WHERE round = ? GROUP BY agent_id", (relay_round,))]
-        self.assertEqual(set(per_player), {1})
+        self.assertEqual(kinds, {"tribe_two_thirds", "tribe_minority", "tribe_battlefields"})
+        # every tribe game opens with a huddle in each tribe
+        huddled = {r[0] for r in self.conn.execute("SELECT DISTINCT round FROM StoryEvents WHERE kind = 'tribe_huddle'")}
+        tribal = {r[0] for r in self.conn.execute("SELECT round FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")}
+        self.assertEqual(huddled, tribal)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ChallengeAttempts").fetchone()[0], 0)
+        # the minority game is three sealed rounds, each move public with the result
+        minority = self.conn.execute("SELECT round, result_payload FROM ChallengeResults WHERE challenge_type = 'tribe_minority'").fetchone()
+        kinds_stored = {r[0] for r in self.conn.execute("SELECT DISTINCT kind FROM TribeMoves WHERE round = ?", (minority["round"],))}
+        self.assertEqual(kinds_stored, {"minority:1", "minority:2", "minority:3"})
+        self.assertEqual(len(json.loads(minority["result_payload"])["rounds"]), 3)
 
     def test_the_jury_is_the_players_voted_out_after_the_merge(self) -> None:
         merged_after = self.conn.execute("SELECT round FROM TribeEvents WHERE kind = 'merge'").fetchone()[0]
@@ -340,7 +345,7 @@ class SeasonTest(unittest.TestCase):
     def test_the_index_counts_only_councils_a_players_tribe_sat_at(self) -> None:
         from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, score_season
 
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 7)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 8)
         db = self.conn.execute("PRAGMA database_list").fetchone()[2]
         rows = {row["agent_id"]: row for row in score_season(db)["rows"]}
         spared = 0
@@ -369,7 +374,7 @@ class SeasonTest(unittest.TestCase):
         for rnd in merged_rounds:
             row = self.conn.execute("SELECT challenge_type, winning_tribe_id FROM ChallengeResults WHERE round = ?", (rnd,)).fetchone()
             if row:
-                self.assertIn(row["challenge_type"], ("individual", "lowest_unique"))
+                self.assertIn(row["challenge_type"], ("lowest_unique", "two_thirds", "solo_battlefields"))
                 self.assertIsNone(row["winning_tribe_id"])
 
 

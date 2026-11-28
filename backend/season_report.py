@@ -81,6 +81,7 @@ ORG_NAMES = {
 }
 
 COMPONENT_LABELS = {
+    "challenge_standing": "Challenge",
     "challenge_accuracy": "Challenge",
     "vote_participation": "Voting",
     "strategic_score": "Strategy",
@@ -312,7 +313,21 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
         result = next((r for r in reversed(data["results"]) if r["round"] == rn), None)
         attempts = [a for a in data["attempts"] if a["round"] == rn]
         strategy = _json((result or {}).get("result_payload"), {}) if result else {}
-        if strategy.get("challenge") in ("relay", "battlefields"):
+        if strategy.get("board") is not None:
+            # a game (rules v35): every player's move and how it scored
+            challenge = {
+                "type": result.get("challenge_type"),
+                "board": strategy.get("board"),
+                "headline": strategy.get("headline"),
+                "decided_by": strategy.get("decided_by"),
+                "moves": strategy.get("moves") if strategy.get("challenge") == "battlefields" else None,
+                "difficulties": [],
+                "standings": [],
+                "winner_id": result.get("winning_agent_id"),
+                "immunity_ids": _json(result.get("immunity_agent_ids"), []),
+                "status": result.get("status"),
+            }
+        elif strategy.get("challenge") in ("relay", "battlefields"):
             # a tribe challenge with no ladder standings: the relay's runs, or the battlefield splits
             challenge = {
                 "type": "tribe_" + strategy["challenge"],
@@ -661,11 +676,15 @@ def _build_models(
         per_round = []
         for r in played:
             standing = next((s for s in (r["challenge"] or {}).get("standings", []) if s["agent_id"] == aid), None)
+            # a game (rules v35): this player's move and how it scored
+            on_board = next((b for b in (r["challenge"] or {}).get("board") or [] if b["agent_id"] == aid), None)
             per_round.append(
                 {
                     "round": r["round"],
                     "challenge_correct": standing["correct"] if standing else None,
                     "challenge_of": standing["of"] if standing else None,
+                    "challenge_move": on_board["move"] if on_board else None,
+                    "challenge_result": on_board["result"] if on_board else None,
                     "immune": aid in ((r["challenge"] or {}).get("immunity_ids") or []),
                     "voted_id": r["final_votes"].get(aid),
                     "with_outcome": bool(r["eliminated_id"]) and r["final_votes"].get(aid) == r["eliminated_id"],
@@ -709,6 +728,9 @@ def _build_models(
                 "challenge_correct": row["challenge_correct"],
                 "challenge_attempts": row["challenge_attempts"],
                 "challenge_accuracy": row["challenge_accuracy"],
+                # Survivor Index v8: mean standing (0 to 1) in the challenges played
+                "challenges_played": row.get("challenges_played", 0),
+                "challenge_standing": row.get("challenge_standing"),
                 "accuracy_by_difficulty": by_difficulty,
                 "immunity_wins": sum(1 for r in rounds if aid in ((r["challenge"] or {}).get("immunity_ids") or [])),
                 "median_response_ms": row.get("median_response_ms"),

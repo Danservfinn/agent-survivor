@@ -30,6 +30,7 @@ from . import (
     rules_changelog,
     season_character,
     strategy_challenge,
+    strategy_games,
     tribe_challenge,
     tribes,
     strategy_judging,
@@ -103,9 +104,19 @@ def _code_facts() -> dict[str, Any]:
             "forced_swap_lead": tribes.FORCED_SWAP_LEAD,
             "swap_chance": tribes.SWAP_CHANCE,
             "max_chance_swaps": tribes.MAX_CHANCE_SWAPS,
-            "challenge_kinds": list(tribe_challenge.KINDS),
+            "challenge_kinds": list(tribe_challenge.kinds()),
             "battlefields": {"fields": tribe_challenge.FIELDS, "points": tribe_challenge.POINTS},
             "camp_idol_find_chance": tc.CAMP_IDOL_FIND_CHANCE,
+        },
+        # the games since rules v35 (backend/strategy_games.py)
+        "games": {
+            "puzzles": strategy_games.puzzles_enabled(),
+            "tribe_kinds": list(strategy_games.TRIBE_KINDS),
+            "individual_kinds": list(strategy_games.INDIVIDUAL_KINDS),
+            "guess_top": strategy_games.GUESS_TOP,
+            "points": strategy_games.POINTS,
+            "fields": strategy_games.FIELDS,
+            "minority_rounds": strategy_games.MINORITY_ROUNDS,
         },
         "strategy": {
             "every": strategy_challenge.STRATEGY_EVERY,
@@ -215,6 +226,12 @@ def family_of(entry: dict[str, Any]) -> str | None:
         task = text.split("Task (private", 1)[1]
         for opening, family in (
             ("Immunity challenge: lowest unique number", "strategy_pick"),
+            # the games since rules v35
+            ("Immunity challenge, guess two thirds", "game_two_thirds"),
+            ("Tribe challenge, guess two thirds", "game_two_thirds"),
+            ("Immunity challenge, battlefields", "game_battlefields"),
+            ("Tribe challenge, the minority game", "game_minority"),
+            ("The three battlefields: split", "tribe_battlefields"),
             ("The challenge is over", "round_plan"),
             ("Before the game starts", "game_plan"),
             ("Half the cast is gone", "game_plan"),

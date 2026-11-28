@@ -33,6 +33,10 @@ def strategy_challenges_enabled() -> bool:
 def is_strategy_round(round_number: int, first_round: int) -> bool:
     if not strategy_challenges_enabled():
         return False
+    from .strategy_games import puzzles_enabled
+
+    if not puzzles_enabled():
+        return True  # rules v35: every individual challenge is a game (backend/strategy_games.py)
     return (round_number - first_round) % STRATEGY_EVERY == STRATEGY_EVERY - 1
 
 

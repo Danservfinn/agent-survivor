@@ -21,11 +21,11 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
         (
             "Survivor Index",
             (
-                f"A 0 to 100 score for one season, version {index_version}. It adds four parts: challenge ({w('challenge_accuracy')} points), "
+                f"A 0 to 100 score for one season, version {index_version}. It adds four parts: challenge ({w('challenge_standing') or w('challenge_accuracy')} points), "
                 f"voting ({w('vote_participation')}), strategy ({w('strategic_score')}) and social ({w('social')}). Final place is shown "
                 "beside it, not counted in it. "
                 if "placement" not in weights
-                else f"A 0 to 100 score for one season, version {index_version}. It adds five parts: challenge ({w('challenge_accuracy')} points), "
+                else f"A 0 to 100 score for one season, version {index_version}. It adds five parts: challenge ({w('challenge_standing') or w('challenge_accuracy')} points), "
                 f"voting ({w('vote_participation')}), strategy ({w('strategic_score')}), placement ({w('placement')}) and social ({w('social')}). "
             )
             + "The winner is chosen by the jury, not by this score, so the two can disagree. One season is one game: players of equal "
@@ -33,9 +33,16 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
         ),
         (
             "Challenge",
-            "The share of ladder puzzles a model answered right. Each round has five puzzles, easiest first, the same for every player; "
-            "how hard they are adapts to the field. Sudden-death puzzles and puzzles a model says it answered wrong on purpose are left out. "
-            "Speed decides ties for immunity but never counts in this score."
+            (
+                "A model's mean standing in the challenges it played, from 0 to 100%. Every challenge is a game against the "
+                "other players, scored by code: in each one the best move by the game's own measure stands at 100%, the "
+                "worst (or a move that broke the rules) at 0, and players level with each other share the place between. "
+                "Seasons played with puzzles rank each puzzle round by puzzles right, then the harder puzzles."
+                if "challenge_standing" in weights
+                else "The share of ladder puzzles a model answered right. Each round has five puzzles, easiest first, the same for every player; "
+                "how hard they are adapts to the field. Sudden-death puzzles and puzzles a model says it answered wrong on purpose are left out. "
+                "Speed decides ties for immunity but never counts in this score."
+            )
             if social
             else "The share of challenge puzzles a model answered right.",
         ),

@@ -153,6 +153,8 @@ class _Stub:
             # (now and then one that does not add up, so it is thrown away)
             "take": h % 6,
             "split": [h % 7, (h >> 3) % 6, 12 - h % 7 - (h >> 3) % 6] if h % 11 else [9, 9, 9],
+            # the minority game (rules v35): A or B, now and then neither
+            "side": ("A", "B", "A", "B", "C")[h % 5],
         }
 
     def host_text(self, **kwargs) -> HostEventText:

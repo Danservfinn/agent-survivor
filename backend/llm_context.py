@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from .database import row_to_dict
-from . import tribes
+from . import strategy_games, tribes
 from .advantages import receipt_id
 from .careers import cast_records
 from .strategy_challenge import rules_line as strategy_rules_line, strategy_challenges_enabled
@@ -98,6 +98,48 @@ _TRIBE_REWORDS = [
 _GIFT_IDOL_RULE = "In the first two rounds of the season the challenge winner must give a hidden idol"
 
 
+# Rules v35: no puzzles. These replace the puzzle wording in the rules above
+# (backend/strategy_games.py holds the games; test_rules_agree holds the numbers).
+_PUZZLE_CHALLENGE_RULES = (
+    "Each round has a challenge: the same five puzzles",
+    "After the merge each round has an individual challenge: the same five puzzles",
+    "After the merge, every second round's individual challenge",
+    "Every second round",
+)
+_TRIBE_PUZZLE_KINDS = (
+    " Three kinds of tribe challenge take turns: everyone solves the same five puzzles and the higher tribe average "
+    "wins; a relay, where after a private tribe huddle one member takes each puzzle (the larger tribe sits members "
+    "out) and the tribe that solves more wins; and three battlefields, where after a huddle each member secretly "
+    "splits 12 points over three fields, the tribe's move is the average of its members' splits, and winning two "
+    "fields wins (if it is even, the tribe whose members agreed more wins)."
+)
+_GAME_REWORDS = [
+    (_TRIBE_PUZZLE_KINDS, " Each tribe challenge opens with a private huddle in each tribe; the games are below."),
+    ("You choose how strong you look: every score is public, so you may answer puzzles wrong on purpose to look weaker and less threatening, or play to win and look strong.",
+     "You choose how strong you look: every move is public, so you may play to lose on purpose to look weaker and less threatening, or play to win and look strong."),
+    ("Every challenge is mental (puzzles, number picks, points splits); nothing is physical, so a strong solver is a puzzle threat, not a physical one.",
+     "Every challenge is a game of sealed moves (number picks, points splits, A or B); nothing is physical, so a player who keeps winning is a strategic threat, not a physical one."),
+    (" You earn 3 tokens a round and 1 per puzzle solved (your situation brief).", " You earn 3 tokens a round (your situation brief)."),
+    ("The host knows only what is public (meetings, challenge scores,", "The host knows only what is public (meetings, challenge moves,"),
+]
+
+
+def _game_theory(rules: list[str]) -> list[str]:
+    """The rules with every puzzle rule replaced by the games (rules v35)."""
+    out: list[str] = []
+    placed = False
+    for rule in rules:
+        if rule.startswith(_PUZZLE_CHALLENGE_RULES):
+            if not placed:
+                out.extend(strategy_games.rules_lines())
+                placed = True
+            continue
+        for old, new in _GAME_REWORDS:
+            rule = rule.replace(old, new)
+        out.append(rule)
+    return out if placed else [*out, *strategy_games.rules_lines()]
+
+
 def _tribe_game(rules: list[str]) -> list[str]:
     """The one-group rules turned into the tribe game's: the opening rule
     becomes the four tribe rules, the gift idol goes, and a few are reworded."""
@@ -123,6 +165,8 @@ def game_rules() -> list[str]:
         rules += ADVANTAGE_RULES
     if tribal:
         rules = _tribe_game(rules)
+    if not strategy_games.puzzles_enabled():
+        rules = _game_theory(rules)
     if inner_life_enabled():
         rules.append(INNER_LIFE_RULE)
     return [*rules, _JURY_RULE_TEXT[jury_rule()]]
@@ -657,6 +701,10 @@ def _challenge_history(conn) -> list[dict[str, Any]]:
                 }
             )
             continue
+        if result.get("board") is not None:
+            # a game since rules v35: every move and how it scored is public
+            history.append(_game_entry(row, result, names, idol_rounds))
+            continue
         if str(row["challenge_type"]).startswith("tribe_"):
             history.append(_tribe_challenge_entry(row, result, names))
             continue
@@ -681,6 +729,31 @@ def _challenge_history(conn) -> list[dict[str, Any]]:
             }
         )
     return history
+
+
+_GAME_NAMES = {
+    "two_thirds": "guess two thirds of the average (closest pick wins)",
+    "solo_battlefields": "battlefields (each split against every other; most matches won wins)",
+    "tribe_two_thirds": "tribe guess two thirds of the average (the tribe closer on average wins)",
+    "tribe_minority": "tribe minority game (A or B; the side fewer pick scores; higher share wins)",
+}
+
+
+def _game_entry(row: Any, result: dict[str, Any], names: dict[str, str], idol_rounds: set[int]) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "round": row["round"],
+        "challenge": _GAME_NAMES.get(row["challenge_type"], row["challenge_type"]),
+        "result": result.get("headline"),
+        "decided_by": result.get("decided_by"),
+        "moves": {names.get(r["agent_id"], r["agent_id"]): f"{r['move']} ({r['result']})" for r in result.get("board") or []},
+    }
+    if str(row["challenge_type"]).startswith("tribe_"):
+        entry["winning_tribe"] = row["winning_tribe_id"] or result.get("winning_tribe")
+        entry["tribe_at_council"] = result.get("losing_tribe")
+    else:
+        entry["winner"] = names.get(row["winning_agent_id"], row["winning_agent_id"]) if row["winning_agent_id"] else None
+        entry["idol_given_by_winner"] = row["round"] in idol_rounds
+    return entry
 
 
 def _tribe_challenge_entry(row: Any, result: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
@@ -993,6 +1066,8 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
             "challenge_correct": totals["correct"],
             "challenge_wins": totals["wins"],
         }
+        if not strategy_games.puzzles_enabled():
+            entry.pop("challenge_correct")  # no puzzles since rules v35
         if not secret:
             # each of these would reveal how this player voted
             entry.update(
@@ -1003,7 +1078,7 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
                 promises_to_you_broken=sum(1 for item in to_you if item["status"] == "broken"),
             )
         players.append(entry)
-    players.sort(key=lambda player: (-player["challenge_wins"], -player["challenge_correct"]))
+    players.sort(key=lambda player: (-player["challenge_wins"], -player.get("challenge_correct", 0)))
 
     voters = len(active)
     jury = []
@@ -1025,7 +1100,7 @@ def _situation_brief(conn, actor_id: str, round_number: int) -> dict[str, Any]:
         "you": {
             "name": names.get(actor_id),
             "immune_tonight": bool(me and me["has_immunity"]),
-            "challenge_correct": challenge_totals.get(actor_id, {}).get("correct", 0),
+            **({"challenge_correct": challenge_totals.get(actor_id, {}).get("correct", 0)} if strategy_games.puzzles_enabled() else {}),
             "challenge_wins": challenge_totals.get(actor_id, {}).get("wins", 0),
             **({"advantages": advantages} if (advantages := _auction_view(conn, actor_id, round_number)) else {}),
         },
@@ -1312,8 +1387,10 @@ def _reputation(
 
     return {
         "note": "Only what the other players can see. Every score, speech, meeting and vote tally shapes how they see you.",
-        "puzzles_solved": mine["correct"],
-        "puzzle_rank_among_players_left": f"{rank} of {len(field)}" if rank else None,
+        **({
+            "puzzles_solved": mine["correct"],
+            "puzzle_rank_among_players_left": f"{rank} of {len(field)}" if rank else None,
+        } if strategy_games.puzzles_enabled() else {}),
         "immunity_wins": mine["wins"],
         "votes_against_you_by_round": [
             {"round": round_number, "votes": tally[actor_id]}
