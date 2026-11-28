@@ -108,8 +108,11 @@ class ScoringTest(unittest.TestCase):
         self.report = score_season(self.db)
 
     def test_version_and_weights_frozen(self) -> None:
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 8)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 9)
         self.assertIn("challenge_standing", WEIGHTS)  # v8: standing in each game, not puzzles right
+        # v9: a prediction part took the 15 points of vote participation
+        self.assertEqual(WEIGHTS["prediction"], 0.15)
+        self.assertNotIn("vote_participation", WEIGHTS)
         self.assertNotIn("placement", WEIGHTS)
         self.assertAlmostEqual(sum(WEIGHTS.values()), 1.0)
 
@@ -118,11 +121,13 @@ class ScoringTest(unittest.TestCase):
         # voted only in 8; Y sat at 8 and voted; W and Z sat at both and voted.
         # Rounds with no one leaving (7, 10 to 12, the finale) are not councils.
         rows = {row["agent_id"]: row for row in self.report["rows"]}
-        self.assertAlmostEqual(rows["agent-x"]["components"]["vote_participation"], 1 / 2, places=3)
+        # reported beside the index since v9, no longer one of its parts
+        self.assertAlmostEqual(rows["agent-x"]["vote_participation"], 1 / 2, places=3)
         self.assertEqual((rows["agent-x"]["councils_attended"], rows["agent-x"]["councils_voted"]), (2, 1))
-        self.assertAlmostEqual(rows["agent-y"]["components"]["vote_participation"], 1.0, places=3)
-        self.assertAlmostEqual(rows["agent-w"]["components"]["vote_participation"], 1.0, places=3)
-        self.assertAlmostEqual(rows["agent-z"]["components"]["vote_participation"], 1.0, places=3)
+        self.assertAlmostEqual(rows["agent-y"]["vote_participation"], 1.0, places=3)
+        self.assertAlmostEqual(rows["agent-w"]["vote_participation"], 1.0, places=3)
+        self.assertAlmostEqual(rows["agent-z"]["vote_participation"], 1.0, places=3)
+        self.assertNotIn("vote_participation", rows["agent-x"]["components"])
 
     def test_rows_cover_all_agents(self) -> None:
         self.assertEqual(len(self.report["rows"]), 4)
@@ -265,7 +270,7 @@ class IndexV6Test(unittest.TestCase):
             eliminated={"agent-y": 1},
         )
         self.assertEqual((rows["agent-x"]["councils_attended"], rows["agent-x"]["councils_voted"]), (1, 0))
-        self.assertEqual(rows["agent-x"]["components"]["vote_participation"], 0.0)
+        self.assertEqual(rows["agent-x"]["vote_participation"], 0.0)
 
     def test_a_stopped_season_shares_the_places_of_the_players_still_in(self) -> None:
         rows = self._rows(

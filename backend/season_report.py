@@ -84,6 +84,7 @@ COMPONENT_LABELS = {
     "challenge_standing": "Challenge",
     "challenge_accuracy": "Challenge",
     "vote_participation": "Voting",
+    "prediction": "Prediction",
     "strategic_score": "Strategy",
     "placement": "Placement",
     "social": "Social",
@@ -1126,7 +1127,8 @@ def _entry_summary(entry: dict[str, Any], models: list[dict[str, Any]], rounds: 
         {"label": "Puzzles right", "value": report_facts.k_of_n(me["challenge_correct"], me["challenge_attempts"], interval=True),
          "standing": standing(lambda m: m["challenge_correct"] / m["challenge_attempts"] if m["challenge_attempts"] else None)},
         {"label": "Voted at councils", "value": report_facts.k_of_n(me.get("councils_voted"), me.get("councils_attended")),
-         "standing": standing(lambda m: (m.get("components") or {}).get("vote_participation"))},
+         # index v9 no longer scores voting, so the share is counted here
+         "standing": standing(lambda m: (m.get("councils_voted") or 0) / m["councils_attended"] if m.get("councils_attended") else None)},
         {"label": "Voted with the room", "value": report_facts.k_of_n(sd.get("with_plurality"), sd.get("councils")),
          "standing": standing(lambda m: ((m.get("strategy_detail") or {}).get("with_plurality") or 0) / (m.get("strategy_detail") or {}).get("councils") if (m.get("strategy_detail") or {}).get("councils") else None)},
         {"label": "Votes predicted", "value": report_facts.k_of_n(me.get("predictions_right"), me.get("predictions_of"), interval=True),

@@ -410,6 +410,20 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "e73e5bc970a2f24f",
     },
+    {
+        "version": 37,
+        "since": "2026-11-28T15:13",
+        "title": "The vault, predictions and Survivor Index v9",
+        "changes": [
+            "A fourth tribe game, the vault: the seed draws a secret code from 1 to 100 and gives every player in both tribes one true private clue, a range of up to 40 numbers that holds it. In the huddle a member may share its clue, hold it back or lie about it. Every player then guesses; a tribe's guess is the middle one of its members' guesses, so one stray guess cannot move it, and the closer tribe wins (level: the tribe whose members were closer on average, then the seeded draw). The code, every clue and every guess are public afterwards.",
+            "With every other sealed challenge move a player also predicts what the table will do: the average pick (two thirds), the winning number (lowest unique), the average split or the other tribe's move (battlefields), how many pick A (each minority round). A prediction is private for good and changes nothing in the game; one the engine cannot read is not asked again and scores last.",
+            "The minority game runs five rounds, not three, so reading the others' pattern has more to work with.",
+            "A list of numbers written as text (a split sent as \"1-2-9\") is read as the list it means, not rejected.",
+            "Survivor Index v9: a prediction part (15 points) replaces vote participation. It is the mean of the share of other players' votes a player called right at each council and its mean standing among the players for its challenge predictions (closest 1, furthest or none 0). Councils voted is still reported.",
+            "Why: over the first two seasons on these games a model's challenge standing did not repeat from one season to the next (r = 0.03 over the 11 models in both), and its spread across players was no wider than chance: in a one-shot game with no best move the result is mostly luck, and players may lose on purpose (the winner of the second season did). Vote participation was 100% for every model in both seasons. A prediction measures the reading of the table directly and cannot be thrown; the vault is a game of inference, where pooling five true clues leaves a guess about 3 off and one clue alone about 9 off (simulated, 20,000 games). In the second season GLM-5.3 Flash wrote a split as \"1-2-9\" twice and lost the move.",
+        ],
+        "fingerprint": "ffdf968c79292e45",
+    },
 ]
 
 

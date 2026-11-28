@@ -339,6 +339,16 @@ def init_database(reset: bool = False, path: Path | str | None = None) -> None:
                 why TEXT NOT NULL DEFAULT '',
                 provider TEXT NOT NULL DEFAULT 'deterministic'
             );
+            -- a prediction made with a sealed challenge move (rules v37): private
+            -- for good, scored in the Survivor Index. label names the move it
+            -- rode with (the game, or "minority:2" for one round of it)
+            CREATE TABLE IF NOT EXISTS MovePredictions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round INTEGER NOT NULL,
+                agent_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                prediction TEXT
+            );
             CREATE TABLE IF NOT EXISTS TribeEvents (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 round INTEGER NOT NULL,
@@ -691,6 +701,7 @@ def seed_demo(
         conn.execute("DELETE FROM TribeRounds")
         conn.execute("DELETE FROM TribeEvents")
         conn.execute("DELETE FROM TribeMoves")
+        conn.execute("DELETE FROM MovePredictions")
         conn.execute("DELETE FROM StrategyRatings")
         conn.execute("DELETE FROM PrivatePlans")
         conn.execute("DELETE FROM AllianceMemberships")
@@ -790,6 +801,7 @@ def _database_ready() -> bool:
             "TribeRounds",
             "TribeEvents",
             "TribeMoves",
+            "MovePredictions",
         }
         tables = {
             row["name"]

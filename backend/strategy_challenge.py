@@ -69,12 +69,15 @@ def pick_task(top: int, players: int) -> str:
         f"from 1 to {top}. The lowest number that exactly one player picked wins immunity; if every number was "
         "picked by two or more players, nobody is immune. Every pick is public afterwards (challenge_history shows "
         "earlier rounds' picks). Everyone reasons the way you do: the obvious number is the one others pick too. "
-        "You may also pick to lose on purpose, for your image."
+        "You may also pick to lose on purpose, for your image. You also make a prediction (see the reply fields). It "
+        "stays private for good and changes nothing in the game; how close it comes is scored on your record."
     )
 
 
 PICK_FIELDS = {
     "pick": "your number, a whole number in the allowed range",
+    # rules v37: a prediction rides with the move (backend/strategy_games.py)
+    "expect": "your prediction of the winning number: the lowest number that exactly one player picks",
     "why": "one private sentence: why this number",
 }
 

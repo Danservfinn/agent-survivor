@@ -150,6 +150,9 @@ class _Stub:
             "bid_vote_peek": (h >> 10) % 3,
             # strategy rounds: a sealed number (some collide, so some rounds have no winner)
             "pick": 1 + h % 6,
+            # rules v37: a prediction with each sealed move (now and then unreadable)
+            "expect": (h >> 4) % 9 if h % 13 else "no idea",
+            "expect_split": [(h >> 2) % 6, 4, 8 - (h >> 2) % 6] if h % 7 else "5-5-2",
             # tribe challenges: a relay claim (0 sits out) and a battlefield split
             # (now and then one that does not add up, so it is thrown away)
             "take": h % 6,
@@ -250,6 +253,7 @@ class ParallelEquivalenceTest(unittest.TestCase):
         self.assertTrue(sequential_dump["AuctionBids"])
         self.assertTrue(sequential_dump["Advantages"])
         self.assertTrue(sequential_dump["StrategyPicks"])
+        self.assertTrue(sequential_dump["MovePredictions"])
         self.assertTrue(any('"stamped"' in str(cell) for row in sequential_dump["StoryEvents"] for cell in row))
         # group talks of three or more happened (column 5 is target_size, the talk's size)
         self.assertTrue(any(row[5] > 2 for row in sequential_dump["GroupDiscussions"]))

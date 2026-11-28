@@ -15,8 +15,8 @@ class ScheduleTest(unittest.TestCase):
     def test_no_puzzles_by_default(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(sg.puzzles_enabled())
-            # rules v36: lowest unique number replaced tribe two thirds of the average
-            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "lowest_unique", "minority"))
+            # rules v36: lowest unique number replaced tribe two thirds of the average; v37: the vault
+            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "lowest_unique", "minority", "vault"))
         with patch.dict(os.environ, {"SURVIVOR_PUZZLES": "1"}, clear=True):
             self.assertTrue(sg.puzzles_enabled())
             self.assertEqual(tribe_challenge.kinds(), tribe_challenge.KINDS)
@@ -53,8 +53,37 @@ class CleaningTest(unittest.TestCase):
     def test_splits(self) -> None:
         self.assertEqual(sg.clean_split([4, 4, 4]), [4, 4, 4])
         self.assertEqual(sg.clean_split({"A": 6, "B": 6, "C": 0}), [6, 6, 0])
-        for bad in ([4, 4, 5], [12, 0], [6, 6.5, -0.5], [13, -1, 0], "4-4-4"):
+        for bad in ([4, 4, 5], [12, 0], [6, 6.5, -0.5], [13, -1, 0], "4-4-5", "four each", "12"):
             self.assertIsNone(sg.clean_split(bad))
+
+    def test_a_split_written_as_text_plays(self) -> None:
+        # rules v37: GLM-5.3 Flash wrote "1-2-9" twice and lost the move (2026-11-28)
+        from backend import reply_types
+
+        for text in ("1-2-9", "1, 2, 9", "[1 2 9]", "1/2/9"):
+            self.assertEqual(sg.clean_split(text), [1, 2, 9], text)
+            self.assertEqual(tribe_challenge.clean_split(text), [1, 2, 9], text)
+        schema = {"type": "object", "properties": {"split": {"type": "array", "items": {"type": "integer"}}}, "required": ["split"]}
+        self.assertEqual(reply_types.move_problems({"split": "1-2-9"}, schema), [])
+        self.assertTrue(reply_types.move_problems({"split": "a lopsided one"}, schema))
+        self.assertIsNone(reply_types.numbers_from_text("12"))  # one number is not a list
+
+    def test_predictions_are_read_leniently_and_never_cost_a_move(self) -> None:
+        from backend import reply_types
+
+        self.assertEqual(sg.clean_number("33.5", 0, 100), 33.5)
+        self.assertEqual(sg.clean_number(7, 1, 24), 7.0)
+        for bad in (101, -1, "about a third", None, True):
+            self.assertIsNone(sg.clean_number(bad, 0, 100), bad)
+        self.assertEqual(sg.clean_expected_split([4, 4.5, 3.5]), [4.0, 4.5, 3.5])
+        self.assertEqual(sg.clean_expected_split("5-5-2"), [5.0, 5.0, 2.0])
+        for bad in ([4, 4], [13, 0, 0], "no idea", None):
+            self.assertIsNone(sg.clean_expected_split(bad), bad)
+        self.assertLessEqual({"expect", "expect_split"}, reply_types.OPTIONAL_KEYS)
+        for fields in (sg.GUESS_FIELDS, sg.LOW_PICK_FIELDS, sg.SIDE_FIELDS):
+            self.assertIn("expect", fields)
+        self.assertIn("expect_split", sg.SPLIT_FIELDS)
+        self.assertNotIn("expect", sg.VAULT_FIELDS)  # the vault's guess is itself the reading
 
     def test_sides(self) -> None:
         self.assertEqual(sg.clean_side("a"), "A")
@@ -134,6 +163,81 @@ class MinorityTest(unittest.TestCase):
         task = sg.minority_task(4, 2, earlier)
         self.assertIn("If the sides are level, a draw fixed by the season seed picks the side that scores", task)
         self.assertIn("the draw gave the point to B", task)
+
+
+class VaultTest(unittest.TestCase):
+    tribe_of = {"a": EMBER, "b": EMBER, "c": EMBER, "d": TIDE, "e": TIDE, "f": TIDE}
+
+    def test_every_clue_is_true_and_fixed_by_the_seed(self) -> None:
+        for n in range(200):
+            key = f"vault:{n}:3"
+            code = sg.vault_code(key)
+            self.assertTrue(1 <= code <= sg.VAULT_TOP)
+            for aid in self.tribe_of:
+                low, high = sg.vault_clue(code, key, aid)
+                self.assertTrue(1 <= low <= code <= high <= sg.VAULT_TOP, (code, low, high))
+                self.assertLessEqual(high - low + 1, sg.VAULT_WIDTH)
+                self.assertEqual(sg.vault_clue(code, key, aid), [low, high])
+        self.assertGreater(len({sg.vault_code(f"vault:{n}:3") for n in range(200)}), 50)
+
+    def test_the_code_is_equally_likely_anywhere_in_a_clue(self) -> None:
+        # the range is placed with equal chance wherever it holds the code, so
+        # the middle of an overlap of true clues is the right guess
+        where = [code - sg.vault_clue(code, f"k{n}", "a")[0] for n in range(4000) for code in (50,)]
+        self.assertEqual((min(where), max(where)), (0, sg.VAULT_WIDTH - 1))
+        self.assertAlmostEqual(sum(where) / len(where), (sg.VAULT_WIDTH - 1) / 2, delta=1.0)
+
+    def test_the_closer_middle_guess_wins_and_a_stray_guess_cannot_move_it(self) -> None:
+        out = sg.vault({"a": 40, "b": 42, "c": 100, "d": 30, "e": 31, "f": 33}, self.tribe_of, 41, "k")
+        self.assertEqual(out["tribe_guess"], {EMBER: 42, TIDE: 31})
+        self.assertEqual((out["winner"], out["decided_by"]), (EMBER, "the closer tribe guess"))
+        self.assertEqual(out["distance"]["c"], 59)
+
+    def test_level_tribes_go_to_the_closer_members_then_the_draw(self) -> None:
+        out = sg.vault({"a": 40, "b": 40, "c": 40, "d": 39, "e": 40, "f": 70}, self.tribe_of, 41, "k")
+        self.assertEqual(out["tribe_distance"], {EMBER: 1, TIDE: 1})
+        self.assertEqual((out["winner"], out["decided_by"]), (EMBER, "level tribe guesses; its members were closer on average"))
+        out = sg.vault({"a": 40, "d": 40}, self.tribe_of, 41, "k")
+        self.assertEqual((out["winner"], out["decided_by"]), (sg.draw([EMBER, TIDE], "k"), "a draw of lots"))
+        out = sg.vault({"d": 90}, self.tribe_of, 41, "k")
+        self.assertEqual((out["winner"], out["decided_by"]), (TIDE, "the other tribe made no usable guess"))
+
+    def test_guesses_are_whole_numbers_in_range(self) -> None:
+        self.assertEqual(sg.clean_vault_guess("57"), 57)
+        for bad in (0, 101, 41.5, "around forty", None):
+            self.assertIsNone(sg.clean_vault_guess(bad), bad)
+
+    def test_standing_is_each_players_own_distance(self) -> None:
+        payload = {"challenge": "tribe_vault", "entrants": ["a", "b", "c", "d"], "distance": {"a": 0, "b": 4, "c": 9}}
+        self.assertEqual(sg.challenge_shares("tribe_vault", payload), {"a": 1.0, "b": round(2 / 3, 4), "c": round(1 / 3, 4), "d": 0.0})
+
+    def test_the_task_gives_the_player_its_own_clue_and_the_rules_do_not(self) -> None:
+        self.assertIn("Your clue: the code is from 12 to 51.", sg.vault_task(10, [12, 51]))
+        self.assertNotIn("Your clue", sg.vault_rules(10))
+        self.assertIn("the middle one of its members' guesses", sg.vault_rules(10))
+
+
+class PredictionTest(unittest.TestCase):
+    def test_the_closest_prediction_stands_first_and_none_stands_last(self) -> None:
+        record = sg.prediction_record(["a", "b", "c", "d"], {"a": 0.5, "b": 6.0, "c": 6.0}, 31.4)
+        self.assertEqual(sg.prediction_shares({"prediction": record}), {"a": 1.0, "b": 0.5, "c": 0.5, "d": 0.0})
+
+    def test_nothing_to_predict_against_scores_nobody(self) -> None:
+        # no unique number, or the other tribe made no move
+        record = sg.prediction_record(["a", "b"], {"a": 1.0}, None)
+        self.assertEqual(record["errors"], {})
+        self.assertEqual(sg.prediction_shares({"prediction": record}), {})
+        self.assertEqual(sg.prediction_shares({}), {})  # seasons before rules v37
+
+    def test_a_split_prediction_is_off_by_the_points_misplaced(self) -> None:
+        self.assertEqual(sg.split_error([4, 4, 4], [5, 5, 2]), 4)
+        self.assertEqual(sg.average_split([[6, 6, 0], [4, 4, 4]]), [5.0, 5.0, 2.0])
+        self.assertIsNone(sg.average_split([]))
+
+    def test_the_players_are_told_and_the_public_introduction_is_not(self) -> None:
+        for task in (sg.two_thirds_task(8, False), sg.solo_battlefields_task(8), sg.tribe_lowest_unique_task(10), sg.minority_task(10, 1, [])):
+            self.assertIn(sg.PREDICT_LINE, task)
+        self.assertIn("private for good", sg.PREDICT_LINE)
 
 
 class TribeLowestUniqueTest(unittest.TestCase):

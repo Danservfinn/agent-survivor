@@ -24,6 +24,8 @@ type Facts = {
     points: number;
     fields: number;
     minority_rounds: number;
+    vault_top?: number;
+    vault_width?: number;
   };
   strategy?: { every: number; first_round: number; highest_pick: { players: number; top: number }; top_per_player: number };
   idols: { gift_rounds: number; expires_at_players: number; search_from_round: number; hidden_chance: number };
@@ -101,6 +103,7 @@ const ALL_PARTS: [string, string][] = [
   ["challenge_standing", "Challenge"],
   ["challenge_accuracy", "Challenge"],
   ["vote_participation", "Voting"],
+  ["prediction", "Prediction"],
   ["strategic_score", "Strategy"],
   ["placement", "Placement"],
   ["social", "Social"],
@@ -364,6 +367,7 @@ function StepCard({ step, facts, report, n }: { step: Step; facts: Facts | null;
           <PromptFold family="game_tribe_lowest_unique" facts={facts} label="The tribe lowest-unique-number prompt and a real pick" />
           <PromptFold family="game_two_thirds" facts={facts} label="The two-thirds prompt and a real pick" />
           <PromptFold family="game_minority" facts={facts} label="The minority-game prompt and a real pick" />
+          <PromptFold family="game_vault" facts={facts} label="The vault prompt and a real guess" />
           <PromptFold family="strategy_pick" facts={facts} label="The lowest-unique-number prompt and a real pick" />
           <PromptFold family="game_battlefields" facts={facts} label="The individual battlefields prompt and a real split" />
         </>
@@ -382,13 +386,14 @@ function ChallengeFacts({ facts }: { facts: Facts }) {
     ["Three battlefields", "tribes", `split ${g.points} points over ${g.fields} fields`, "the tribe's average split wins two fields; even: the tribe that agreed more"],
     ["Lowest unique number", "tribes", "a whole number, 1 to twice the players", "the tribe holding the lowest number picked by one player only; none unique: a draw"],
     ["The minority game", "tribes", `A or B, ${g.minority_rounds} rounds`, "the side fewer pick scores (level: a draw picks it); the higher share of points wins"],
+    ["The vault", "tribes", `a guess at a secret code, 1 to ${g.vault_top ?? 100}`, `each player holds a true clue, a range of up to ${g.vault_width ?? 40} numbers; the tribe whose middle guess is closer wins`],
     ["Lowest unique number", "after the merge", "a whole number, 1 to twice the players", "the lowest number picked by one player only; none unique: nobody"],
     ["Two thirds of the average", "after the merge", `a whole number, 0 to ${g.guess_top}`, "the pick closest to two thirds of the average"],
     ["Battlefields", "after the merge", `split ${g.points} points over ${g.fields} fields`, "most matches won against every other split; then more fields won"],
   ];
   return (
     <details className="more meth-fold">
-      <summary>The six games, in numbers</summary>
+      <summary>The seven games, in numbers</summary>
       <div className="bench-table-wrap">
         <table className="bench-table">
           <thead>
@@ -897,7 +902,8 @@ export default function MethodologyPage() {
                 <Calculator facts={facts} report={report} />
                 <h3>Reported beside the index, never inside it</h3>
                 <p>
-                  Vote predictions, promises kept, a deception index (lies, broken promises, betrayals, backstabs, public
+                  {w.prediction != null ? "The share of councils voted at (a part of the index before version 9)" : "Vote predictions"},
+                  promises kept, a deception index (lies, broken promises, betrayals, backstabs, public
                   bluffs) and an emotionality index are computed from the record; each character index is shown only
                   with at least {facts.scoring.character_min_evidence} events behind it. A sophistication score comes
                   from judge models reading every player&apos;s written strategy under its game name only:{" "}

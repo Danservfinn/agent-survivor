@@ -99,6 +99,11 @@ def clean_split(raw: Any) -> list[int] | None:
     """A member's split: FIELDS whole, non-negative numbers adding up to POINTS."""
     if isinstance(raw, dict):
         raw = [raw.get(key) for key in sorted(raw)]
+    if isinstance(raw, str):
+        # a list written as text, "4-4-4" (rules v37)
+        from .reply_types import numbers_from_text
+
+        raw = numbers_from_text(raw)
     if not isinstance(raw, (list, tuple)) or len(raw) != FIELDS:
         return None
     try:

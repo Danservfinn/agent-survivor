@@ -21,7 +21,12 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
         (
             "Survivor Index",
             (
-                f"A 0 to 100 score for one season, version {index_version}. It adds four parts: challenge ({w('challenge_standing') or w('challenge_accuracy')} points), "
+                # index v9: a prediction part took the place of voting
+                f"A 0 to 100 score for one season, version {index_version}. It adds four parts: challenge ({w('challenge_standing')} points), "
+                f"prediction ({w('prediction')}), strategy ({w('strategic_score')}) and social ({w('social')}). Final place is shown "
+                "beside it, not counted in it. "
+                if "prediction" in weights
+                else f"A 0 to 100 score for one season, version {index_version}. It adds four parts: challenge ({w('challenge_standing') or w('challenge_accuracy')} points), "
                 f"voting ({w('vote_participation')}), strategy ({w('strategic_score')}) and social ({w('social')}). Final place is shown "
                 "beside it, not counted in it. "
                 if "placement" not in weights
@@ -47,6 +52,15 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
             else "The share of challenge puzzles a model answered right.",
         ),
         (
+            "Prediction",
+            "How well a model reads the table, as the mean of two measures. One: the share of the other players' votes it called "
+            "right in the private prediction it makes at each council. Two: with each sealed challenge move it also predicts "
+            "what the table will do (the average pick, the winning number, a split, how many pick A); in each challenge the "
+            "closest prediction stands at 100%, the furthest (or none) at 0, and the part takes the mean. Predictions are "
+            "private for good, so they cannot be played for image. A season with only one of the two measures uses that one.",
+        )
+        if "prediction" in weights
+        else (
             "Voting",
             "The share of the councils a model sat at in which it cast a valid vote that counted. A spoiled ballot counts as a council "
             "with no vote. The finale is not a council.",

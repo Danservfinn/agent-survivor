@@ -17,6 +17,7 @@ lists and maps are exact.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 # Null only where it means something (no target, not a lie): Claude's schema
@@ -107,6 +108,10 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     # the minority game (rules v35): A or B, nothing else
     "side": lambda h: {"type": "string", "enum": ["A", "B"]},
     "split": lambda h: {"type": "array", "items": {"type": "integer"}},
+    # a prediction made with a sealed move (rules v37): scored on the player's
+    # record, never part of the move
+    "expect": lambda h: NUMBER_OR_TEXT,
+    "expect_split": lambda h: {"type": "array", "items": {"type": "number"}},
     "bids": lambda h: obj({"extra_vote": INT, "idol": INT, "vote_peek": INT}),  # before rules v34
     "bid_extra_vote": lambda h: INT,
     "bid_idol": lambda h: INT,
@@ -191,6 +196,21 @@ def _numeric_text(value: Any) -> bool:
         return False
 
 
+def numbers_from_text(value: Any) -> list[float] | None:
+    """A list of numbers written as text ("1-2-9", "1, 2, 9", "[1 2 9]"), or
+    None. GLM-5.3 Flash wrote a battlefield split as "1-2-9" twice on a
+    provider that claims to enforce the schema, and lost the move (season of
+    2026-11-28); the meaning was plain, so the engine reads it (rules v37)."""
+    if not isinstance(value, str):
+        return None
+    parts = [part for part in re.split(r"[\s,;/|\-]+", value.strip().strip("[](){}")) if part]
+    try:
+        numbers = [float(part) for part in parts]
+    except ValueError:
+        return None
+    return numbers if len(numbers) >= 2 else None
+
+
 def _shown(value: Any) -> str:
     text = repr(value) if not isinstance(value, str) else f'"{value}"'
     return text if len(text) <= 40 else text[:37] + "..."
@@ -212,6 +232,8 @@ OPTIONAL_KEYS = frozenset({
     # a bid left out is no bid, a legal move
     "bid_extra_vote", "bid_idol", "bid_vote_peek",
     "image", "lessons", "confessional", "strategy",
+    # a prediction with a sealed move (rules v37): unreadable, it only scores last
+    "expect", "expect_split",
 })
 
 
@@ -240,6 +262,8 @@ def problems(value: Any, schema: dict[str, Any], path: str = "") -> list[str]:
             return [f"{where} must be one of {', '.join(allowed)}{' or null' if nullable else ''} (got {_shown(value)})"]
         return [f"{where} has the wrong kind of value (got {_shown(value)})"]
     kinds = schema.get("type")
+    if kinds == "array" and (schema.get("items") or {}).get("type") in ("integer", "number") and numbers_from_text(value):
+        return []  # a list of numbers written as text; the engine's cleaners read it
     if kinds is not None:
         kinds = kinds if isinstance(kinds, list) else [kinds]
         if not any(_TYPE_CHECK[k](value) for k in kinds if k in _TYPE_CHECK):

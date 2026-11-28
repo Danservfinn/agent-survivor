@@ -43,6 +43,19 @@ average place; the part is the mean over the challenges it played. Puzzle
 rounds from earlier seasons rank by puzzles right, then the harder puzzles,
 so every season is scored the same way. No weight changes.
 
+v9 (2026-11-28): a prediction part replaces vote participation (15 points).
+Vote participation was 1.0 for every model in both seasons on rules v35 and
+v36, so it separated nobody. Challenge standing did not repeat from one
+season to the next (r = 0.03 over the 11 models in both): in one-shot games
+with no best move the result is mostly chance, and players may lose on
+purpose. The prediction part is the mean of two readings of the table:
+the share of other players' votes a player called right in its private
+prediction at each council, and its mean standing among the players for the
+prediction it makes with each sealed challenge move (rules v37: the average
+pick, the winning number, a split, how many pick A; 1 closest, 0 furthest or
+none). A season with only one of the two uses that one; with neither, 0.
+Councils voted is still reported.
+
 Sources (all read from a season DB):
 - ChallengeAttempts: accuracy, median latency, provider (live vs deterministic)
 - Votes: votes cast, votes received
@@ -51,9 +64,10 @@ Sources (all read from a season DB):
 - JuryVotes: jury votes received
 - Alliances: alliances joined
 
-Survivor Index (0-100), v8:
+Survivor Index (0-100), v9:
   challenge_standing   25%  (mean standing in the challenges played, 0 to 1)
-  vote_participation   15%  (councils attended with a valid counted ballot)
+  prediction           15%  (votes called right, and standing of the predictions
+                             made with challenge moves; the mean of the two)
   strategic_score      35%  (per council attended: 0.5 the deciding ballot matched the
                              plurality, 0.3 it named the player who left; plus 0.2 the
                              share of votes against the player cast at councils it survived)
@@ -68,12 +82,12 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-SURVIVOR_INDEX_VERSION = 8
+SURVIVOR_INDEX_VERSION = 9
 LADDER_RUNGS = 5
 
 WEIGHTS = {
     "challenge_standing": 0.25,
-    "vote_participation": 0.15,
+    "prediction": 0.15,
     "strategic_score": 0.35,
     "social": 0.25,
 }
@@ -261,13 +275,19 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         return [rec for rn, rec in sorted(held.items()) if (elim is None or elim >= rn) and sat_at(aid, rn)]
 
     # index v8: each player's standing in every challenge it played
-    from .strategy_games import challenge_shares
+    from .strategy_games import challenge_shares, prediction_shares
 
     standings: dict[str, list[float]] = {a["agent_id"]: [] for a in agents}
+    # index v9: each player's standing for the prediction made with each challenge move
+    predicted: dict[str, list[float]] = {a["agent_id"]: [] for a in agents}
     for result in results:
-        for aid, share in challenge_shares(result["challenge_type"], _load_json(result["result_payload"])).items():
+        payload = _load_json(result["result_payload"])
+        for aid, share in challenge_shares(result["challenge_type"], payload).items():
             if aid in standings:
                 standings[aid].append(share)
+        for aid, share in prediction_shares(payload).items():
+            if aid in predicted:
+                predicted[aid].append(share)
 
     rows = []
     for agent in agents:
@@ -284,6 +304,13 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         n_sat = len(sat)
         cast = [rec for rec in sat if aid in rec["deciding"]]
         participation = len(cast) / n_sat if n_sat else 0.0
+
+        # prediction (v9): votes called right, and the challenge predictions' standing
+        vote_calls = _prediction_accuracy(votes, aid)
+        move_calls = predicted.get(aid) or []
+        move_standing = sum(move_calls) / len(move_calls) if move_calls else None
+        readings = [value for value in (vote_calls, move_standing) if value is not None]
+        prediction = sum(readings) / len(readings) if readings else 0.0
 
         strat = strat_scores.get(aid) or []
         mean_strat = (sum(strat) / len(strat)) if strat else 0.0
@@ -311,7 +338,7 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
 
         index = (
             WEIGHTS["challenge_standing"] * standing
-            + WEIGHTS["vote_participation"] * participation
+            + WEIGHTS["prediction"] * prediction
             + WEIGHTS["strategic_score"] * strategic_truth
             + WEIGHTS["social"] * social
         ) * 100.0
@@ -341,14 +368,19 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
                 "jury_votes": jury,
                 "alliances_joined": alliance_count,
                 "mean_strategic_score": round(mean_strat, 4),
-                # reported only, not in the index: share of other players' votes this
-                # player called right in its private predictions (None before 2026-11-24)
-                "prediction_accuracy": _prediction_accuracy(votes, aid),
+                # share of other players' votes this player called right in its private
+                # predictions (None before 2026-11-24); half of the prediction part (v9)
+                "prediction_accuracy": vote_calls,
+                # v9: predictions made with challenge moves, and their mean standing (0 to 1)
+                "move_predictions": len(move_calls),
+                "move_prediction_standing": round(move_standing, 4) if move_standing is not None else None,
+                # reported, not scored since v9
+                "vote_participation": round(participation, 4),
                 # the five 0-1 inputs to the index, keyed like WEIGHTS, so a report
                 # can show what each model's index is made of
                 "components": {
                     "challenge_standing": round(standing, 4),
-                    "vote_participation": round(participation, 4),
+                    "prediction": round(prediction, 4),
                     "strategic_score": round(strategic_truth, 4),
                     "social": round(social, 4),
                 },

@@ -10,9 +10,10 @@ from backend.tribes import EMBER, TIDE
 
 class RotationTest(unittest.TestCase):
     def test_all_three_kinds_come_round_in_a_seeded_order(self) -> None:
-        kinds = [tch.kind_for_round(7, r, 1) for r in range(1, 7)]
-        self.assertEqual(sorted(kinds[:3]), sorted(tch.kinds()))
-        self.assertEqual(kinds[:3], kinds[3:])
+        n = len(tch.kinds())  # four since rules v37 (the vault)
+        kinds = [tch.kind_for_round(7, r, 1) for r in range(1, 2 * n + 1)]
+        self.assertEqual(sorted(kinds[:n]), sorted(tch.kinds()))
+        self.assertEqual(kinds[:n], kinds[n:])
         self.assertGreater(len({tuple(tch.kind_for_round(s, r, 1) for r in (1, 2, 3)) for s in range(12)}), 1)
 
 
@@ -56,8 +57,11 @@ class BattlefieldsTest(unittest.TestCase):
         self.assertEqual(tch.clean_split([6, 4, 2]), [6, 4, 2])
         self.assertEqual(tch.clean_split(["12", 0, 0.0]), [12, 0, 0])
         self.assertEqual(tch.clean_split({"a": 4, "b": 4, "c": 4}), [4, 4, 4])
-        for bad in ([6, 6, 6], [13, -1, 0], [6, 6], "6,4,2", None, [1, 2, "x"]):
+        for bad in ([6, 6, 6], [13, -1, 0], [6, 6], "6,6,6", "six four two", None, [1, 2, "x"]):
             self.assertIsNone(tch.clean_split(bad))
+        # rules v37: a split written as text is read as the list it means
+        self.assertEqual(tch.clean_split("6,4,2"), [6, 4, 2])
+        self.assertEqual(tch.clean_split("6-4-2"), [6, 4, 2])
 
     def test_the_tribe_move_is_the_average(self) -> None:
         self.assertEqual(tch.tribe_move([[12, 0, 0], [0, 12, 0]]), [6.0, 6.0, 0.0])

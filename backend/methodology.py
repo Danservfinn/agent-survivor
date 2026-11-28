@@ -117,6 +117,8 @@ def _code_facts() -> dict[str, Any]:
             "points": strategy_games.POINTS,
             "fields": strategy_games.FIELDS,
             "minority_rounds": strategy_games.MINORITY_ROUNDS,
+            "vault_top": strategy_games.VAULT_TOP,
+            "vault_width": strategy_games.VAULT_WIDTH,
         },
         "strategy": {
             "every": strategy_challenge.STRATEGY_EVERY,
@@ -232,6 +234,7 @@ def family_of(entry: dict[str, Any]) -> str | None:
             ("Tribe challenge, lowest unique number", "game_tribe_lowest_unique"),
             ("Immunity challenge, battlefields", "game_battlefields"),
             ("Tribe challenge, the minority game", "game_minority"),
+            ("Tribe challenge, the vault", "game_vault"),
             ("The three battlefields: split", "tribe_battlefields"),
             ("The challenge is over", "round_plan"),
             ("Before the game starts", "game_plan"),

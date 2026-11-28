@@ -737,6 +737,7 @@ _GAME_NAMES = {
     "tribe_two_thirds": "tribe guess two thirds of the average (the tribe closer on average wins)",
     "tribe_lowest_unique": "tribe lowest unique number (the tribe holding the lowest number one player picked wins)",
     "tribe_minority": "tribe minority game (A or B; the side fewer pick scores; higher share wins)",
+    "tribe_vault": "tribe vault (each player holds a clue to a secret code; the tribe whose middle guess is closer wins)",
 }
 
 

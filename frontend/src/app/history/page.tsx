@@ -240,6 +240,7 @@ const GAME_LABELS: Record<string, string> = {
   tribe_two_thirds: "two thirds of the average",
   tribe_lowest_unique: "lowest unique number",
   tribe_minority: "the minority game",
+  tribe_vault: "the vault",
 };
 
 function ChallengeBlock({ challenge, onName }: { challenge: Challenge; onName?: (n: string) => void }) {

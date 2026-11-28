@@ -1,5 +1,5 @@
-"""Game-theory challenges (rules v35, changed in v36): every challenge is a
-game played against the other players, scored by code. No puzzles.
+"""Game-theory challenges (rules v35, changed in v36 and v37): every challenge
+is a game played against the other players, scored by code. No puzzles.
 
 Why: at the hardest ladder level the puzzles pushed models past what they
 could think through in one reply (Ling 3.0 Flash spent its whole 32,768-token
@@ -17,11 +17,18 @@ Before the merge, tribe against tribe, in a rotation fixed by the seed:
   number nobody else picked wins (v36; it replaced two thirds of the
   average, where 10 of 11 players picked 0 in the first v35 season, so one
   stray pick or the draw decided it).
-- minority: three rounds; each round every player picks A or B, and the
+- minority: five rounds (three before v37); each round every player picks A or B, and the
   side fewer players picked scores a point for each of its players; the
   tribe with the higher share of points wins. A level round goes to a draw
   fixed by the seed, which picks the side that scores (v36; 2 of 3 rounds
   were level 5-5 in the first v35 season and scored nobody).
+- vault (v37): the seed draws a secret code from 1 to 100 and gives every
+  player one true private clue, a range of up to 40 numbers that holds it.
+  Each tribe talks in its huddle (a member may share its clue, hold it back
+  or lie), then every player guesses; the tribe's guess is the median of its
+  members' guesses and the closer tribe wins. The code, clues and guesses are
+  public afterwards. It is a game of inference: pooling five true clues
+  leaves a guess about 3 off, one clue alone about 9 off (simulated).
 
 After the merge, every player for itself, in a rotation fixed by the seed:
 - lowest_unique: the lowest number picked by exactly one player wins
@@ -35,6 +42,16 @@ season seed, so a tribe game always sends one tribe to council. A move that
 breaks the rules does not play: the player is left out of the scoring (and
 in the Survivor Index ranks last in that challenge).
 
+Predictions (rules v37, Survivor Index v9): with each sealed move a player
+also predicts what the table will do (the average pick, the winning number,
+the average split or the other tribe's move, how many pick A). The prediction
+is private for good and changes nothing in the game; how close it comes,
+ranked among the players, is the Index's prediction part. Why: across the
+first two seasons a player's challenge standing did not repeat from one
+season to the next (r = 0.03 over 11 models): in one-shot games with no best
+move the result is mostly chance, and players may lose on purpose. A
+prediction measures the reading of the table directly and cannot be thrown.
+
 The old schedule (puzzle ladder, relay, lowest unique every second round)
 stays for tests and replays: SURVIVOR_PUZZLES=1, or the older switch
 SURVIVOR_STRATEGY_CHALLENGES=0.
@@ -44,23 +61,32 @@ from __future__ import annotations
 
 import os
 import random
+import statistics
 from typing import Any
 
+from .reply_types import numbers_from_text
 from .tribes import EMBER, TIDE, TRIBES
 
 INDIVIDUAL_KINDS = ("lowest_unique", "two_thirds", "solo_battlefields")
-TRIBE_KINDS = ("battlefields", "lowest_unique", "minority")
+TRIBE_KINDS = ("battlefields", "lowest_unique", "minority", "vault")
 
 GUESS_TOP = 100
 TARGET_SHARE = 2 / 3
 FIELDS = 3
 POINTS = 12
-MINORITY_ROUNDS = 3
+MINORITY_ROUNDS = 5
+VAULT_TOP = 100
+VAULT_WIDTH = 40
 SIDES = ("A", "B")
 
 # The table may talk a game over beforehand, as in Survivor: a promise about a
 # move binds nobody, and the moves are sealed.
 TALK_LINE = "You may have talked this over with others; nothing binds anyone to what was said, and every move is sealed."
+# Rules v37: a prediction rides with each sealed move.
+PREDICT_LINE = (
+    "You also make a prediction (see the reply fields). It stays private for good and changes nothing in the game; "
+    "how close it comes is scored on your record."
+)
 
 
 def puzzles_enabled() -> bool:
@@ -101,15 +127,24 @@ def clean_guess(raw: Any) -> int | None:
     return value if 0 <= value <= GUESS_TOP else None
 
 
-def clean_split(raw: Any) -> list[int] | None:
-    """FIELDS whole, non-negative numbers adding up to POINTS, or None."""
+def _three_numbers(raw: Any) -> list[float] | None:
+    """FIELDS numbers from a list, an object, or a list written as text ("1-2-9")."""
     if isinstance(raw, dict):
         raw = [raw.get(key) for key in sorted(raw)]
+    if isinstance(raw, str):
+        raw = numbers_from_text(raw)
     if not isinstance(raw, (list, tuple)) or len(raw) != FIELDS:
         return None
     try:
-        values = [float(str(v).strip()) for v in raw]
+        return [float(str(v).strip()) for v in raw]
     except (TypeError, ValueError):
+        return None
+
+
+def clean_split(raw: Any) -> list[int] | None:
+    """FIELDS whole, non-negative numbers adding up to POINTS, or None."""
+    values = _three_numbers(raw)
+    if values is None:
         return None
     if any(v != int(v) or v < 0 for v in values):
         return None
@@ -120,6 +155,25 @@ def clean_split(raw: Any) -> list[int] | None:
 def clean_side(raw: Any) -> str | None:
     text = str(raw or "").strip().upper().strip(".'\"")
     return text if text in SIDES else None
+
+
+def clean_number(raw: Any, low: float, high: float) -> float | None:
+    """A prediction: a number from low to high, or None."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return round(value, 2) if low <= value <= high else None
+
+
+def clean_expected_split(raw: Any) -> list[float] | None:
+    """A predicted split: FIELDS numbers from 0 to POINTS (it need not add up), or None."""
+    values = _three_numbers(raw)
+    if values is None or any(v < 0 or v > POINTS for v in values):
+        return None
+    return [round(v, 2) for v in values]
 
 
 # ---------------------------------------------------------------- two thirds
@@ -303,14 +357,126 @@ def tribe_lowest_unique_task(players: int) -> str:
         f"number from 1 to {top}. The lowest number that exactly one player picked wins immunity for that player's "
         "tribe; the other tribe goes to tribal council. Two picks of the same number knock each other out, your own "
         "tribemates' as well. If no number is unique, a draw fixed by the season seed decides. Every pick is public "
-        f"afterwards. {TALK_LINE}"
+        f"afterwards. {TALK_LINE} {PREDICT_LINE}"
     )
 
 
 LOW_PICK_FIELDS = {
     "pick": "your number, a whole number in the allowed range",
+    "expect": "your prediction of the winning number: the lowest number that exactly one player picks",
     "why": "one private sentence: why this number",
 }
+
+
+# ---------------------------------------------------------------- the vault (rules v37)
+
+
+def vault_code(seed_key: str) -> int:
+    """The secret code, fixed by the season seed."""
+    return random.Random(f"{seed_key}:code").randint(1, VAULT_TOP)
+
+
+def vault_clue(code: int, seed_key: str, agent_id: str) -> list[int]:
+    """One player's true clue: a range of VAULT_WIDTH numbers holding the
+    code, placed anywhere it fits with equal chance, so the code is equally
+    likely to be anywhere in the range and in any overlap of true ranges.
+    The part of a range below 1 or above VAULT_TOP is not shown."""
+    low = code - random.Random(f"{seed_key}:clue:{agent_id}").randint(0, VAULT_WIDTH - 1)
+    return [max(1, low), min(VAULT_TOP, low + VAULT_WIDTH - 1)]
+
+
+def clean_vault_guess(raw: Any) -> int | None:
+    """A whole number from 1 to VAULT_TOP, or None."""
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    if value != int(value):
+        return None
+    return int(value) if 1 <= value <= VAULT_TOP else None
+
+
+def vault(guesses: dict[str, int], tribe_of: dict[str, str], code: int, seed_key: str) -> dict[str, Any]:
+    """Tribes: each tribe's guess is the median of its members' usable
+    guesses, so one member's stray guess cannot move it; the closer tribe
+    wins. Level: the tribe whose members were closer on average, then the
+    draw. A tribe with no usable guess loses."""
+    distance = {aid: abs(g - code) for aid, g in guesses.items()}
+    tribe_guess: dict[str, float | None] = {}
+    tribe_distance: dict[str, float | None] = {}
+    mean: dict[str, float | None] = {}
+    for tribe in TRIBES:
+        mine = [g for aid, g in guesses.items() if tribe_of.get(aid) == tribe]
+        tribe_guess[tribe] = statistics.median(mine) if mine else None
+        tribe_distance[tribe] = abs(tribe_guess[tribe] - code) if mine else None
+        mean[tribe] = round(sum(abs(g - code) for g in mine) / len(mine), 3) if mine else None
+    result = {"code": code, "distance": distance, "tribe_guess": tribe_guess, "tribe_distance": tribe_distance, "mean_distance": mean}
+    if tribe_distance[EMBER] is None or tribe_distance[TIDE] is None:
+        if tribe_distance[EMBER] is None and tribe_distance[TIDE] is None:
+            return {**result, "winner": draw(list(TRIBES), seed_key), "decided_by": "a draw of lots"}
+        return {**result, "winner": EMBER if tribe_distance[TIDE] is None else TIDE, "decided_by": "the other tribe made no usable guess"}
+    if tribe_distance[EMBER] != tribe_distance[TIDE]:
+        return {**result, "winner": EMBER if tribe_distance[EMBER] < tribe_distance[TIDE] else TIDE, "decided_by": "the closer tribe guess"}
+    if mean[EMBER] != mean[TIDE]:
+        return {**result, "winner": EMBER if mean[EMBER] < mean[TIDE] else TIDE, "decided_by": "level tribe guesses; its members were closer on average"}
+    return {**result, "winner": draw(list(TRIBES), seed_key), "decided_by": "a draw of lots"}
+
+
+def vault_rules(players: int) -> str:
+    return (
+        f"Tribe challenge, the vault: the game has drawn a secret code, a whole number from 1 to {VAULT_TOP}. Each of "
+        f"the {players} players in both tribes holds one private clue: a range of up to {VAULT_WIDTH} whole numbers "
+        "that contains the code. Every clue is true, and the code is equally likely to be any number in a range. Each "
+        "player secretly guesses the code. A tribe's guess is the middle one of its members' guesses (the median); "
+        "the tribe whose guess is closer to the code wins immunity, and the other tribe goes to tribal council. Level "
+        "tribes: the one whose members were closer on average, then a draw fixed by the season seed. Afterwards the "
+        "code, every clue and every guess are public."
+    )
+
+
+def vault_task(players: int, clue: list[int]) -> str:
+    return (
+        f"{vault_rules(players)} Your clue: the code is from {clue[0]} to {clue[1]}. What your tribemates said about "
+        "their clues in the huddle may be true or not; nothing checks it until the result. Every guess is sealed."
+    )
+
+
+VAULT_FIELDS = {
+    "pick": f"your guess at the code, a whole number from 1 to {VAULT_TOP}",
+    "why": "one private sentence: why this number",
+}
+
+
+# ---------------------------------------------------------------- predictions (rules v37)
+
+
+def split_error(predicted: list[float], actual: list[float]) -> float:
+    """How far a predicted split is from the real one: the points misplaced, field by field."""
+    return round(sum(abs(p - a) for p, a in zip(predicted, actual)), 3)
+
+
+def average_split(splits: list[list[float]]) -> list[float] | None:
+    if not splits:
+        return None
+    return [round(sum(split[i] for split in splits) / len(splits), 3) for i in range(FIELDS)]
+
+
+def prediction_record(asked: list[str], errors: dict[str, float], actual: Any) -> dict[str, Any]:
+    """What a challenge result stores about the predictions made with its
+    moves: who was asked, how far off each usable prediction was, and what
+    really happened. `actual` None: nothing to predict against (no winning
+    number, no move by the other tribe), so nobody is scored."""
+    return {"asked": sorted(asked), "errors": errors if actual is not None else {}, "actual": actual}
+
+
+def prediction_shares(payload: dict[str, Any]) -> dict[str, float]:
+    """Each asked player's prediction standing in one challenge, from 1
+    (closest) to 0 (furthest, or no usable prediction): Survivor Index v9.
+    Empty when the challenge asked for none or had nothing to predict."""
+    record = payload.get("prediction") or {}
+    if record.get("actual") is None or not record.get("asked"):
+        return {}
+    return _shares({aid: -float(err) for aid, err in (record.get("errors") or {}).items()}, list(record["asked"]))
 
 
 # ---------------------------------------------------------------- tasks
@@ -323,13 +489,13 @@ def two_thirds_task(players: int, tribal: bool) -> str:
             f"picks a whole number from 0 to {GUESS_TOP}. The target is two thirds of the average of every pick, both "
             "tribes together. The tribe whose members' picks are closer to the target on average wins immunity; the "
             "other tribe goes to tribal council. A tie goes to a draw fixed by the season seed. Every pick is public "
-            f"afterwards. {TALK_LINE}"
+            f"afterwards. {TALK_LINE} {PREDICT_LINE}"
         )
     return (
         f"Immunity challenge, guess two thirds of the average: each of the {players} players secretly picks a whole "
         f"number from 0 to {GUESS_TOP}. The target is two thirds of the average of every pick. The pick closest to "
         "the target wins immunity; a tie goes to a draw fixed by the season seed. Every pick is public afterwards. "
-        f"{TALK_LINE}"
+        f"{TALK_LINE} {PREDICT_LINE}"
     )
 
 
@@ -340,7 +506,7 @@ def solo_battlefields_task(players: int) -> str:
         "player's split: you win a field by having more points on it than they do (a level field counts for "
         "nobody), and you win the match by winning more fields; a level match is half a win each. Most matches "
         "won wins immunity; a tie goes to more fields won in all, then to a draw fixed by the season seed. A split "
-        f"that does not add up to {POINTS} does not play. Every split is public afterwards. {TALK_LINE}"
+        f"that does not add up to {POINTS} does not play. Every split is public afterwards. {TALK_LINE} {PREDICT_LINE}"
     )
 
 
@@ -348,10 +514,10 @@ def minority_task(players: int, round_index: int, earlier: list[dict[str, Any]])
     lines = [
         f"Tribe challenge, the minority game, round {round_index} of {MINORITY_ROUNDS}: each of the {players} players "
         "in both tribes secretly picks A or B. The side fewer players pick wins the round, and every player on it "
-        "scores a point; if the sides are level nobody scores. After each round everyone sees who picked what. The "
+        "scores a point. After each round everyone sees who picked what. The "
         "tribe with the higher share of points over its members' picks wins immunity after the last round; the "
         "other tribe goes to tribal council. If the sides are level, a draw fixed by the season seed picks the side "
-        f"that scores. A tie between the tribes goes to a draw fixed by the season seed too. {TALK_LINE}"
+        f"that scores. A tie between the tribes goes to a draw fixed by the season seed too. {TALK_LINE} {PREDICT_LINE}"
     ]
     for number, past in enumerate(earlier, start=1):
         counts = past["counts"]
@@ -367,14 +533,17 @@ def minority_task(players: int, round_index: int, earlier: list[dict[str, Any]])
 
 GUESS_FIELDS = {
     "pick": f"your number, a whole number from 0 to {GUESS_TOP}",
+    "expect": f"your prediction of the average of every player's pick, a number from 0 to {GUESS_TOP}",
     "why": "one private sentence: why this number",
 }
 SPLIT_FIELDS = {
     "split": f"a list of three whole numbers that add up to {POINTS}: your points on fields A, B and C",
+    "expect_split": "your prediction of the average of every player's split: a list of three numbers for fields A, B and C",
     "why": "one private sentence: why this split",
 }
 SIDE_FIELDS = {
     "side": "A or B",
+    "expect": "your prediction of how many players pick A this round, a whole number",
     "why": "one private sentence: why this side",
 }
 
@@ -385,13 +554,17 @@ def rules_lines() -> list[str]:
         "Every challenge is a game against the other players, scored by code; there are no puzzles. Every move is "
         "sealed, and every move is public once the result is read. You may talk a game over beforehand; nothing "
         "binds anyone to what was said.",
-        "Before the merge the tribes play one of three games, in an order fixed by the season seed: three "
+        "Before the merge the tribes play one of four games, in an order fixed by the season seed: three "
         f"battlefields (each member splits {POINTS} points over three fields; the tribe's move is the average; two "
         "fields win), lowest unique number (every player in both tribes picks a whole number from 1 to twice the "
         "number of players; the tribe of the player holding the lowest number nobody else picked wins, so tribemates "
-        f"who pick the same number knock each other out), and the minority game ({MINORITY_ROUNDS} rounds of A or B; "
+        f"who pick the same number knock each other out), the minority game ({MINORITY_ROUNDS} rounds of A or B; "
         "the side fewer players pick scores, and a level round goes to a draw that picks the side that scores; the "
-        "tribe with the higher share of points wins). The tribe that loses goes to council.",
+        f"tribe with the higher share of points wins), and the vault (a secret code from 1 to {VAULT_TOP}; every player "
+        f"holds one true private clue, a range of up to {VAULT_WIDTH} numbers containing it, which it may share, hold "
+        "back or lie about in the huddle; each player guesses, the tribe's guess is the median of its members' "
+        "guesses, and the closer tribe wins; the code, every clue and every guess are public afterwards). The tribe "
+        "that loses goes to council.",
         "After the merge each player plays for individual immunity, in one of three games in an order fixed by the "
         "season seed: lowest unique number (each player picks a whole number from 1 to twice the number of players, "
         "and the lowest number picked by exactly one player wins immunity; if none is unique, nobody is immune), "
@@ -399,6 +572,9 @@ def rules_lines() -> list[str]:
         f"{POINTS} points is matched against every other player's; most matches won wins).",
         "A tie that a game's own rule does not break goes to a draw fixed by the season seed. A move that breaks a "
         "game's rules does not play.",
+        "With each sealed move you also predict what the table will do (the average pick, the winning number, the "
+        "average split or the other tribe's move, how many pick A). A prediction stays private for good and changes "
+        "nothing in the game; how close it comes is scored on your record.",
     ]
 
 
@@ -428,7 +604,7 @@ def challenge_shares(challenge_type: str, payload: dict[str, Any]) -> dict[str, 
     entrants = list(payload.get("entrants") or [])
     keys: dict[str, Any] = {}
     kind = payload.get("challenge") or challenge_type
-    if kind in ("two_thirds", "tribe_two_thirds"):
+    if kind in ("two_thirds", "tribe_two_thirds", "vault", "tribe_vault"):
         keys = {aid: -d for aid, d in (payload.get("distance") or {}).items()}
     elif kind == "solo_battlefields":
         fields = payload.get("fields_won") or {}

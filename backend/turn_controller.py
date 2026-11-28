@@ -3433,6 +3433,7 @@ def _strategy_attempt_events(conn, round_number: int, turn_id: int) -> list[dict
     players = _active_agent_rows(conn)
     top = highest_pick(len(players))
     if not conn.execute("SELECT 1 FROM StrategyPicks WHERE round = ?", (round_number,)).fetchone():
+        predicted: dict[str, Any] = {}
         if should_use_live_llm():
             contexts = {
                 agent["agent_id"]: build_agent_episode_context(
@@ -3457,12 +3458,16 @@ def _strategy_attempt_events(conn, round_number: int, turn_id: int) -> list[dict
                     (agent["agent_id"], clean_pick(reply.get("pick"), top), str(reply.get("why") or "")[:300],
                      live_llm_provider() if error is None else "failed")
                 )
+                predicted[agent["agent_id"]] = strategy_games.clean_number(reply.get("expect"), 1, top)
         else:
             # no model: picks rotate so a different player wins each such round
             rows = [
                 (agent["agent_id"], (index + round_number) % len(players) + 1, "", "deterministic")
                 for index, agent in enumerate(players)
             ]
+            predicted = {agent["agent_id"]: float(1 + (index * 2 + round_number) % 4) for index, agent in enumerate(players)}
+        # rules v37: each player's prediction of the winning number
+        _store_predictions(conn, round_number, LOWEST_UNIQUE, predicted)
         conn.executemany(
             "INSERT INTO StrategyPicks (round, agent_id, pick, why, provider) VALUES (?, ?, ?, ?, ?)",
             [(round_number, *row) for row in rows],
@@ -3531,6 +3536,7 @@ def _strategy_result(conn, round_number: int) -> dict[str, Any]:
                     "picks": picks,
                     "highest_pick": top,
                     "winning_number": number,
+                    "prediction": _number_prediction_record(conn, round_number, LOWEST_UNIQUE, number),
                     # the ladder's level carries over to the next puzzle round
                     "ladder_level": _ladder_level(conn, round_number),
                     "scores": {},
@@ -3599,8 +3605,8 @@ def _strategy_result_event(conn, round_number: int, turn_id: int, result: dict[s
 # average until then, kept for replays) and the minority game (battlefields
 # keeps its own code below). Sealed moves go to TribeMoves, kind = the game
 # (minority: one kind per round, "minority:1" and so on).
-GAME_TYPES = {"two_thirds", "solo_battlefields", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority"}
-TRIBE_GAME_KINDS = ("two_thirds", "lowest_unique", "minority")
+GAME_TYPES = {"two_thirds", "solo_battlefields", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority", "tribe_vault"}
+TRIBE_GAME_KINDS = ("two_thirds", "lowest_unique", "minority", "vault")
 HUDDLE_KINDS = ("relay", "battlefields", *TRIBE_GAME_KINDS)
 GAME_TITLES = {
     "two_thirds": "Two Thirds of the Average",
@@ -3608,7 +3614,35 @@ GAME_TITLES = {
     "tribe_two_thirds": "Two Thirds of the Average",
     "tribe_lowest_unique": "Lowest Unique Number",
     "tribe_minority": "The Minority Game",
+    "tribe_vault": "The Vault",
 }
+
+
+# Rules v37: a prediction rides with each sealed move (the average pick, the
+# winning number, a split, how many pick A). It is private for good; the
+# result stores how far off each was, for the Survivor Index's prediction part.
+def _store_predictions(conn, round_number: int, label: str, predictions: dict[str, Any]) -> None:
+    conn.executemany(
+        "INSERT INTO MovePredictions (round, agent_id, label, prediction) VALUES (?, ?, ?, ?)",
+        [(round_number, agent_id, label, json_dumps(value) if value is not None else None) for agent_id, value in predictions.items()],
+    )
+
+
+def _predictions(conn, round_number: int, label: str) -> dict[str, Any]:
+    """{agent_id: prediction or None} for every player asked with this move."""
+    return {
+        row["agent_id"]: json.loads(row["prediction"]) if row["prediction"] else None
+        for row in conn.execute(
+            "SELECT agent_id, prediction FROM MovePredictions WHERE round = ? AND label = ? ORDER BY id", (round_number, label)
+        )
+    }
+
+
+def _number_prediction_record(conn, round_number: int, label: str, actual: float | None) -> dict[str, Any]:
+    """Predictions of one number against what happened."""
+    asked = _predictions(conn, round_number, label)
+    errors = {aid: round(abs(float(p) - actual), 3) for aid, p in asked.items() if p is not None} if actual is not None else {}
+    return strategy_games.prediction_record(list(asked), errors, actual)
 
 
 def _individual_kind(conn, round_number: int) -> str | None:
@@ -3641,13 +3675,18 @@ def _sealed_moves(
     key: str,
     clean: Any,
     deterministic: Any,
+    predict: tuple[str, Any, Any] | None = None,
 ) -> dict[str, Any]:
     """Every player's sealed move at once (no move can see another), stored
-    once per round and label: {agent_id: move or None}."""
+    once per round and label: {agent_id: move or None}. task may be a
+    function of the player (the vault: each holds its own clue). predict
+    names a prediction made with the move: (reply key, cleaner, stand-in
+    for runs without a model); it is stored under the same label."""
     stored = conn.execute("SELECT agent_id, move FROM TribeMoves WHERE round = ? AND kind = ? ORDER BY id", (round_number, label)).fetchall()
     if stored:
         return {row["agent_id"]: json.loads(row["move"]) if row["move"] else None for row in stored}
     rows: list[tuple[str, Any, str, str]] = []
+    predicted: dict[str, Any] = {}
     if should_use_live_llm():
         contexts = {
             agent["agent_id"]: build_agent_episode_context(
@@ -3657,7 +3696,8 @@ def _sealed_moves(
         }
         jobs = [
             (lambda agent=agent: request_private_writing(
-                actor=agent, task=task, fields=fields, episode_context=contexts[agent["agent_id"]], max_tokens=400
+                actor=agent, task=task(agent) if callable(task) else task, fields=fields,
+                episode_context=contexts[agent["agent_id"]], max_tokens=400
             ))
             for agent in players
         ]
@@ -3668,9 +3708,15 @@ def _sealed_moves(
             reply = reply or {}
             rows.append((agent["agent_id"], clean(reply.get(key)), str(reply.get("why") or "")[:300],
                          live_llm_provider() if error is None else "failed"))
+            if predict:
+                predicted[agent["agent_id"]] = predict[1](reply.get(predict[0]))
     else:
         for index, agent in enumerate(players):
             rows.append((agent["agent_id"], deterministic(index, agent), "", "deterministic"))
+            if predict:
+                predicted[agent["agent_id"]] = predict[2](index, agent)
+    if predict:
+        _store_predictions(conn, round_number, label, predicted)
     conn.executemany(
         "INSERT INTO TribeMoves (round, agent_id, tribe, kind, move, why, provider) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [(round_number, agent_id, tribes.tribe_of(conn, agent_id) or tribes.MERGED, label,
@@ -3693,12 +3739,16 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
             conn, round_number, "two_thirds", players, strategy_games.two_thirds_task(len(players), tribal),
             strategy_games.GUESS_FIELDS, "pick", strategy_games.clean_guess,
             lambda index, agent: (index * 17 + round_number * 7) % (strategy_games.GUESS_TOP + 1),
+            predict=("expect", lambda raw: strategy_games.clean_number(raw, 0, strategy_games.GUESS_TOP),
+                     lambda index, agent: float((index * 13 + round_number * 5) % (strategy_games.GUESS_TOP + 1))),
         )
     if kind == "solo_battlefields":
         return _sealed_moves(
             conn, round_number, "solo_battlefields", players, strategy_games.solo_battlefields_task(len(players)),
             strategy_games.SPLIT_FIELDS, "split", strategy_games.clean_split,
             lambda index, agent: [strategy_games.POINTS - 2 * ((index + round_number) % 5), (index + round_number) % 5, (index + round_number) % 5],
+            predict=("expect_split", strategy_games.clean_expected_split,
+                     lambda index, agent: [float(4 + (index % 3) - 1), 4.0, float(4 - (index % 3) + 1)]),
         )
     if kind == "lowest_unique":
         top = strategy_games.lowest_top(len(players))
@@ -3706,6 +3756,19 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
             conn, round_number, "tribe_lowest_unique", players, strategy_games.tribe_lowest_unique_task(len(players)),
             strategy_games.LOW_PICK_FIELDS, "pick", lambda raw: strategy_games.clean_low_pick(raw, top),
             lambda index, agent: 1 + (index * 5 + round_number * 3) % top,
+            predict=("expect", lambda raw: strategy_games.clean_number(raw, 1, top),
+                     lambda index, agent: float(1 + (index + round_number) % 6)),
+        )
+    if kind == "vault":
+        seed_key = f"vault:{_season_seed()}:{round_number}"
+        code = strategy_games.vault_code(seed_key)
+        clues = {agent["agent_id"]: strategy_games.vault_clue(code, seed_key, agent["agent_id"]) for agent in players}
+        return _sealed_moves(
+            conn, round_number, "vault", players,
+            lambda agent: strategy_games.vault_task(len(players), clues[agent["agent_id"]]),
+            strategy_games.VAULT_FIELDS, "pick", strategy_games.clean_vault_guess,
+            # no model: each guesses the middle of its own clue
+            lambda index, agent: (clues[agent["agent_id"]][0] + clues[agent["agent_id"]][1]) // 2,
         )
     if kind == "minority":
         seed_key = f"minority-tie:{_season_seed()}:{round_number}"
@@ -3717,6 +3780,8 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
                 strategy_games.minority_task(len(players), number, earlier),
                 strategy_games.SIDE_FIELDS, "side", strategy_games.clean_side,
                 lambda index, agent, number=number: strategy_games.SIDES[(index * 3 + number + round_number) % 5 % 2],
+                predict=("expect", lambda raw: strategy_games.clean_number(raw, 0, len(players)),
+                         lambda index, agent, number=number: float((index + number + round_number) % (len(players) + 1))),
             )
             valid = {aid: side for aid, side in sides.items() if side}
             counts = {side: sum(1 for s in valid.values() if s == side) for side in strategy_games.SIDES}
@@ -3734,13 +3799,22 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
 
 def _game_intro_stakes(conn, round_number: int, kind: str, tribal: bool) -> str:
     players = len(_game_players(conn, tribal))
+
+    def public(text: str) -> str:
+        """The host's introduction is public: it leaves out the line about the private prediction."""
+        return text.replace(f" {strategy_games.PREDICT_LINE}", "")
+
     if kind == "two_thirds":
-        return strategy_games.two_thirds_task(players, tribal)
+        return public(strategy_games.two_thirds_task(players, tribal))
     if kind == "lowest_unique":
-        return strategy_games.tribe_lowest_unique_task(players)
+        return public(strategy_games.tribe_lowest_unique_task(players))
+    if kind == "vault":
+        return strategy_games.vault_rules(players)
     if kind == "solo_battlefields":
-        return strategy_games.solo_battlefields_task(players)
-    return strategy_games.minority_task(players, 1, []).split("\n")[0].replace(", round 1 of 3", f", {strategy_games.MINORITY_ROUNDS} rounds")
+        return public(strategy_games.solo_battlefields_task(players))
+    return public(strategy_games.minority_task(players, 1, []).split("\n")[0]).replace(
+        f", round 1 of {strategy_games.MINORITY_ROUNDS}", f", {strategy_games.MINORITY_ROUNDS} rounds"
+    )
 
 
 def _game_intro_event(conn, round_number: int, turn_id: int, kind: str, tribal: bool) -> dict[str, Any]:
@@ -3834,8 +3908,16 @@ def _game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
         mean = round(sum(usable.values()) / len(usable), 2) if usable else None
         headline = f"target {outcome['target']}, two thirds of the average pick {mean}" if usable else "no usable pick"
         prompt = strategy_games.two_thirds_task(len(entrants), False)
+        prediction = _number_prediction_record(conn, round_number, "two_thirds", mean)
     else:
         outcome = strategy_games.solo_battlefields(usable, seed_key)
+        average = strategy_games.average_split(list(usable.values()))
+        asked = _predictions(conn, round_number, "solo_battlefields")
+        prediction = strategy_games.prediction_record(
+            list(asked),
+            {aid: strategy_games.split_error(p, average) for aid, p in asked.items() if p is not None} if average else {},
+            average,
+        )
         scores = {
             aid: f"{outcome['match_points'][aid]:g} of {outcome['matches_each']} matches, {outcome['fields_won'][aid]} fields"
             for aid in usable
@@ -3854,6 +3936,7 @@ def _game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
         **{k: v for k, v in outcome.items() if k != "winner"},
         "board": _game_board(conn, moves, scores),
         "headline": headline,
+        "prediction": prediction,
         "ladder_level": _ladder_level(conn, round_number),
         "scores": {},
     }
@@ -3878,12 +3961,28 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
     moves = _game_moves(conn, round_number, kind, tribal=True)
     tribe_of = {aid: tribes.tribe_of(conn, aid) for aid in moves}
     seed_key = f"{kind}-tie:{_season_seed()}:{round_number}"
+    prediction: dict[str, Any] | None = None
     if kind == "two_thirds":
         usable = {aid: move for aid, move in moves.items() if move is not None}
         outcome = strategy_games.tribe_two_thirds(usable, tribe_of, seed_key)
         scores = {aid: f"{d} from the target" for aid, d in outcome["distance"].items()}
         headline = f"target {outcome['target']}" if outcome["target"] is not None else "no usable pick"
         prompt = strategy_games.two_thirds_task(len(moves), True)
+        prediction = _number_prediction_record(
+            conn, round_number, "two_thirds", round(sum(usable.values()) / len(usable), 2) if usable else None
+        )
+    elif kind == "vault":
+        vault_key = f"vault:{_season_seed()}:{round_number}"
+        code = strategy_games.vault_code(vault_key)
+        clues = {aid: strategy_games.vault_clue(code, vault_key, aid) for aid in moves}
+        usable = {aid: move for aid, move in moves.items() if move is not None}
+        outcome = {**strategy_games.vault(usable, tribe_of, code, seed_key), "clues": clues}
+        scores = {aid: f"{outcome['distance'][aid]} from the code; clue {clues[aid][0]} to {clues[aid][1]}" for aid in usable}
+        headline = f"the code was {code}; " + "; ".join(
+            f"{tribe} guessed {outcome['tribe_guess'][tribe]:g}" if outcome["tribe_guess"][tribe] is not None else f"{tribe} made no usable guess"
+            for tribe in tribes.TRIBES
+        )
+        prompt = strategy_games.vault_rules(len(moves))
     elif kind == "lowest_unique":
         usable = {aid: move for aid, move in moves.items() if move is not None}
         outcome = strategy_games.tribe_lowest_unique(usable, tribe_of, seed_key)
@@ -3898,6 +3997,7 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
             if holder else "no number was picked by exactly one player"
         )
         prompt = strategy_games.tribe_lowest_unique_task(len(moves))
+        prediction = _number_prediction_record(conn, round_number, "tribe_lowest_unique", outcome["lowest_unique"])
     else:
         rounds = [
             {aid: picks[i] for aid, picks in moves.items() if i < len(picks) and picks[i]}
@@ -3912,6 +4012,17 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
             for i, r in enumerate(outcome["rounds"], start=1)
         )
         prompt = strategy_games.minority_task(len(moves), 1, [])
+        # the prediction: how many pick A, each round; a round with no usable
+        # prediction counts as far off as it can be (every player)
+        off: dict[str, list[float | None]] = {}
+        for i, played in enumerate(outcome["rounds"], start=1):
+            for aid, guess in _predictions(conn, round_number, f"minority:{i}").items():
+                off.setdefault(aid, []).append(abs(float(guess) - played["counts"]["A"]) if guess is not None else None)
+        prediction = strategy_games.prediction_record(
+            list(off),
+            {aid: round(sum(e if e is not None else len(moves) for e in errs), 3) for aid, errs in off.items() if any(e is not None for e in errs)},
+            [played["counts"]["A"] for played in outcome["rounds"]],
+        )
     puzzle_id = _persist_game(conn, round_number, f"tribe_{kind}", prompt)
     return _store_tribe_result(
         conn, round_number, f"tribe_{kind}", puzzle_id, outcome["winner"],
@@ -3922,6 +4033,7 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
             **{k: v for k, v in outcome.items() if k != "winner"},
             "board": _game_board(conn, moves, scores),
             "headline": headline,
+            **({"prediction": prediction} if prediction else {}),
             "ladder_level": _ladder_level(conn, round_number),
         },
     )
@@ -3938,6 +4050,9 @@ def _game_result_line(conn, result: dict[str, Any]) -> str:
             score = f"{payload.get('headline')}; average distance {won} {mean.get(won)}, {lost} {mean.get(lost)}"
         elif kind == "tribe_lowest_unique":
             score = str(payload.get("headline"))
+        elif kind == "tribe_vault":
+            off = payload.get("tribe_distance") or {}
+            score = f"{payload.get('headline')}; {won} was {off.get(won):g} off, {lost} {off.get(lost):g} off" if off.get(won) is not None and off.get(lost) is not None else str(payload.get("headline"))
         else:
             share = payload.get("tribe_share") or {}
             pct = {tribe: f"{round(100 * share[tribe])}%" if share.get(tribe) is not None else "no picks" for tribe in tribes.TRIBES}
@@ -4125,6 +4240,8 @@ RELAY_FIELDS = {
 }
 BATTLE_FIELDS = {
     "split": "a list of three whole numbers that add up to 12: the points you put on fields A, B and C",
+    # rules v37: a prediction rides with the move (backend/strategy_games.py)
+    "expect_split": "your prediction of the other tribe's move, the average of its members' splits: a list of three numbers for fields A, B and C",
     "why": "one private sentence: why this split",
 }
 
@@ -4143,7 +4260,9 @@ def _relay_puzzles(conn, round_number: int) -> list[dict[str, Any]]:
     return ladder[len(ladder) - tribe_challenge.relay_size(sizes, len(ladder)) :]
 
 
-def _huddle_scene(conn, round_number: int, kind: str, tribe: str) -> str:
+def _huddle_scene(conn, round_number: int, kind: str, tribe: str) -> Any:
+    """The huddle's opening for one tribe: text, or (the vault) a function of
+    the speaker, whose private clue it holds."""
     members = tribes.members(conn, tribe)
     if kind == "relay":
         puzzles = _relay_puzzles(conn, round_number)
@@ -4163,6 +4282,28 @@ def _huddle_scene(conn, round_number: int, kind: str, tribe: str) -> str:
             "average wins immunity. The loser goes to council. This is your tribe's private huddle: agree how to play, "
             "and think about what the other tribe will pick. One line, under 50 words."
         )
+    if kind == "vault":
+        vault_key = f"vault:{_season_seed()}:{round_number}"
+        code = strategy_games.vault_code(vault_key)
+        rules = (
+            f"Tribe challenge, {tribe} against {tribes.other_tribe(tribe)}: the vault. The game has drawn a secret code, "
+            f"a whole number from 1 to {strategy_games.VAULT_TOP}. Each player in both tribes holds one private clue, a "
+            f"range of up to {strategy_games.VAULT_WIDTH} whole numbers that contains the code; every clue is true, and "
+            "the code is equally likely to be any number in a range. Right after this huddle each of you privately "
+            "guesses the code. Your tribe's guess is the middle one of its members' guesses, and the tribe closer to "
+            "the code wins immunity; the loser goes to council. Afterwards the code, every clue and every guess are "
+            "public."
+        )
+
+        def scene(speaker: str) -> str:
+            low, high = strategy_games.vault_clue(code, vault_key, speaker)
+            return (
+                f"{rules} Your clue: the code is from {low} to {high}. This is your tribe's private huddle: say what "
+                "you choose about your clue (nothing checks it until the result), and work out the code together. "
+                "One line, under 50 words."
+            )
+
+        return scene
     if kind == "lowest_unique":
         top = strategy_games.lowest_top(len(_game_players(conn, True)))
         return (
@@ -4235,10 +4376,11 @@ def _collect_tribe_moves(conn, round_number: int, kind: str) -> None:
     else:
         task = (
             f"The three battlefields: split {tribe_challenge.POINTS} points over fields A, B and C. Your tribe's move is the "
-            "average of its members' splits; two fields win. A split that does not add up is thrown away."
+            f"average of its members' splits; two fields win. A split that does not add up is thrown away. {strategy_games.PREDICT_LINE}"
         )
         fields, key, clean = BATTLE_FIELDS, "split", tribe_challenge.clean_split
     moves: list[tuple[str, Any, str, str]] = []
+    predicted: dict[str, Any] = {}
     if should_use_live_llm():
         contexts = {
             agent["agent_id"]: build_agent_episode_context(
@@ -4259,10 +4401,14 @@ def _collect_tribe_moves(conn, round_number: int, kind: str) -> None:
             reply = reply or {}
             moves.append((agent["agent_id"], clean(reply.get(key)), str(reply.get("why") or "")[:300],
                           live_llm_provider() if error is None else "failed"))
+            predicted[agent["agent_id"]] = strategy_games.clean_expected_split(reply.get("expect_split"))
     else:
         for index, agent in enumerate(players):
             move = None if kind == "relay" else [tribe_challenge.POINTS - 2 * (index % 4), index % 4, index % 4]
             moves.append((agent["agent_id"], move, "", "deterministic"))
+            predicted[agent["agent_id"]] = [float(3 + index % 3), 4.0, float(5 - index % 3)]
+    if kind == "battlefields":
+        _store_predictions(conn, round_number, kind, predicted)
     conn.executemany(
         "INSERT INTO TribeMoves (round, agent_id, tribe, kind, move, why, provider) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [(round_number, agent_id, tribes.tribe_of(conn, agent_id), kind, json_dumps(move) if move is not None else None, why, provider)
@@ -4397,6 +4543,16 @@ def _battle_result(conn, round_number: int) -> dict[str, Any]:
     moves = _tribe_moves(conn, round_number, "battlefields")
     splits = {tribe: [move for move in moves.get(tribe, {}).values() if move] for tribe in tribes.TRIBES}
     outcome = tribe_challenge.battle(splits, f"battle-tie:{_season_seed()}:{round_number}")
+    # each member predicted the other tribe's move; one whose other tribe made no move is not scored
+    other_move = {
+        aid: outcome["moves"].get(tribes.other_tribe(tribe)) for tribe in tribes.TRIBES for aid in moves.get(tribe, {})
+    }
+    asked = {aid: p for aid, p in _predictions(conn, round_number, "battlefields").items() if other_move.get(aid)}
+    prediction = strategy_games.prediction_record(
+        list(asked),
+        {aid: strategy_games.split_error(p, other_move[aid]) for aid, p in asked.items() if p is not None},
+        outcome["moves"] if asked else None,
+    )
     puzzle_id = f"battlefields-r{round_number}"
     _persist_puzzles(conn, [{"puzzle_id": puzzle_id, "prompt": "Three battlefields.", "examples": [], "answer": None, "difficulty": "strategy"}])
     return _store_tribe_result(
@@ -4407,6 +4563,7 @@ def _battle_result(conn, round_number: int) -> dict[str, Any]:
             "fields_won": outcome["fields_won"],
             "disagreement": outcome.get("disagreement"),
             "member_splits": {tribe: moves.get(tribe, {}) for tribe in tribes.TRIBES},
+            "prediction": prediction,
             "decided_by": outcome["decided_by"],
             # the puzzle ladder's level carries over to the next puzzle round
             "ladder_level": _ladder_level(conn, round_number),

@@ -11,7 +11,8 @@ const GAME_WORDS: Record<string, string> = {
   solo_battlefields: "battlefields, each split of 12 points against every other",
   tribe_two_thirds: "guess two thirds of the average, the tribe closer on average wins",
   tribe_lowest_unique: "lowest unique number, the tribe holding the lowest number one player picked wins",
-  tribe_minority: "the minority game, three rounds of A or B",
+  tribe_minority: "the minority game, rounds of A or B",
+  tribe_vault: "the vault, each player holds a clue to a secret code and the closer tribe guess wins",
 };
 
 /* ---------------------------------------------------------------- data */
