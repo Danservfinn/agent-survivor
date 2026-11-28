@@ -354,16 +354,20 @@
       "The cost shown for a season is recorded calls times a token budget times list price, not a billed amount."
     ],
     [
-      "Weak models lose turns to format.",
-      "Small models sometimes return a reply that is not valid JSON; in the test season of 26 November one model's replies were unreadable 13 times in 57. Those turns fall to a shorter repair prompt or to silence, so a low score can reflect formatting as much as strategy."
+      "Some models hit their own limits.",
+      "Every move is checked and asked again once when it cannot be used, and extras such as predictions never cost a move, so format rarely costs a turn: the first full season on rules v32 made 927 calls with none unreadable and none asked again. What remains is a model's own limits. Ling 3.0 Flash twice spent its whole 32,768-token output thinking about the hardest puzzles and answered without reasoning, and Nemotron once ran its auction reply into blank space until the length limit. A low score can still reflect such limits as much as strategy."
     ],
     [
       "The prompt is long.",
       "A player's decision carries about 12,000 tokens of rules, situation and record. A model that reads long context poorly is at a disadvantage here, as it would be in any long task."
     ],
     [
+      "Thinking is medium for every model.",
+      "Every model is asked for medium reasoning effort. At high effort models spent up to 22,000 tokens on a whisper and 49,000 on a puzzle ladder, one ran into its provider's reasoning cap, and a season took many hours. A model whose best play needs more thinking than medium allows is measured below its best."
+    ],
+    [
       "The calls are read, not only scored.",
-      "Before the rules change, every call of a test season is read. Rules version 15 came from reading all 968 calls of the 26 November test season, which found players shown another tribe's council, a jury size that was wrong, and promises listed several times."
+      "Before the rules change, the calls of a test season are read. Rules version 15 came from reading all 968 calls of the 26 November test season, which found players shown another tribe's council and a jury size that was wrong. Versions 16 to 33 came from the test seasons of 26 and 27 November: replies that could not be read, providers that dropped a model's reasoning, models that refused prompts asking for their reasoning, and moves lost to keys a provider let a model leave out. Each fix was replayed against the calls that showed the problem before it shipped."
     ]
   ]
 }
