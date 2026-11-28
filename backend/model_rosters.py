@@ -166,9 +166,11 @@ DEEPSEEK_TEST_MODELS = [
     {"model_id": "xiaomi/mimo-v2.6-flash", "display_name": "MiMo V2.6 Flash", "status": "deepseek_test"},
     # Nex N2.6 sat here until it failed in three seasons running on its one
     # provider (empty at 16,387 and 12,594 reasoning tokens, then a 49,200-token
-    # runaway at medium effort). Ripple 65B answered all 12 kinds of call under
-    # the strict schemas with no fallback (2026-11-27).
-    {"model_id": "ricursiveai/ripple-65b-preview", "display_name": "Ripple 65B", "status": "deepseek_test"},
+    # runaway at medium effort). Ripple 65B took the seat until it set the
+    # pace of the first rules v35 season (about 106 s a call, 2026-11-28).
+    # Z.ai's GLM-5.3 Flash passed all 13 kinds of the entry check on three
+    # providers, median 1.7 s a call on DigitalOcean (2026-11-28).
+    {"model_id": "z-ai/glm-5.3-flash", "display_name": "GLM-5.3 Flash", "status": "deepseek_test"},
     # Qwen3.8 Omni Flash sat here until Alibaba, its one provider, answered
     # the loose reply schema with a JSON list 6 times in 6 (2026-11-26);
     # Particle-1 returned every key with no fallback through the engine.

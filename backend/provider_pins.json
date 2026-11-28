@@ -81,11 +81,19 @@
       ],
       "failed": {}
     },
-    "ricursiveai/ripple-65b-preview": {
+    "z-ai/glm-5.3-flash": {
       "providers": [
-        "PrimeIntellect"
+        "DigitalOcean",
+        "SiliconFlow",
+        "Near AI"
       ],
-      "failed": {}
+      "formats": {
+        "DigitalOcean": "schema",
+        "SiliconFlow": "json",
+        "Near AI": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-28"
     },
     "xiaomi/mimo-v2.6-flash": {
       "providers": [

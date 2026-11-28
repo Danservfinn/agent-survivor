@@ -55,9 +55,11 @@ class DeepSeekTestCastTest(unittest.TestCase):
         self.assertNotIn("inclusionai/ling-3.0-flash", ids)
         self.assertNotIn("kt/midm-k-3.0-pro", ids)
         self.assertIn("openai/gpt-6-luna", ids)
-        # Nex N2.6 failed three seasons running; Ripple 65B took its seat
+        # Nex N2.6 failed three seasons running; Ripple 65B took its seat and
+        # set the pace of a season; GLM-5.3 Flash took it from Ripple
         self.assertNotIn("nex-agi/nex-n2.6", ids)
-        self.assertIn("ricursiveai/ripple-65b-preview", ids)
+        self.assertNotIn("ricursiveai/ripple-65b-preview", ids)
+        self.assertIn("z-ai/glm-5.3-flash", ids)
         # Alibaba answers the loose reply schema with a list
         self.assertNotIn("qwen/qwen3.8-omni-flash", ids)
         self.assertIn("particle-ai/particle-1", ids)
