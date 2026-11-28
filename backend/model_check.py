@@ -2,10 +2,10 @@
 
     python3 -m backend.model_check <model_id> [--providers A,B] [--max-providers 6] [--write-pins]
 
-Sends the same twelve real prompts (backend/fixtures/model_check_prompts.json.gz,
+Sends the same thirteen real prompts (backend/fixtures/model_check_prompts.json.gz,
 one per kind of call: vote, talk choice, talk line, whisper, round plan, game
-plan, notebook, number pick, relay claim, battlefield split, auction, puzzle
-ladder) through the engine's own request path to each provider of the model,
+plan, notebook, tribe huddle, auction, and the game moves: lowest unique
+number, two-thirds guess, battlefield split, minority side) through the engine's own request path to each provider of the model,
 one provider at a time. A call passes when the reply is usable as sent: valid
 against its schema on the first answer, with no fallback beyond a retry after
 a provider error. A provider passes when every call does and the model, if it
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("model")
     parser.add_argument("--providers", help="comma-separated provider names to check (default: the most reliable)")
     parser.add_argument("--max-providers", type=int, default=6, help="how many providers to check when none are named")
-    parser.add_argument("--kinds", help="comma-separated call kinds (default: all twelve)")
+    parser.add_argument("--kinds", help="comma-separated call kinds (default: all thirteen)")
     parser.add_argument("--write-pins", action="store_true", help="keep the fastest passing providers in provider_pins.json")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = parser.parse_args(argv)

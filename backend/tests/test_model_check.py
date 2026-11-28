@@ -44,10 +44,9 @@ class ModelCheckTest(unittest.TestCase):
 
     def test_the_fixture_holds_every_kind_of_call(self) -> None:
         kinds = {case["kind"] for case in model_check.load_cases()}
-        self.assertEqual(kinds, {"auction", "battle", "followup", "game_plan", "notebook", "pick", "puzzle", "relay",
-                                 "round_plan", "talk_choice", "talk_line", "vote"})
-        puzzle = next(c for c in model_check.load_cases() if c["kind"] == "puzzle")
-        self.assertEqual(len(puzzle["hints"]["puzzles"]), 5)
+        # rules v35: the six games replace the puzzles and the relay
+        self.assertEqual(kinds, {"auction", "battle", "followup", "game_plan", "guess", "huddle", "notebook", "pick",
+                                 "round_plan", "side", "talk_choice", "talk_line", "vote"})
 
     def test_each_provider_is_judged_on_its_own_calls(self) -> None:
         report = model_check.check_model("org/model", api_key="k")
@@ -56,7 +55,7 @@ class ModelCheckTest(unittest.TestCase):
         self.assertFalse(p["Sloppy"]["ok"])
         self.assertIn("validation_retry", p["Sloppy"]["failures"][0])
         self.assertFalse(p["NoThink"]["ok"])
-        self.assertIn("reasoned on only 0 of 12", p["NoThink"]["failures"][-1])
+        self.assertIn("reasoned on only 0 of 13", p["NoThink"]["failures"][-1])
         self.assertFalse(p["Down"]["ok"])
         self.assertEqual(report["passing"], ["Good"])
         self.assertTrue(report["ok"])

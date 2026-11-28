@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from backend import openrouter_client as oc  # noqa: E402
 
 OUT = ROOT / "backend" / "fixtures" / "model_check_prompts.json.gz"
-ACTION_KINDS = {"vote": "vote", "talk_choice": "talk_choice", "talk_line": "group_conversation", "followup": "followup"}
+ACTION_KINDS = {"vote": "vote", "talk_choice": "talk_choice", "talk_line": "group_conversation", "followup": "followup", "huddle": "dialogue"}
 
 
 def _user(row: dict) -> str:
@@ -64,9 +64,13 @@ def kind_of(row: dict) -> str | None:
         return "talk_line"
     if step == "camp_followup":
         return "followup"
+    if step == "tribe_huddle":
+        return "huddle"
     tail = text[-3000:]
+    if '"pick": "your number, a whole number from 0 to' in tail:
+        return "guess"  # guess two thirds of the average (rules v35); lowest unique is "pick"
     for kind, marker in (("notebook", '"players"'), ("game_plan", '"identity"'), ("round_plan", '"threats"'), ("pick", '"pick"'),
-                         ("relay", '"take"'), ("battle", '"split"'), ("auction", '"bids"')):
+                         ("relay", '"take"'), ("battle", '"split"'), ("side", '"side"'), ("auction", '"bid_'), ("auction", '"bids"')):
         if marker in tail:
             return kind
     return None

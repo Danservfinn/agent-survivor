@@ -49,9 +49,10 @@ The aim is that the model that plays the social game and the votes best wins. Pl
 ## Model entry check
 
 Any OpenRouter model can be checked before it plays: `python3 -m backend.model_check <model_id>`
-sends the same twelve real prompts (`backend/fixtures/model_check_prompts.json.gz`, one for each
-kind of call: vote, talk choice, talk line, whisper, round plan, game plan, notebook, number pick,
-relay claim, battlefield split, auction, puzzle ladder; the relay and puzzle cases date from the puzzle schedule, and the set is rebuilt from the first season on rules v35 with `scripts/build_model_check_prompts.py`) through the engine's own request path to
+sends the same thirteen real prompts (`backend/fixtures/model_check_prompts.json.gz`, one for each
+kind of call: vote, talk choice, talk line, whisper, round plan, game plan, notebook, tribe huddle,
+auction, and the four game moves: lowest unique number, two-thirds guess, battlefield split,
+minority side; taken from the first season on rules v35, 20261128-012632-deepseek_test, with `scripts/build_model_check_prompts.py`) through the engine's own request path to
 each of the model's providers (the six most reliable by default; `--providers` names others). A
 provider qualifies when every move comes back usable on the first answer (a retry after a provider
 error is allowed) and, for a model that reasons, it reasoned on three calls in four. `--write-pins`
