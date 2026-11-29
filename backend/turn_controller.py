@@ -720,7 +720,18 @@ def auto_run_to_end(
     max_turns: int,
     max_live_calls: int,
     max_estimated_cost_cents: float,
+    resumed_from: dict[str, Any] | None = None,
+    should_pause: Any = None,
+    on_turn: Any = None,
 ) -> dict[str, Any]:
+    """Run turns until the season ends or a cap is reached.
+
+    resumed_from: the caps record of the run this one continues (its rounds,
+    turns, calls and estimated cost count against the same caps).
+    should_pause(game) -> dict | None, checked before every turn: a dict ends
+    this run between steps (returned as "paused"); nothing is lost.
+    on_turn(caps) is called after every committed turn with the running totals.
+    """
     if max_rounds < 1:
         raise ValueError("max_rounds must be at least 1")
     if max_turns < 1:
@@ -732,18 +743,38 @@ def auto_run_to_end(
 
     turns: list[dict[str, Any]] = []
     story_events: list[dict[str, Any]] = []
-    rounds_started = 0
-    estimated_live_calls = 0
-    estimated_cost_cents = 0.0
+    before = resumed_from or {}
+    rounds_started = int(before.get("rounds_started") or 0)
+    turns_before = int(before.get("turns_run") or 0)
+    estimated_live_calls = int(before.get("estimated_live_calls") or 0)
+    estimated_cost_cents = float(before.get("estimated_cost_cents") or 0.0)
     cap_reached: str | None = None
     interrupted: dict[str, Any] | None = None
+    paused: dict[str, Any] | None = None
     pricing_table = get_pricing_table() if should_use_live_llm() else None
 
-    while len(turns) < max_turns:
+    def caps_now() -> dict[str, Any]:
+        return {
+            "max_rounds": max_rounds,
+            "max_turns": max_turns,
+            "max_live_calls": max_live_calls,
+            "max_estimated_cost_cents": max_estimated_cost_cents,
+            "rounds_started": rounds_started,
+            "turns_run": turns_before + len(turns),
+            "estimated_live_calls": estimated_live_calls,
+            "estimated_cost_cents": round(estimated_cost_cents, 2),
+            "cap_reached": cap_reached,
+        }
+
+    while turns_before + len(turns) < max_turns:
         state = get_state()
         game = state["game"]
         if game["winner"]:
             break
+        if should_pause is not None:
+            paused = should_pause(game)
+            if paused:
+                break
 
         if game["phase_step"] == "complete":
             if rounds_started >= max_rounds:
@@ -785,6 +816,8 @@ def auto_run_to_end(
             break
         turns.append(result["turn"])
         story_events.extend(result["story_events"])
+        if on_turn is not None:
+            on_turn(caps_now())
 
     return {
         "turns": turns,
@@ -793,17 +826,9 @@ def auto_run_to_end(
         "summary": get_game_summary(),
         # set when a provider stayed down: the season stopped, nobody was charged for it
         "interrupted": interrupted,
-        "caps": {
-            "max_rounds": max_rounds,
-            "max_turns": max_turns,
-            "max_live_calls": max_live_calls,
-            "max_estimated_cost_cents": max_estimated_cost_cents,
-            "rounds_started": rounds_started,
-            "turns_run": len(turns),
-            "estimated_live_calls": estimated_live_calls,
-            "estimated_cost_cents": round(estimated_cost_cents, 2),
-            "cap_reached": cap_reached,
-        },
+        # set when should_pause ended the run between steps
+        "paused": paused,
+        "caps": caps_now(),
     }
 
 

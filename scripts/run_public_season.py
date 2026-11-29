@@ -1,8 +1,17 @@
-"""Detached public-season runner. Survives API restarts.
+"""Detached season runner. Survives API restarts.
 
 Writes runner_status.json into the seasons dir: {"status": "running"} at
 start, {"status": "done", "report": ...} at completion. The API status
 endpoint prefers this flag file so status works across processes.
+
+Every season also keeps run.json in its own folder (backend/season_run.py).
+--resume <season folder> continues a season that stopped before its end, and
+--finalize <season folder> writes the scorecard of one that was stopped or
+failed. Both are started by the supervisor in the API's dispatcher.
+
+A SIGTERM, SIGINT or SIGHUP stops the season after the step in flight (a
+second one stops at once; that step is rolled back), and the supervisor
+resumes it. Only scripts/season_ctl.py stop ends a season for good.
 """
 import json
 import os
@@ -52,9 +61,47 @@ def _operator_run() -> dict | None:
     return {"roster": roster, "max_cost_cents": float(sys.argv[sys.argv.index("--cap-cents") + 1])}
 
 
+def _path_arg(flag: str) -> Path | None:
+    if flag not in sys.argv:
+        return None
+    return Path(sys.argv[sys.argv.index(flag) + 1]).resolve()
+
+
+def _write_flag(flag: Path, payload: dict) -> None:
+    try:
+        flag.write_text(json.dumps(payload))
+    except Exception:
+        pass
+
+
 def main() -> int:
-    from backend.live_season import run_live_season, SEASONS_DIR
+    from backend import season_run
+    from backend.live_season import run_live_season, finalize_unfinished, SEASONS_DIR
     from backend.public_gate import public_run_caps, record_public_run
+
+    season_run.STOP.install()
+    flag = SEASONS_DIR / "runner_status.json"
+    finalize = _path_arg("--finalize")
+    if finalize is not None:
+        card = finalize_unfinished(finalize)
+        print(f"finalized {finalize.name}: finished={card.get('finished')}")
+        return 0
+    resume = _path_arg("--resume")
+    if resume is not None:
+        record = season_run.read(resume) or {}
+        started = time.time()
+        _write_flag(flag, {"status": "running", "started_at": started, "entry": (record.get("launch") or {}).get("kind") == "entry", "season": resume.name, "resumed": True})
+        report: dict = {"ok": False, "error": "runner crashed"}
+        try:
+            report = run_live_season(resume=resume)
+            if report.get("ok") and record.get("public_ledger"):
+                record_public_run(report)
+        except BaseException as exc:  # noqa: BLE001 - a second signal or a crash: the record says what happens next
+            if isinstance(exc, KeyboardInterrupt):
+                season_run.after_exit(resume, {})
+            report = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        _write_flag(flag, _flag_after(resume, report, started))
+        return 0 if report.get("ok") else 1
 
     caps = public_run_caps()
     operator = _operator_run()
@@ -62,12 +109,11 @@ def main() -> int:
         caps = {**caps, **operator}
     entry = _entry_spec()
     started = time.time()
-    flag = SEASONS_DIR / "runner_status.json"
-    try:
-        flag.write_text(json.dumps({"status": "running", "started_at": started, "entry": bool(entry)}))
-    except Exception:
-        pass
+    _write_flag(flag, {"status": "running", "started_at": started, "entry": bool(entry)})
     report = {"ok": False, "error": "runner crashed"}
+    # operator-keyed runs hit the public ledger; visitor-keyed runs
+    # spend the visitor's own OpenRouter credits and stay off it.
+    on_ledger = not entry and not operator and os.environ.get("SURVIVOR_BYOK") != "1"
     try:
         if entry:
             # a paid entry: its own cap, set from what was paid; the seat is chosen by the seed
@@ -82,27 +128,29 @@ def main() -> int:
                 season_seed=caps["season_seed"],
                 max_cost_cents=caps["max_cost_cents"],
             )
-        if report.get("ok") and not entry and not operator:
-            if os.environ.get("SURVIVOR_BYOK") != "1":
-                # operator-keyed runs hit the public ledger; visitor-keyed runs
-                # spend the visitor's own OpenRouter credits and stay off it.
-                record_public_run(report)
-    except Exception as exc:
-        report = {"ok": False, "error": str(exc)}
-    try:
-        flag.write_text(
-            json.dumps(
-                {
-                    "status": "done",
-                    "finished_at": time.time(),
-                    "elapsed_s": time.time() - started,
-                    "report": report,
-                }
-            )
-        )
-    except Exception:
-        pass
+        if report.get("ok") and on_ledger:
+            record_public_run(report)
+    except BaseException as exc:  # noqa: BLE001 - a second signal or a crash: the record says what happens next
+        current = season_run.CURRENT["dir"]
+        if isinstance(exc, KeyboardInterrupt) and current is not None:
+            season_run.after_exit(current, {})
+        report = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    current = season_run.CURRENT["dir"]
+    if on_ledger and not report.get("ok") and current is not None:
+        season_run.update(current, public_ledger=True)  # recorded when a resume finishes it
+    _write_flag(flag, _flag_after(current, report, started))
     return 0 if report.get("ok") else 1
+
+
+def _flag_after(season_dir: Path | None, report: dict, started: float) -> dict:
+    """runner_status.json once this process is done: "done" only when the season
+    has ended; "waiting" while the supervisor will resume it."""
+    from backend import season_run
+
+    record = season_run.read(season_dir) if season_dir is not None else None
+    if record and record.get("status") in season_run.ACTIVE:
+        return {"status": "waiting", "season": season_dir.name, "run_status": record.get("status"), "resume_after": record.get("resume_after"), "why": record.get("wait_why")}
+    return {"status": "done", "finished_at": time.time(), "elapsed_s": time.time() - started, "report": report}
 
 
 if __name__ == "__main__":

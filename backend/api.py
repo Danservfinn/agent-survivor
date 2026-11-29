@@ -251,13 +251,28 @@ def _detached_runner_alive() -> bool:
         return True  # can't tell; trust the flag
 
 
+def _paused_season() -> dict | None:
+    """A season that stopped before its end and is waiting to resume (backend/season_run.py)."""
+    from . import season_run
+    from .live_season import SEASONS_DIR
+
+    for folder, record in season_run.active(Path(SEASONS_DIR)):
+        if record.get("status") in ("waiting", "held"):
+            return {"season": folder.name, "status": record.get("status"), "resume_after": record.get("resume_after")}
+    return None
+
+
 @app.get("/api/live-season/status")
 def api_live_season_status() -> dict:
     """Status works across processes: the public runner is detached, so prefer
-    its flag file, then fall back to the in-process operator run."""
+    its flag file, then fall back to the in-process operator run. A season
+    paused between runs (an outage, a restart) still counts as running."""
     flag = _runner_flag()
     if _detached_runner_alive():
         return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None}
+    paused = _paused_season()
+    if paused:
+        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None, "paused": paused}
     inproc = live_season_status()
     if inproc.get("status") == "running":
         return inproc
@@ -324,7 +339,9 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
     from . import entries_store
 
     with _launch_lock:
-        if _detached_runner_alive() or current_status().get("status") == "running":
+        from . import season_run
+
+        if _detached_runner_alive() or current_status().get("status") == "running" or season_run.active(seasons_dir):
             raise HTTPException(status_code=409, detail="a season is already running, check status")
         from .entry_queue import startable
 

@@ -4,10 +4,16 @@ A thread in the API process ticks every TICK_S seconds:
 1. Retry refunds that did not go through ("refunding"). An entry in that state
    never starts a season; it leaves it only as "refunded", once Stripe shows
    the money returned.
-2. If an entry is running and its runner has stopped, settle it: finished
-   (the season has a result), refunded (the season failed for our reasons:
-   a provider outage, the cost cap, or a crash on its second try), or queued
-   again after a first crash.
+0. Keep every unfinished season moving (backend/season_run.supervise): a
+   season whose runner died, was killed or crashed resumes at the step it was
+   on; one waiting out a provider outage or an empty account resumes when its
+   wait is over.
+2. If an entry is running and its season has reached an end, settle it:
+   finished (the season has a winner), or refunded (the season could not
+   finish for our reasons: the cost cap, an outage or empty account past
+   season_run.WAIT_LIMIT_S, a crash loop, or an operator stop). A season that
+   is only paused is never settled. An entry whose season never got as far as
+   a run record (it died while seating) is queued again once, then refunded.
 3. If no season is running and an entry can start (live mode, or test mode
    with the operator's allow_test_runs), re-check its model (still in the
    catalog at a fixed price, still answering, not dearer than paid for) and
@@ -15,7 +21,9 @@ A thread in the API process ticks every TICK_S seconds:
    through scripts/run_public_season.py --entry-spec, the same runner the
    public button uses, under the same lock (backend/season_launch.py).
    A model that fails the re-check is refunded; a check that could not run
-   (a network or catalog error) is retried for a while before that.
+   (a network or catalog error) is retried for a while before that. An entry
+   never starts while OpenRouter credit is short of its season's estimate: it
+   waits in the queue, and the operator is alerted.
 
 The runner never touches this store or Stripe; it reports through
 runner_status.json and the season's scorecard.json.
@@ -33,6 +41,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import entries_store as store
+from . import season_run
 from .season_launch import LAUNCH_LOCK
 
 TICK_S = 15
@@ -42,6 +51,9 @@ RECHECK_DEFERRALS = 20  # about 5 minutes of failed checks before an entry is re
 
 # buyer-visible notes: plain words, never a provider's or Stripe's error text
 NOTE_REFUND_PENDING = "your refund is being processed"
+NOTE_PAUSED = "paused for a while; it carries on from where it stopped on its own"
+NOTE_PLAYING = ""
+CREDIT_MARGIN = 1.25  # credit needed before a paid season starts: its estimate times this, plus the floor
 
 _thread: threading.Thread | None = None
 _deferred: dict[str, int] = {}
@@ -65,7 +77,10 @@ def _flag() -> dict[str, Any] | None:
 
 
 def runner_busy() -> bool:
-    """True while any season runs from this checkout (the public button's or an entry's)."""
+    """True while any season runs from this checkout (the public button's or an
+    entry's), or one that stopped is waiting to resume."""
+    if season_run.active(_seasons_dir()):
+        return True
     flag = _flag()
     if not flag or flag.get("status") != "running":
         return False
@@ -123,9 +138,26 @@ def refund_now(entry: dict[str, Any], reason: str) -> str:
     return "refunded"
 
 
+REFUND_WHY = {
+    "stopped": "the season was stopped before it ended",
+    "failed": "the season could not be finished",
+}
+
+
 def settle(entry: dict[str, Any]) -> str:
     """Decide what happened to a running entry whose runner has stopped."""
     folder = _season_for(entry["entry_id"])
+    record = season_run.read(folder) if folder is not None else None
+    if record is not None:
+        status = record.get("status")
+        if status in season_run.ACTIVE:
+            return "still playing"  # paused or resuming: the supervisor has it
+        if status == "finished":
+            store.move(entry["entry_id"], ("running",), "finished", season_id=folder.name, finished_at=time.time())  # type: ignore[union-attr]
+            return "finished"
+        if status == "ended":
+            return refund_now(entry, "the season reached its spending limit before it ended")
+        return refund_now(entry, REFUND_WHY.get(str(status), "the season could not be finished"))
     card: dict[str, Any] = {}
     if folder is not None:
         try:
@@ -202,8 +234,48 @@ def _launch(spec: Path) -> None:
         )
 
 
-def tick(*, launch: Callable[[Path], None] | None = None, busy: Callable[[], bool] | None = None) -> str:
+def _note_paused_entries() -> None:
+    """Tell a buyer their season is paused, not lost (and clear it once it plays again)."""
+    for entry in store.with_status("running"):
+        folder = _season_for(entry["entry_id"])
+        record = season_run.read(folder) if folder is not None else None
+        if not record:
+            continue
+        note = NOTE_PAUSED if record.get("status") in ("waiting", "held") else NOTE_PLAYING
+        if (entry.get("note") or "") != note:
+            store.update(entry["entry_id"], note=note)
+
+
+def credit_short(entry: dict[str, Any], *, left: Callable[[], float | None] | None = None) -> str | None:
+    """Why there is not enough OpenRouter credit to start this entry's season, or None."""
+    available = (left or season_run.credit_left_usd)()
+    if available is None:
+        return None  # cannot tell: the season itself pauses if the account runs dry
+    estimate = float((entry.get("estimate") or {}).get("total_usd") or 0) or entry["cap_cents"] / 100
+    need = estimate * CREDIT_MARGIN + season_run.credit_floor_usd()
+    if available < need:
+        return f"OpenRouter credit is ${available:.2f}; this season needs about ${need:.2f}"
+    return None
+
+
+_credit_alerted: dict[str, float] = {}
+
+
+def tick(
+    *,
+    launch: Callable[[Path], None] | None = None,
+    busy: Callable[[], bool] | None = None,
+    supervise: Callable[[], Any] | None = None,
+    credit: Callable[[], float | None] | None = None,
+) -> str:
     """One pass of the dispatcher. Returns what it did, for logs and tests."""
+    try:
+        did = (supervise or (lambda: season_run.supervise(base=_seasons_dir())))()
+        for line in did or []:
+            print(f"season supervisor: {line}")
+        _note_paused_entries()
+    except Exception as exc:  # noqa: BLE001 - the queue keeps going; next tick tries again
+        print(f"season supervisor: {type(exc).__name__}: {exc}")
     is_busy = busy or runner_busy
     now = time.time()
     for entry in store.with_status("refunding"):
@@ -220,6 +292,13 @@ def tick(*, launch: Callable[[Path], None] | None = None, busy: Callable[[], boo
     if not waiting:
         return "idle"
     entry = waiting[0]
+    short = credit_short(entry, left=credit)
+    if short:
+        # our shortfall, never the buyer's: the entry waits, and the operator hears once an hour
+        if now - _credit_alerted.get(entry["entry_id"], 0) > 3600:
+            _credit_alerted[entry["entry_id"]] = now
+            season_run.alert(f"a paid entry is waiting to start: {short}. Top up OpenRouter.")
+        return f"waiting for credit {entry['entry_id']}: {short}"
     try:
         problem = recheck(entry)  # network calls: outside the launch lock
     except RecheckDeferred as exc:

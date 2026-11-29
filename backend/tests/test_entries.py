@@ -36,9 +36,14 @@ class _Base(unittest.TestCase):
         # Stripe is never called: by default nothing has been refunded yet
         self.refunded = patch.object(entry_payments, "refunded_cents", return_value=0)
         self.refunded.start()
+        # OpenRouter is never asked for the balance: enough credit unless a test says otherwise
+        self.credit = patch.object(entry_queue.season_run, "credit_left_usd", return_value=None)
+        self.credit.start()
         entry_queue._deferred.clear()
+        entry_queue._credit_alerted.clear()
 
     def tearDown(self) -> None:
+        self.credit.stop()
         self.refunded.stop()
         self.seasons_patch.stop()
         self.env.stop()
@@ -253,6 +258,76 @@ class QueueTest(_Base):
         self.assertTrue(entry_queue.start(e, launch=launched.append))
         self.assertFalse(entry_queue.start(e, launch=launched.append))
         self.assertEqual(len(launched), 1)
+
+
+class ResumedSeasonsTest(_Base):
+    """Since 2026-11-29 an entry's season resumes after a kill, a crash or an
+    outage (backend/season_run.py); the buyer is refunded only if it cannot end."""
+
+    def season(self, entry: dict, **record) -> Path:
+        from backend import season_run
+
+        folder = self.seasons / "20261129-100000-lab_mix_entry"
+        folder.mkdir(exist_ok=True)
+        (folder / "entry.json").write_text(json.dumps({"entry_id": entry["entry_id"]}))
+        season_run.write(folder, {"launch": {"kind": "entry"}, "history": [], **record})
+        return folder
+
+    def test_a_paused_season_is_never_settled_or_refunded(self) -> None:
+        e = self.entry("running", attempts=1)
+        self.season(e, status="waiting", resume_after=time.time() + 600, wait_kind="outage")
+        with patch.object(entry_payments, "refund") as refund:
+            self.assertEqual(entry_queue.settle(store.get(e["entry_id"])), "still playing")
+            self.assertIn("still playing", entry_queue.tick(busy=lambda: False, supervise=lambda: []))
+            self.assertEqual(entry_queue.tick(supervise=lambda: []), "busy")
+        refund.assert_not_called()
+        after = store.get(e["entry_id"])
+        self.assertEqual(after["status"], "running")
+        self.assertEqual(after["note"], entry_queue.NOTE_PAUSED)  # the buyer sees it is paused, not lost
+
+    def test_a_waiting_season_keeps_the_queue_busy(self) -> None:
+        e = self.entry("running")
+        self.season(e, status="waiting", resume_after=time.time() + 600)
+        self.assertTrue(entry_queue.runner_busy())
+        self.entry("queued")
+        self.assertEqual(entry_queue.tick(launch=lambda s: self.fail("must not start a second season"), supervise=lambda: []), "busy")
+
+    def test_how_an_ended_season_settles(self) -> None:
+        for status, expected, words in (
+            ("finished", "finished", None),
+            ("ended", "refunded", "spending limit"),
+            ("stopped", "refunded", "stopped"),
+            ("failed", "refunded", "could not be finished"),
+        ):
+            e = self.entry("running")
+            folder = self.season(e, status=status)
+            with patch.object(entry_payments, "refund"):
+                self.assertEqual(entry_queue.settle(store.get(e["entry_id"])), expected)
+            after = store.get(e["entry_id"])
+            self.assertEqual(after["status"], expected)
+            if words:
+                self.assertIn(words, after["note"])
+            else:
+                self.assertEqual(after["season_id"], folder.name)
+            import shutil
+
+            shutil.rmtree(folder)
+
+    def test_an_entry_waits_for_credit_and_the_operator_is_told(self) -> None:
+        e = self.entry("queued")
+        with patch.object(entry_queue.season_run, "alert") as alert:
+            result = entry_queue.tick(launch=lambda s: self.fail("must not start"), busy=lambda: False, supervise=lambda: [], credit=lambda: 6.70)
+            entry_queue.tick(launch=lambda s: self.fail("must not start"), busy=lambda: False, supervise=lambda: [], credit=lambda: 6.70)
+        self.assertIn("waiting for credit", result)
+        alert.assert_called_once()  # once an hour, not every tick
+        self.assertEqual(store.get(e["entry_id"])["status"], "queued")  # never refunded for our shortfall
+        with patch.object(entry_queue, "recheck", return_value=None):
+            self.assertEqual(entry_queue.tick(launch=lambda s: None, busy=lambda: False, supervise=lambda: [], credit=lambda: 200.0), f"started {e['entry_id']}")
+
+    def test_the_supervisor_runs_on_every_tick(self) -> None:
+        passes = []
+        entry_queue.tick(busy=lambda: True, supervise=lambda: passes.append(1) or [])
+        self.assertEqual(passes, [1])
 
 
 class ApiTest(_Base):

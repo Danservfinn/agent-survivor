@@ -180,17 +180,45 @@ def compress(season_dir: Path) -> Path | None:
     if not raw.exists():
         return None
     target = season_dir / GZ_NAME
-    with raw.open("rb") as src, gzip.open(target, "wb") as dst:
+    partial = season_dir / (GZ_NAME + ".partial")
+    with raw.open("rb") as src, gzip.open(partial, "wb") as dst:
         shutil.copyfileobj(src, dst)
     raw.unlink()
+    os.replace(partial, target)  # a crash between these two leaves .partial, which reopen() keeps
     return target
+
+
+def reopen(season_dir: Path) -> None:
+    """A resumed season keeps one log: unpack the compressed calls of its earlier
+    runs ahead of any plain lines a killed run left, so the order stays true."""
+    season_dir = Path(season_dir)
+    packed, plain = season_dir / GZ_NAME, season_dir / LOG_NAME
+    partial = season_dir / (GZ_NAME + ".partial")
+    if partial.exists():
+        if plain.exists():
+            partial.unlink()  # compressing was cut short; the plain log is still whole
+        else:
+            os.replace(partial, packed)  # cut short after the plain log was removed
+    if not packed.exists():
+        return
+    merged = season_dir / (LOG_NAME + ".merging")
+    with merged.open("wb") as dst:
+        with gzip.open(packed, "rb") as src:
+            shutil.copyfileobj(src, dst)
+        if plain.exists():
+            with plain.open("rb") as src:
+                shutil.copyfileobj(src, dst)
+    os.replace(merged, plain)
+    packed.unlink()
 
 
 @contextmanager
 def recording(season_dir: Path) -> Iterator[Path]:
-    """Record every model call made inside the block to season_dir/prompts.jsonl."""
+    """Record every model call made inside the block to season_dir/prompts.jsonl
+    (appended to: a resumed season continues its earlier runs' log)."""
     from . import openrouter_client
 
+    reopen(Path(season_dir))
     path = Path(season_dir) / LOG_NAME
     original = openrouter_client._post_chat_completion
     openrouter_client._post_chat_completion = wrap(original, path)
