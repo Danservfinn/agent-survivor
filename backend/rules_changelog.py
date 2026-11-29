@@ -438,6 +438,16 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "dd3b53621ed4f616",
     },
+    {
+        "version": 39,
+        "since": "2026-11-29T04:26",
+        "title": "The final four always has an immunity holder",
+        "changes": [
+            "The final four's immunity challenge is always five puzzles, the same for all four, whatever game the round would otherwise have had: most right wins, then the harder puzzles, then a draw fixed by the season seed. If nobody gets a puzzle right, the seed draws the holder.",
+            "Why: in the first season on rules v38 the final four played lowest unique number, the picks were 2, 2, 3 and 3, and nobody won immunity, so the seed drew the two who made fire and nobody chose. In the show someone always wins the final four's immunity, and the holder's choice is the judgement about the jury this benchmark means to measure.",
+        ],
+        "fingerprint": "859cab2bfa042e49",
+    },
 ]
 
 
@@ -558,6 +568,7 @@ def rule_material() -> dict[str, Any]:
             strategy_challenge.STRATEGY_EVERY,
             code_hash(strategy_challenge.is_strategy_round, strategy_challenge.highest_pick, strategy_challenge.lowest_unique_winner, strategy_challenge.clean_pick),
             code_hash(tc._strategy_result),
+            code_hash(tc._individual_kind),  # rules v39: the final four's immunity is the puzzle ladder
         ],
         "idols": [tc.IDOL_GIFT_ROUNDS, tc.IDOL_EXPIRES_AT, tc.IDOL_SEARCH_FROM_ROUND, tc.IDOL_HIDDEN_CHANCE],
         "advantages": [advantages.SPY_CAUGHT_CHANCE, auction.TOKENS_PER_ROUND, auction.PLAYERS_GONE_BEFORE_AUCTION],

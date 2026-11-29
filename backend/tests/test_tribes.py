@@ -326,7 +326,9 @@ class SeasonTest(unittest.TestCase):
         huddled = {r[0] for r in self.conn.execute("SELECT DISTINCT round FROM StoryEvents WHERE kind = 'tribe_huddle'")}
         tribal = {r[0] for r in self.conn.execute("SELECT round FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")}
         self.assertEqual(huddled, tribal)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ChallengeAttempts").fetchone()[0], 0)
+        # rules v39: puzzles only at the final four, for its immunity
+        puzzle_rounds = {r[0] for r in self.conn.execute("SELECT DISTINCT round FROM ChallengeAttempts")}
+        self.assertEqual({self._players_in(rnd) for rnd in puzzle_rounds}, {4} if puzzle_rounds else set())
         # the minority game is three sealed rounds, each move public with the result
         minority = self.conn.execute("SELECT round, result_payload FROM ChallengeResults WHERE challenge_type = 'tribe_minority'").fetchone()
         kinds_stored = {r[0] for r in self.conn.execute("SELECT DISTINCT kind FROM TribeMoves WHERE round = ?", (minority["round"],))}
@@ -373,7 +375,8 @@ class SeasonTest(unittest.TestCase):
         from backend.benchmark_scoring import score_season
 
         scored = 0
-        for row in self.conn.execute("SELECT round, challenge_type, result_payload FROM ChallengeResults WHERE challenge_type != 'tribe_vault'"):
+        for row in self.conn.execute("SELECT round, challenge_type, result_payload FROM ChallengeResults WHERE challenge_type NOT IN ('tribe_vault', 'individual')"):
+            # the final four's puzzles (rules v39) are not a game and ask for no prediction
             payload = json.loads(row["result_payload"])
             record = payload["prediction"]
             stored = {r[0] for r in self.conn.execute("SELECT DISTINCT agent_id FROM MovePredictions WHERE round = ?", (row["round"],))}
@@ -451,6 +454,10 @@ class SeasonTest(unittest.TestCase):
                 spared += 1
         self.assertGreater(spared, 0)
 
+    def _players_in(self, rnd: int) -> int:
+        # fire.is_fire_round reads only the round being played; TribeRounds keeps every round's players
+        return self.conn.execute("SELECT COUNT(*) FROM TribeRounds WHERE round = ?", (rnd,)).fetchone()[0]
+
     def test_the_merge_and_the_individual_game(self) -> None:
         cast = self.conn.execute("SELECT COUNT(*) FROM Agents").fetchone()[0]
         merge = [json.loads(r["payload"]) for r in self.conn.execute("SELECT payload FROM TribeEvents WHERE kind = 'merge'")]
@@ -459,8 +466,12 @@ class SeasonTest(unittest.TestCase):
         merged_rounds = [r[0] for r in self.conn.execute("SELECT DISTINCT round FROM TribeRounds WHERE tribe = 'merged' ORDER BY round")]
         self.assertTrue(merged_rounds)
         for rnd in merged_rounds:
-            row = self.conn.execute("SELECT challenge_type, winning_tribe_id FROM ChallengeResults WHERE round = ?", (rnd,)).fetchone()
-            if row:
+            row = self.conn.execute("SELECT challenge_type, winning_tribe_id, winning_agent_id FROM ChallengeResults WHERE round = ?", (rnd,)).fetchone()
+            if row and self._players_in(rnd) == 4:
+                # rules v39: the final four's immunity is five puzzles, and someone always wins it
+                self.assertEqual(row["challenge_type"], "individual")
+                self.assertIsNotNone(row["winning_agent_id"])
+            elif row:
                 self.assertIn(row["challenge_type"], ("lowest_unique", "two_thirds", "solo_battlefields"))
                 self.assertIsNone(row["winning_tribe_id"])
 

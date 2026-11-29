@@ -85,6 +85,28 @@ class FinalFourTest(_Base):
         self.assertIn(choice["taken_id"], rest)
         self.assertEqual(len(choice["fire_ids"]), 2)
 
+    def test_the_final_four_immunity_is_always_the_puzzle_ladder(self) -> None:
+        # rules v39: a game such as lowest unique number can end with nobody immune
+        from backend import strategy_games
+
+        self.assertIsNone(tc._individual_kind(self.conn, ROUND))
+        if not strategy_games.puzzles_enabled():
+            self.conn.execute("UPDATE Agents SET status = 'active', elimination_round = NULL WHERE agent_id = ?", (self.players[4],))
+            self.assertIsNotNone(tc._individual_kind(self.conn, ROUND))  # five left: a game as usual
+
+    def test_nobody_right_at_the_final_four_still_gives_one_player_immunity(self) -> None:
+        ladder = tc._round_ladder(self.conn, ROUND)
+        self.conn.executemany(
+            "INSERT INTO ChallengeAttempts (round, puzzle_id, agent_id, provider, answer, is_correct, response_ms, rung_index)"
+            " VALUES (?, ?, ?, 'deterministic', '\"x\"', 0, 100, ?)",
+            [(ROUND, puzzle["puzzle_id"], aid, rung) for aid in self.four for rung, puzzle in enumerate(ladder)],
+        )
+        result = tc._ensure_challenge_result(self.conn, ROUND)
+        self.assertIn(result["winning_agent_id"], self.four)
+        self.assertNotEqual(result["status"], "no_winner")
+        held = [r[0] for r in self.conn.execute("SELECT agent_id FROM Agents WHERE has_immunity = 1")]
+        self.assertEqual(held, [result["winning_agent_id"]])
+
     def test_with_nobody_immune_the_seed_draws_the_pair(self) -> None:
         choice = tc._fire_choice_event(self.conn, ROUND, 1)["payload"]
         self.assertIsNone(choice["chooser_id"])

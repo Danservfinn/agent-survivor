@@ -3690,8 +3690,12 @@ def _number_prediction_record(conn, round_number: int, label: str, actual: float
 
 def _individual_kind(conn, round_number: int) -> str | None:
     """This round's individual game after the merge, or None (a tribe round,
-    or a puzzle round on the old schedule)."""
+    or a puzzle round on the old schedule). The final four's immunity is
+    always the puzzle ladder (rules v39): a game can end with nobody immune,
+    and then nobody chooses who makes fire."""
     if tribes.round_is_tribal(conn, round_number) or not is_strategy_round(round_number, _season_first_round(conn)):
+        return None
+    if fire.is_fire_round(conn, round_number):
         return None
     if strategy_games.puzzles_enabled():
         return LOWEST_UNIQUE
@@ -5874,7 +5878,13 @@ def _ensure_challenge_result(conn, round_number: int) -> dict[str, Any]:
     tied: list[str] = []
     leaders: list[str] = []
     best_eligible = max(((score["correct"], score["weighted"]) for score in eligible.values()), default=(0, 0))
-    if best_eligible[0] == 0:
+    if best_eligible[0] == 0 and fire.is_fire_round(conn, round_number) and eligible:
+        # rules v39: the final four always has an immunity holder; with no
+        # puzzle right among them, the season seed draws one
+        leaders = sorted(eligible)
+        winning_agent_id = random.Random(f"ladder-tie:{_season_seed()}:{round_number}").choice(leaders)
+        status = live_llm_provider() if should_use_live_llm() else "deterministic"
+    elif best_eligible[0] == 0:
         status = "no_winner"
     else:
         leaders = sorted(

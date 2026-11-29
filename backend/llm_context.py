@@ -20,10 +20,12 @@ MAX_CONTEXT_CHARS = 40_000
 
 # rules v38 (backend/fire.py): the final four makes fire instead of voting
 FIRE_RULE = (
-    "At the final four nobody is voted out. The player holding immunity takes one other player to the final three, "
+    "The final four's immunity challenge is always five puzzles, the same for all four: most right wins, then the "
+    "harder puzzles, then a draw fixed by the season seed (also if nobody gets one right), so someone always holds "
+    "immunity. At the final four nobody is voted out. The player holding immunity takes one other player to the final three, "
     "and the other two make fire: a duel in which both answer the same five puzzles, and the one with fewer right "
     "goes home and joins the jury (level: the harder puzzles, then five more puzzles, then a draw fixed by the season "
-    "seed; answer time decides nothing). If nobody holds immunity, the seed draws the two who make fire."
+    "seed; answer time decides nothing)."
 )
 
 # One statement of the rules every player reads. Keep it in step with the engine

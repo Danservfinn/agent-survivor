@@ -172,7 +172,10 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.says("the other two make fire: a duel in which both answer the same five puzzles")
         self.assertEqual(fire.DUEL_SETS, 2)
         self.says("level: the harder puzzles, then five more puzzles, then a draw fixed by the season seed")
-        self.says("If nobody holds immunity, the seed draws the two who make fire")
+        # rules v39: the final four's immunity is the puzzle ladder, and always has a holder
+        self.says("The final four's immunity challenge is always five puzzles")
+        self.says("then a draw fixed by the season seed (also if nobody gets one right)")
+        self.assertIn("fire.is_fire_round(conn, round_number)", inspect.getsource(tc._individual_kind))
         self.says("If nobody is left to draw rocks, the tied players make fire")
         self.says("If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists")
         self.says_one_group("At the final four nobody is voted out")

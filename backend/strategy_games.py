@@ -551,7 +551,7 @@ SIDE_FIELDS = {
 def rules_lines() -> list[str]:
     """The challenge rules as the players read them in GAME_RULES."""
     return [
-        "Every challenge is a game against the other players, scored by code; there are no puzzles (only the fire at the final four uses them). Every move is "
+        "Every challenge is a game against the other players, scored by code; there are no puzzles (only the final four uses them, for its immunity challenge and the fire). Every move is "
         "sealed, and every move is public once the result is read. You may talk a game over beforehand; nothing "
         "binds anyone to what was said.",
         "Before the merge the tribes play one of four games, in an order fixed by the season seed: three "
