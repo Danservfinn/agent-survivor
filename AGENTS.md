@@ -27,6 +27,8 @@ Workspace: `/Users/kublai/projects/agent_survivor_live`. Production runs from th
 
 ## Safety
 
+- **Data is never faked (Danny, 2026-11-29, hard rule).** Every season result, score, report, cost, prompt log and model reply must come from the engine running real model calls. Never invent, hand-edit, backfill or patch season data (`season.db`, `scorecard.json`, `report.json`, `prompts.jsonl.gz`, `run.json`), and never copy a season from one checkout into another as if it ran there. Stubbed or scripted seasons are for tests only and never reach the public pages. Costs shown as billed come from the provider's usage records; estimates are labelled estimates. A season that cannot be finished honestly stays unfinished and says so. `scripts/season_ctl.py adopt` may record only launch settings that are known (from the launch command, or derived from the season's own data, such as the seed from its puzzles), never guessed.
+
 - Do not use CBS footage, logos, music, or exact branded assets.
 - Do not clone, imitate, or use a real person's voice without explicit rights. ElevenLabs keys must stay in the backend runtime environment only; never write them to repo files, docs, frontend code, API payloads, logs, or generated artifacts.
 - Do not touch Railway or production services from this workspace without explicit approval.
