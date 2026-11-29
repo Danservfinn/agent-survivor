@@ -62,6 +62,15 @@ class ContactTest(unittest.TestCase):
         self.assertEqual(out["clues"][0]["other_share"], 0.5)
         self.assertEqual(out["tribe_score"][EMBER], 0.0)
 
+    def test_a_level_score_goes_to_the_tribe_that_read_its_own_clues(self) -> None:
+        # rules v41: in its first live season Contact ended 0.0 to 0.0 and the seed decided
+        tribe_of = {"e1": EMBER, "e2": EMBER, "e3": EMBER, "t1": TIDE, "t2": TIDE, "t3": TIDE}
+        setups = [{"tribe": EMBER, "giver": "e1", "word": "window", "clue": "pane"}, {"tribe": TIDE, "giver": "t1", "word": "harbor", "clue": "grudge"}]
+        guesses = {"e2": {"0": "window"}, "e3": {"0": "window"}, "t1": {"0": "window"}, "t2": {"0": "window"}, "t3": {"0": "window"}, "e1": {"1": "dock"}}
+        out = pg.contact(setups, guesses, tribe_of, "k")
+        self.assertEqual(out["tribe_score"], {EMBER: 0.0, TIDE: 0.0})
+        self.assertEqual((out["winner"], out["decided_by"]), (EMBER, "a level score, then more of its own words guessed"))
+
     def test_givers_are_drawn_per_tribe_never_the_whole_tribe(self) -> None:
         setups = pg.contact_setup({EMBER: ["a", "b"], TIDE: ["c", "d", "e"]}, 3, 2)
         self.assertEqual(sum(1 for s in setups if s["tribe"] == EMBER), 1)  # one must be left to guess
@@ -90,9 +99,12 @@ class ShareOrStealTest(unittest.TestCase):
 
 
 class MoleTest(unittest.TestCase):
-    def test_only_a_strict_majority_catches_a_mole(self) -> None:
+    def test_the_most_named_suspect_alone_at_the_top_is_caught(self) -> None:
+        # rules v41: a plurality, not a majority (no mole of four was caught under v40's majority)
         self.assertTrue(pg.unmasked({"x": "m", "y": "m", "z": "q"}, "m"))
-        self.assertFalse(pg.unmasked({"x": "m", "y": "q"}, "m"))
+        self.assertTrue(pg.unmasked({"a": "m", "b": "m", "c": "q", "d": "r", "e": "s"}, "m"))  # 2 of 5
+        self.assertFalse(pg.unmasked({"x": "m", "y": "q"}, "m"))  # level at the top
+        self.assertFalse(pg.unmasked({"a": "q", "b": "q", "c": "m"}, "m"))
         self.assertFalse(pg.unmasked({"x": None}, "m"))
 
     def test_the_tribe_that_names_its_mole_wins_else_the_game_decides(self) -> None:

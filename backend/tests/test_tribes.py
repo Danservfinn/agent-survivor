@@ -365,8 +365,9 @@ class SeasonTest(unittest.TestCase):
         for low, high in payload["clues"].values():
             self.assertTrue(low <= code <= high)
         off = payload["tribe_distance"]
-        other = tribes.other_tribe(row["winning_tribe_id"])
-        self.assertLessEqual(off[row["winning_tribe_id"]], off[other])
+        # in the mole round (rules v40) unmasking may decide immunity; the game's own winner is kept
+        won = payload.get("game_winner") or row["winning_tribe_id"]
+        self.assertLessEqual(off[won], off[tribes.other_tribe(won)])
         # each member heard its own clue in its tribe's huddle and nobody else's
         huddles = [json.loads(r["payload"]) for r in self.conn.execute(
             "SELECT payload FROM StoryEvents WHERE kind = 'tribe_huddle' AND round = ?", (row["round"],))]

@@ -469,6 +469,18 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "0a87f628a91ca367",
     },
+    {
+        "version": 41,
+        "since": "2026-11-29T17:13",
+        "title": "Fixes to read the room, contact and the mole",
+        "changes": [
+            "Read the room: a prediction within 1 of the real pick is a hit. Immunity goes to the most hits, then the most exact predictions, then the smallest total distance, then the seed. In its first live game exact predictions on a 1 to 16 range were 0 or 1 of 7 for every player, so total distance decided it.",
+            "Contact: a level tribe score goes to the tribe whose own members guessed more of its own words (a share of their guesses), then to the seed. In its first live season both tribes scored 0.0 and the seed decided.",
+            "The mole: a tribe catches its mole when the mole is its most-named suspect, alone at the top. Under v40 a strict majority was needed, and none of the four moles in two live seasons was caught (namings of 0 to 2 per tribe of five or six).",
+            "Why: Danny, 2026-11-29: make the three changes proposed after the first live v40 rounds, and restart the season.",
+        ],
+        "fingerprint": "f73b46700ae51fbf",
+    },
 ]
 
 

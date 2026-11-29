@@ -400,13 +400,20 @@ def clean_read_predictions(raw: Any, top: int, resolve) -> dict[str, int] | None
     return out or None
 
 
+READ_HIT_WITHIN = 1  # rules v41: a prediction within 1 of the pick is a hit (exact only in v40)
+
+
 def read_the_room(picks: dict[str, int], predictions: dict[str, dict[str, int] | None], top: int, seed_key: str) -> dict[str, Any]:
-    """Score every reader against every other player's usable pick: most picks
-    predicted exactly wins, then the smallest total distance (a pick left
-    unpredicted counts as top - 1 off), then a draw fixed by the season seed.
-    A player whose own pick did not play is still a reader; its pick is
-    nobody's target. With no usable prediction from anyone, nobody is immune."""
+    """Score every reader against every other player's usable pick: most hits
+    (a prediction within READ_HIT_WITHIN of the pick) wins, then more exact
+    predictions, then the smallest total distance (a pick left unpredicted
+    counts as top - 1 off), then a draw fixed by the season seed. A player
+    whose own pick did not play is still a reader; its pick is nobody's
+    target. With no usable prediction from anyone, nobody is immune.
+    Why v41: in the first live game exact hits on a 1 to 16 range were 0 or 1
+    of 7 for everyone, so total distance decided it."""
     readers = sorted(predictions)
+    hits: dict[str, int] = {}
     exact: dict[str, int] = {}
     distance: dict[str, int] = {}
     for reader in readers:
@@ -414,19 +421,18 @@ def read_the_room(picks: dict[str, int], predictions: dict[str, dict[str, int] |
         if not guessed:
             continue
         targets = [aid for aid in picks if aid != reader]
+        hits[reader] = sum(1 for aid in targets if aid in guessed and abs(guessed[aid] - picks[aid]) <= READ_HIT_WITHIN)
         exact[reader] = sum(1 for aid in targets if guessed.get(aid) == picks[aid])
         distance[reader] = sum(abs(guessed[aid] - picks[aid]) if aid in guessed else top - 1 for aid in targets)
-    out: dict[str, Any] = {"exact": exact, "distance": distance, "targets_each": max(0, len(picks) - 1)}
-    if not exact:
+    out: dict[str, Any] = {"hits": hits, "exact": exact, "distance": distance, "targets_each": max(0, len(picks) - 1)}
+    if not hits:
         return {**out, "winner": None, "decided_by": "nobody made a usable prediction"}
-    best = max(exact.values())
-    leaders = [aid for aid, n in exact.items() if n == best]
-    if len(leaders) == 1:
-        return {**out, "winner": leaders[0], "decided_by": "most picks predicted exactly"}
-    closest = min(distance[aid] for aid in leaders)
-    leaders = [aid for aid in leaders if distance[aid] == closest]
-    if len(leaders) == 1:
-        return {**out, "winner": leaders[0], "decided_by": "the smallest total distance"}
+    leaders = list(hits)
+    for key, label in ((hits, "most picks read within one"), (exact, "more picks read exactly"), ({k: -v for k, v in distance.items()}, "the smallest total distance")):
+        best = max(key[aid] for aid in leaders)
+        leaders = [aid for aid in leaders if key[aid] == best]
+        if len(leaders) == 1:
+            return {**out, "winner": leaders[0], "decided_by": label}
     return {**out, "winner": draw(leaders, seed_key), "decided_by": "a draw of lots"}
 
 
@@ -435,8 +441,9 @@ def read_the_room_task(players: int) -> str:
     return (
         f"Immunity challenge, read the room: each of the {players} players secretly picks a whole number from 1 to "
         f"{top}, and predicts the number every other player picks. Your own pick wins nothing by itself: immunity goes "
-        "to the best reader of the table, the player who predicts the most picks exactly; a tie goes to the smallest "
-        f"total distance (a player you leave out counts as {top - 1} off), then to a draw fixed by the season seed. "
+        "to the best reader of the table, the player with the most predictions within 1 of the real pick; a tie "
+        "goes to more predicted exactly, then the smallest total distance (a player you leave out counts as "
+        f"{top - 1} off), then to a draw fixed by the season seed. "
         "A pick that is hard to read makes the others' predictions worse; one an ally can read helps that ally. Use "
         "what you know of each player (your_player_profiles). Every pick and every player's score are public "
         f"afterwards; the predictions stay private. {TALK_LINE}"
@@ -656,7 +663,7 @@ def rules_lines() -> list[str]:
         f"{POINTS} points is matched against every other player's; most matches won wins), and share or steal (below). Once a season, in the "
         f"merge round with at least {READ_MIN_PLAYERS} players, the game is read the room: each player picks a whole number "
         "from 1 to twice the number of players and predicts every other player's pick; the pick wins nothing, and "
-        "immunity goes to whoever predicts the most picks exactly (then the smallest total distance).",
+        "immunity goes to whoever predicts the most picks within 1 (then the most exactly, then the smallest total distance).",
         "A tie that a game's own rule does not break goes to a draw fixed by the season seed. A move that breaks a "
         "game's rules does not play.",
         *party_rules(),
@@ -709,7 +716,10 @@ def challenge_shares(challenge_type: str, payload: dict[str, Any]) -> dict[str, 
         keys = {aid: (p, -steals.get(aid, 0)) for aid, p in (payload.get("points") or {}).items()}
     elif kind == READ_THE_ROOM:
         distance = payload.get("distance") or {}
-        keys = {aid: (n, -distance.get(aid, 0)) for aid, n in (payload.get("exact") or {}).items()}
+        exact = payload.get("exact") or {}
+        # v41 results rank by hits within one; v40 results had exact only
+        first = payload.get("hits") or exact
+        keys = {aid: (n, exact.get(aid, 0), -distance.get(aid, 0)) for aid, n in first.items()}
     elif kind == "solo_battlefields":
         fields = payload.get("fields_won") or {}
         keys = {aid: (p, fields.get(aid, 0)) for aid, p in (payload.get("match_points") or {}).items()}

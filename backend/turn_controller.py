@@ -4184,7 +4184,7 @@ def _game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
         asked = _predictions(conn, round_number, strategy_games.READ_THE_ROOM)
         outcome = strategy_games.read_the_room(usable, asked, top, seed_key)
         each = outcome["targets_each"]
-        scores = {aid: f"{n} of {each} read exactly, {outcome['distance'][aid]} off in all" for aid, n in outcome["exact"].items()}
+        scores = {aid: f"{n} of {each} read within one ({outcome['exact'][aid]} exactly), {outcome['distance'][aid]} off in all" for aid, n in outcome["hits"].items()}
         headline = f"{each} picks for each player to read"
         prompt = strategy_games.read_the_room_task(len(entrants))
         # the Survivor Index's prediction part: the mean distance per pick read

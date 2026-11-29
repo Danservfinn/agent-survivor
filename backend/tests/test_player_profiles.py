@@ -164,24 +164,19 @@ if __name__ == "__main__":
 
 
 class ReadTheRoomScoringTest(unittest.TestCase):
-    def test_most_exact_wins_then_the_smallest_distance_then_the_seed(self) -> None:
+    def test_most_within_one_wins_then_exact_then_distance_then_the_seed(self) -> None:
         from backend import strategy_games as sg
 
         picks = {"a": 1, "b": 5, "c": 9}
-        predictions = {
-            "a": {"b": 5, "c": 9},  # two exact
-            "b": {"a": 1, "c": 8},  # one exact, 1 off
-            "c": {"a": 2, "b": 5},  # one exact, 1 off
-        }
-        out = sg.read_the_room(picks, predictions, 16, "k")
-        self.assertEqual(out["winner"], "a")
-        self.assertEqual(out["exact"], {"a": 2, "b": 1, "c": 1})
-        self.assertEqual(out["decided_by"], "most picks predicted exactly")
-        tie = sg.read_the_room(picks, {"b": {"a": 1, "c": 8}, "c": {"a": 1, "b": 9}}, 16, "k")
-        self.assertEqual((tie["winner"], tie["decided_by"]), ("b", "the smallest total distance"))
-        drawn = sg.read_the_room(picks, {"b": {"a": 1, "c": 8}, "c": {"a": 2, "b": 5}}, 16, "k")
+        out = sg.read_the_room(picks, {"a": {"b": 6, "c": 8}, "b": {"a": 1, "c": 12}, "c": {"a": 3, "b": 5}}, 16, "k")
+        self.assertEqual((out["winner"], out["decided_by"]), ("a", "most picks read within one"))  # 6 and 8 are both within one
+        self.assertEqual(out["hits"], {"a": 2, "b": 1, "c": 1})
+        exact = sg.read_the_room(picks, {"b": {"a": 1, "c": 12}, "c": {"a": 2, "b": 15}}, 16, "k")
+        self.assertEqual((exact["winner"], exact["decided_by"]), ("b", "more picks read exactly"))
+        far = sg.read_the_room(picks, {"b": {"a": 2, "c": 12}, "c": {"a": 2, "b": 14}}, 16, "k")
+        self.assertEqual((far["winner"], far["decided_by"]), ("b", "the smallest total distance"))
+        drawn = sg.read_the_room(picks, {"b": {"a": 2, "c": 12}, "c": {"a": 2, "b": 8}}, 16, "k")
         self.assertEqual(drawn["decided_by"], "a draw of lots")
-        self.assertEqual(drawn["winner"], sg.read_the_room(picks, {"b": {"a": 1, "c": 8}, "c": {"a": 2, "b": 5}}, 16, "k")["winner"])
 
     def test_a_player_left_out_counts_as_far_off_and_no_predictions_means_nobody_immune(self) -> None:
         from backend import strategy_games as sg
@@ -202,7 +197,9 @@ class ReadTheRoomScoringTest(unittest.TestCase):
         from backend import strategy_games as sg
 
         shares = sg.challenge_shares("read_the_room", {"challenge": "read_the_room", "entrants": ["a", "b", "c"], "exact": {"a": 2, "b": 1, "c": 1}, "distance": {"a": 0, "b": 1, "c": 3}})
-        self.assertEqual(shares, {"a": 1.0, "b": 0.5, "c": 0.0})
+        self.assertEqual(shares, {"a": 1.0, "b": 0.5, "c": 0.0})  # a v40 result: exact only
+        v41 = sg.challenge_shares("read_the_room", {"challenge": "read_the_room", "entrants": ["a", "b"], "hits": {"a": 1, "b": 3}, "exact": {"a": 1, "b": 0}, "distance": {"a": 9, "b": 4}})
+        self.assertEqual(v41, {"a": 0.0, "b": 1.0})
 
 
 class ReadTheRoomSeasonTest(unittest.TestCase):

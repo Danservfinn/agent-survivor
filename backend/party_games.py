@@ -33,8 +33,8 @@ The mole (once a season, the second tribe round, both tribes at least
 MOLE_MIN_TRIBE): the seed secretly makes one member of each tribe its mole,
 told to make its tribe lose the round's game without being caught. After
 the game every member names the tribemate it thinks was the mole. A tribe
-whose majority names its own mole wins immunity; if both or neither do, the
-game's result decides. A mole that was not named and whose tribe lost is
+whose most-named suspect is its own mole wins immunity (v41; a majority in v40);
+if both or neither do, the game's result decides. A mole that was not named and whose tribe lost is
 immune at that council.
 """
 
@@ -231,7 +231,18 @@ def contact(setups: list[dict[str, Any]], guesses: dict[str, dict[str, str | Non
         scores[tribe] += value
         clues.append({**setup, "right": sorted(right), "own_share": round(own_share, 3), "other_share": round(other_share, 3), "score": value})
     scores = {tribe: round(value, 3) for tribe, value in scores.items()}
-    return {**_tribe_winner(scores, seed_key), "clues": clues, "tribe_score": scores}
+    # rules v41: a level score goes to the tribe whose own members guessed more of its words
+    # (a share of their guesses), then to the seed; in its first live season Contact ended 0.0 to 0.0
+    own_rate: dict[str, float | None] = {}
+    for tribe in TRIBES:
+        own = [(clue, aid) for clue in clues if clue["tribe"] == tribe and clue.get("clue")
+               for aid in tribe_of if tribe_of[aid] == tribe and aid != clue["giver"]]
+        own_rate[tribe] = round(sum(1 for clue, aid in own if aid in clue["right"]) / len(own), 3) if own else None
+    result = _tribe_winner(scores, seed_key)
+    if result["decided_by"].startswith("a level score") and own_rate[EMBER] != own_rate[TIDE]:
+        ember, tide = own_rate[EMBER] or 0.0, own_rate[TIDE] or 0.0
+        result = {"winner": EMBER if ember > tide else TIDE, "decided_by": "a level score, then more of its own words guessed"}
+    return {**result, "clues": clues, "tribe_score": scores, "own_guess_rate": own_rate}
 
 
 # ---------------------------------------------------------------- share or steal
@@ -286,9 +297,15 @@ def draw_moles(members: dict[str, list[str]], seed: int, round_number: int) -> d
 
 
 def unmasked(namings: dict[str, str | None], mole: str) -> bool:
-    """A strict majority of the tribe's usable namings name the mole."""
-    usable = [named for named in namings.values() if named]
-    return bool(usable) and sum(1 for named in usable if named == mole) * 2 > len(usable)
+    """Rules v41: the mole is caught when it is the tribe's most-named suspect, alone at the
+    top (a strict majority in v40; in two live seasons none of four moles was caught)."""
+    counts: dict[str, int] = {}
+    for named in namings.values():
+        if named:
+            counts[named] = counts.get(named, 0) + 1
+    if not counts.get(mole):
+        return False
+    return all(count < counts[mole] for suspect, count in counts.items() if suspect != mole)
 
 
 def mole_outcome(base_winner: str, moles: dict[str, str], namings: dict[str, dict[str, str | None]]) -> dict[str, Any]:
@@ -367,7 +384,7 @@ def mole_notice(players_per_tribe: dict[str, int]) -> str:
     return (
         "This round each tribe has a mole: one member, drawn in secret by the season seed, told to make its own tribe "
         "lose this challenge without being caught. After the result every member names the tribemate it thinks was "
-        "the mole. A tribe whose majority names its own mole wins immunity; if both or neither do, the challenge's "
+        "the mole. A tribe whose most-named suspect is its own mole wins immunity; if both or neither do, the challenge's "
         "result decides. A mole nobody caught whose tribe lost is immune at that council. The moles are revealed after "
         "the naming."
     )
@@ -375,7 +392,7 @@ def mole_notice(players_per_tribe: dict[str, int]) -> str:
 
 MOLE_ROLE = (
     "You are your tribe's mole this round. Nobody else knows. Make your tribe lose this challenge, in the huddle and "
-    "in your move, without being caught: if your tribe's majority names you, they win immunity. If they do not name "
+    "in your move, without being caught: if your tribe names you more than anyone else, they win immunity. If not, "
     "you and your tribe loses, you are immune at tonight's council."
 )
 
@@ -383,8 +400,8 @@ MOLE_ROLE = (
 def mole_naming_task(board: str) -> str:
     return (
         "The challenge is over. One member of your tribe was its mole, told to make your tribe lose without being "
-        f"caught. What happened: {board} Name the tribemate you think was the mole (not yourself). If your tribe's "
-        "majority names the real mole, your tribe wins immunity."
+        f"caught. What happened: {board} Name the tribemate you think was the mole (not yourself). If the player "
+        "your tribe names most, alone at the top, is the real mole, your tribe wins immunity."
     )
 
 
@@ -394,13 +411,14 @@ def rules_lines() -> list[str]:
         "exactly one tribemate's scores 3, two or more 1), the herd (answer three questions; your tribe's largest "
         "matching group scores, and a lone player while everyone else agreed loses a point), and contact (two givers "
         "per tribe each give a one-word clue to a secret word; a clue scores its tribe the share of its own tribemates "
-        "who guess the word, minus the share of the other tribe who do). The higher tribe score wins.",
+        "who guess the word, minus the share of the other tribe who do; a level score goes to the tribe whose own "
+        "members guessed more of its words). The higher tribe score wins.",
         "After the merge, share or steal is in the individual rotation: choose share or steal against every other "
         "player; both share 2 each, a steal against a share 3 and 0, both steal 1 each; most points wins immunity, "
         "then fewer steals. Every choice is public.",
         f"Once a season, in the second tribe round (each tribe at least {MOLE_MIN_TRIBE}), each tribe has a secret mole "
         "told to make it lose without being caught. After the result every member names its suspect; a tribe whose "
-        "majority names its own mole wins immunity (if both or neither do, the result decides), and an uncaught mole "
+        "most-named suspect is its own mole wins immunity (if both or neither do, the result decides), and an uncaught mole "
         "whose tribe lost is immune at that council.",
     ]
 
