@@ -159,6 +159,8 @@ class _Stub:
             "bid_vote_peek": (h >> 10) % 3,
             # strategy rounds: a sealed number (some collide, so some rounds have no winner)
             "pick": 1 + h % 6,
+            # read the room (rules v40): a predicted pick for each other player, some right
+            "read_picks": {name: 1 + (h >> i) % 6 for i, name in enumerate((kwargs.get("schema_hints") or {}).get("names") or [])},
             # rules v37: a prediction with each sealed move (now and then unreadable)
             "expect": (h >> 4) % 9 if h % 13 else "no idea",
             "expect_split": [(h >> 2) % 6, 4, 8 - (h >> 2) % 6] if h % 7 else "5-5-2",

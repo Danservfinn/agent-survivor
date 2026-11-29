@@ -237,6 +237,7 @@ function PicksBlock({ challenge, onName }: { challenge: Challenge; onName?: (n: 
 const GAME_LABELS: Record<string, string> = {
   two_thirds: "two thirds of the average",
   solo_battlefields: "battlefields",
+  read_the_room: "read the room",
   tribe_two_thirds: "two thirds of the average",
   tribe_lowest_unique: "lowest unique number",
   tribe_minority: "the minority game",

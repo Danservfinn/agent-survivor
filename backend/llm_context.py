@@ -759,6 +759,7 @@ def _challenge_history(conn) -> list[dict[str, Any]]:
 _GAME_NAMES = {
     "two_thirds": "guess two thirds of the average (closest pick wins)",
     "solo_battlefields": "battlefields (each split against every other; most matches won wins)",
+    "read_the_room": "read the room (each predicts every other player's pick; most read exactly wins)",
     "tribe_two_thirds": "tribe guess two thirds of the average (the tribe closer on average wins)",
     "tribe_lowest_unique": "tribe lowest unique number (the tribe holding the lowest number one player picked wins)",
     "tribe_minority": "tribe minority game (A or B; the side fewer pick scores; higher share wins)",

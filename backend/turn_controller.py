@@ -3689,12 +3689,13 @@ def _strategy_result_event(conn, round_number: int, turn_id: int, result: dict[s
 # average until then, kept for replays) and the minority game (battlefields
 # keeps its own code below). Sealed moves go to TribeMoves, kind = the game
 # (minority: one kind per round, "minority:1" and so on).
-GAME_TYPES = {"two_thirds", "solo_battlefields", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority", "tribe_vault"}
+GAME_TYPES = {"two_thirds", "solo_battlefields", "read_the_room", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority", "tribe_vault"}
 TRIBE_GAME_KINDS = ("two_thirds", "lowest_unique", "minority", "vault")
 HUDDLE_KINDS = ("relay", "battlefields", *TRIBE_GAME_KINDS)
 GAME_TITLES = {
     "two_thirds": "Two Thirds of the Average",
     "solo_battlefields": "Battlefields",
+    "read_the_room": "Read the Room",
     "tribe_two_thirds": "Two Thirds of the Average",
     "tribe_lowest_unique": "Lowest Unique Number",
     "tribe_minority": "The Minority Game",
@@ -3740,7 +3741,20 @@ def _individual_kind(conn, round_number: int) -> str | None:
         return None
     if strategy_games.puzzles_enabled():
         return LOWEST_UNIQUE
+    if _is_read_the_room_round(conn, round_number):
+        return strategy_games.READ_THE_ROOM
     return strategy_games.individual_kind(_season_seed(), round_number, _season_first_round(conn))
+
+
+def _is_read_the_room_round(conn, round_number: int) -> bool:
+    """Rules v40: the first round after the merge, with enough players for a
+    table to read, plays read the room (once a season)."""
+    merged_after = tribes.merge_round(conn)
+    if merged_after is None or round_number != merged_after + 1:
+        return False
+    in_round = conn.execute("SELECT COUNT(*) AS n FROM TribeRounds WHERE round = ?", (round_number,)).fetchone()["n"]
+    players = in_round or len(_active_agent_rows(conn))
+    return players >= strategy_games.READ_MIN_PLAYERS
 
 
 def _move_text(move: Any) -> str:
@@ -3764,6 +3778,9 @@ def _sealed_moves(
     clean: Any,
     deterministic: Any,
     predict: tuple[str, Any, Any] | None = None,
+    step: str = "challenge_attempts",
+    schema_hints: dict[str, Any] | None = None,
+    max_tokens: int = 400,
 ) -> dict[str, Any]:
     """Every player's sealed move at once (no move can see another), stored
     once per round and label: {agent_id: move or None}. task may be a
@@ -3778,14 +3795,15 @@ def _sealed_moves(
     if should_use_live_llm():
         contexts = {
             agent["agent_id"]: build_agent_episode_context(
-                conn, actor_id=agent["agent_id"], round_number=round_number, current_step="challenge_attempts"
+                conn, actor_id=agent["agent_id"], round_number=round_number, current_step=step
             )
             for agent in players
         }
         jobs = [
             (lambda agent=agent: request_private_writing(
                 actor=agent, task=task(agent) if callable(task) else task, fields=fields,
-                episode_context=contexts[agent["agent_id"]], max_tokens=400
+                episode_context=contexts[agent["agent_id"]], max_tokens=max_tokens,
+                **({"schema_hints": schema_hints(agent) if callable(schema_hints) else schema_hints} if schema_hints else {}),
             ))
             for agent in players
         ]
@@ -3847,6 +3865,21 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
             predict=("expect", lambda raw: strategy_games.clean_number(raw, 1, top),
                      lambda index, agent: float(1 + (index + round_number) % 6)),
         )
+    if kind == strategy_games.READ_THE_ROOM:
+        top = strategy_games.lowest_top(len(players))
+        names = {agent["agent_id"]: agent["pseudonym"] for agent in players}
+        return _sealed_moves(
+            conn, round_number, strategy_games.READ_THE_ROOM, players, strategy_games.read_the_room_task(len(players)),
+            strategy_games.read_the_room_fields(top), "pick", lambda raw: strategy_games.clean_low_pick(raw, top),
+            lambda index, agent: 1 + (index * 5 + round_number * 3) % top,
+            # the predictions: private for good, scored for immunity
+            predict=("read_picks", lambda raw: strategy_games.clean_read_predictions(raw, top, lambda name: _resolve_player(conn, name)),
+                     lambda index, agent: {aid: 1 + (index + j * 3 + round_number) % top for j, aid in enumerate(sorted(names)) if aid != agent["agent_id"]}),
+            # the whole point: every full profile in view (player_profiles.FULL_STEPS)
+            step=strategy_games.READ_THE_ROOM,
+            schema_hints=lambda agent: {"names": sorted(name for aid, name in names.items() if aid != agent["agent_id"])},
+            max_tokens=900,
+        )
     if kind == "vault":
         seed_key = f"vault:{_season_seed()}:{round_number}"
         code = strategy_games.vault_code(seed_key)
@@ -3900,6 +3933,8 @@ def _game_intro_stakes(conn, round_number: int, kind: str, tribal: bool) -> str:
         return strategy_games.vault_rules(players)
     if kind == "solo_battlefields":
         return public(strategy_games.solo_battlefields_task(players))
+    if kind == strategy_games.READ_THE_ROOM:
+        return strategy_games.read_the_room_task(players)
     return public(strategy_games.minority_task(players, 1, []).split("\n")[0]).replace(
         f", round 1 of {strategy_games.MINORITY_ROUNDS}", f", {strategy_games.MINORITY_ROUNDS} rounds"
     )
@@ -3997,6 +4032,18 @@ def _game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
         headline = f"target {outcome['target']}, two thirds of the average pick {mean}" if usable else "no usable pick"
         prompt = strategy_games.two_thirds_task(len(entrants), False)
         prediction = _number_prediction_record(conn, round_number, "two_thirds", mean)
+    elif kind == strategy_games.READ_THE_ROOM:
+        top = strategy_games.lowest_top(len(entrants))
+        asked = _predictions(conn, round_number, strategy_games.READ_THE_ROOM)
+        outcome = strategy_games.read_the_room(usable, asked, top, seed_key)
+        each = outcome["targets_each"]
+        scores = {aid: f"{n} of {each} read exactly, {outcome['distance'][aid]} off in all" for aid, n in outcome["exact"].items()}
+        headline = f"{each} picks for each player to read"
+        prompt = strategy_games.read_the_room_task(len(entrants))
+        # the Survivor Index's prediction part: the mean distance per pick read
+        prediction = strategy_games.prediction_record(
+            list(asked), {aid: round(d / max(1, each), 3) for aid, d in outcome["distance"].items()}, usable or None
+        )
     else:
         outcome = strategy_games.solo_battlefields(usable, seed_key)
         average = strategy_games.average_split(list(usable.values()))
@@ -4153,6 +4200,11 @@ def _game_result_line(conn, result: dict[str, Any]) -> str:
     if not winner:
         return f"Nobody wins immunity this round ({payload.get('decided_by')}). Moves: {board}."
     mine = next((row for row in payload.get("board") or [] if row["agent_id"] == winner), {})
+    if kind == strategy_games.READ_THE_ROOM:
+        return (
+            f"{_agent_name(conn, winner)} wins immunity as the best reader of the table ({mine.get('result')}; "
+            f"decided by {payload.get('decided_by')}). Picks: {board}."
+        )
     return (
         f"{_agent_name(conn, winner)} wins immunity with {mine.get('move')} ({mine.get('result')}; {payload.get('headline')}; "
         f"decided by {payload.get('decided_by')}). Moves: {board}."

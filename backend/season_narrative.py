@@ -234,7 +234,7 @@ def season_narrative(season_id: str) -> dict[str, Any]:
                     break
 
             # older seasons: every attempt, who tried, how fast, who solved first
-            if challenge is not None and challenge.get("type") not in ("ladder", "lowest_unique", "tribe_relay", "tribe_battlefields", "two_thirds", "solo_battlefields", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority", "tribe_vault"):
+            if challenge is not None and challenge.get("type") not in ("ladder", "lowest_unique", "tribe_relay", "tribe_battlefields", "two_thirds", "solo_battlefields", "read_the_room", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority", "tribe_vault"):
                 attempts = conn.execute(
                     """
                     SELECT a.agent_id, a.is_correct, a.response_ms, a.answer,

@@ -471,9 +471,15 @@ class SeasonTest(unittest.TestCase):
                 # rules v39: the final four's immunity is five puzzles, and someone always wins it
                 self.assertEqual(row["challenge_type"], "individual")
                 self.assertIsNotNone(row["winning_agent_id"])
+            elif row and rnd == merged_rounds[0] and self._players_in(rnd) >= 6:
+                # rules v40: the first round after the merge reads the room, once a season
+                self.assertEqual(row["challenge_type"], "read_the_room")
+                self.assertIsNone(row["winning_tribe_id"])
             elif row:
                 self.assertIn(row["challenge_type"], ("lowest_unique", "two_thirds", "solo_battlefields"))
                 self.assertIsNone(row["winning_tribe_id"])
+        kinds = [r[0] for r in self.conn.execute("SELECT challenge_type FROM ChallengeResults")]
+        self.assertLessEqual(kinds.count("read_the_room"), 1)
 
 
 if __name__ == "__main__":

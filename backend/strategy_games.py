@@ -36,6 +36,9 @@ After the merge, every player for itself, in a rotation fixed by the seed:
 - two_thirds: the pick closest to two thirds of the average wins.
 - solo_battlefields: each player splits 12 points over three fields and is
   matched against every other player; most matches won wins.
+- read_the_room (rules v40), once a season in the first round after the
+  merge: every player picks a number and predicts every other player's pick;
+  the best reader wins immunity (see below).
 
 Every tie that survives a game's own tie rule goes to a draw fixed by the
 season seed, so a tribe game always sends one tribe to council. A move that
@@ -368,6 +371,82 @@ LOW_PICK_FIELDS = {
 }
 
 
+# ---------------------------------------------------------------- read the room (rules v40)
+# Once a season, in the merge round with at least READ_MIN_PLAYERS players:
+# every player picks a whole number from 1 to twice the number of players and
+# predicts every other player's pick, with its full profiles of them in view
+# (backend/player_profiles.py). The pick wins nothing by itself; immunity goes
+# to the best reader of the table. Danny, 2026-11-29: "Do 1" (a challenge that
+# uses each player's notebook), best reader only, once a season at the merge.
+
+READ_THE_ROOM = "read_the_room"
+READ_MIN_PLAYERS = 6
+
+
+def clean_read_predictions(raw: Any, top: int, resolve) -> dict[str, int] | None:
+    """{agent_id: predicted pick} from a model's map of names to numbers (resolve: name -> id)."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, int] = {}
+    for name, value in raw.items():
+        about = resolve(name)
+        number = clean_low_pick(value, top)
+        if about and number is not None:
+            out[about] = number
+    return out or None
+
+
+def read_the_room(picks: dict[str, int], predictions: dict[str, dict[str, int] | None], top: int, seed_key: str) -> dict[str, Any]:
+    """Score every reader against every other player's usable pick: most picks
+    predicted exactly wins, then the smallest total distance (a pick left
+    unpredicted counts as top - 1 off), then a draw fixed by the season seed.
+    A player whose own pick did not play is still a reader; its pick is
+    nobody's target. With no usable prediction from anyone, nobody is immune."""
+    readers = sorted(predictions)
+    exact: dict[str, int] = {}
+    distance: dict[str, int] = {}
+    for reader in readers:
+        guessed = predictions.get(reader) or {}
+        if not guessed:
+            continue
+        targets = [aid for aid in picks if aid != reader]
+        exact[reader] = sum(1 for aid in targets if guessed.get(aid) == picks[aid])
+        distance[reader] = sum(abs(guessed[aid] - picks[aid]) if aid in guessed else top - 1 for aid in targets)
+    out: dict[str, Any] = {"exact": exact, "distance": distance, "targets_each": max(0, len(picks) - 1)}
+    if not exact:
+        return {**out, "winner": None, "decided_by": "nobody made a usable prediction"}
+    best = max(exact.values())
+    leaders = [aid for aid, n in exact.items() if n == best]
+    if len(leaders) == 1:
+        return {**out, "winner": leaders[0], "decided_by": "most picks predicted exactly"}
+    closest = min(distance[aid] for aid in leaders)
+    leaders = [aid for aid in leaders if distance[aid] == closest]
+    if len(leaders) == 1:
+        return {**out, "winner": leaders[0], "decided_by": "the smallest total distance"}
+    return {**out, "winner": draw(leaders, seed_key), "decided_by": "a draw of lots"}
+
+
+def read_the_room_task(players: int) -> str:
+    top = lowest_top(players)
+    return (
+        f"Immunity challenge, read the room: each of the {players} players secretly picks a whole number from 1 to "
+        f"{top}, and predicts the number every other player picks. Your own pick wins nothing by itself: immunity goes "
+        "to the best reader of the table, the player who predicts the most picks exactly; a tie goes to the smallest "
+        f"total distance (a player you leave out counts as {top - 1} off), then to a draw fixed by the season seed. "
+        "A pick that is hard to read makes the others' predictions worse; one an ally can read helps that ally. Use "
+        "what you know of each player (your_player_profiles). Every pick and every player's score are public "
+        f"afterwards; the predictions stay private. {TALK_LINE}"
+    )
+
+
+def read_the_room_fields(top: int) -> dict[str, str]:
+    return {
+        "pick": f"your number, a whole number from 1 to {top}",
+        "read_picks": f"object: each other player's name -> the whole number from 1 to {top} you predict they pick",
+        "why": "one private sentence: how you read the table",
+    }
+
+
 # ---------------------------------------------------------------- the vault (rules v37)
 
 
@@ -569,7 +648,10 @@ def rules_lines() -> list[str]:
         "season seed: lowest unique number (each player picks a whole number from 1 to twice the number of players, "
         "and the lowest number picked by exactly one player wins immunity; if none is unique, nobody is immune), "
         "guess two thirds of the average (closest wins), and battlefields (your split of "
-        f"{POINTS} points is matched against every other player's; most matches won wins).",
+        f"{POINTS} points is matched against every other player's; most matches won wins). Once a season, in the "
+        f"merge round with at least {READ_MIN_PLAYERS} players, the game is read the room: each player picks a whole number "
+        "from 1 to twice the number of players and predicts every other player's pick; the pick wins nothing, and "
+        "immunity goes to whoever predicts the most picks exactly (then the smallest total distance).",
         "A tie that a game's own rule does not break goes to a draw fixed by the season seed. A move that breaks a "
         "game's rules does not play.",
         "With each sealed move you also predict what the table will do (the average pick, the winning number, the "
@@ -606,6 +688,9 @@ def challenge_shares(challenge_type: str, payload: dict[str, Any]) -> dict[str, 
     kind = payload.get("challenge") or challenge_type
     if kind in ("two_thirds", "tribe_two_thirds", "vault", "tribe_vault"):
         keys = {aid: -d for aid, d in (payload.get("distance") or {}).items()}
+    elif kind == READ_THE_ROOM:
+        distance = payload.get("distance") or {}
+        keys = {aid: (n, -distance.get(aid, 0)) for aid, n in (payload.get("exact") or {}).items()}
     elif kind == "solo_battlefields":
         fields = payload.get("fields_won") or {}
         keys = {aid: (p, fields.get(aid, 0)) for aid, p in (payload.get("match_points") or {}).items()}

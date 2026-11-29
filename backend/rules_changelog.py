@@ -451,15 +451,17 @@ CHANGES: list[dict[str, Any]] = [
     {
         "version": 40,
         "since": "2026-11-29T15:00",
-        "title": "Each player keeps a full profile of every other player",
+        "title": "Full player profiles, and a merge challenge that reads them",
         "changes": [
             "After each council every player writes a full profile of each remaining player, in place of one line under 20 words (trust, threat, last vote, debts). A profile holds: a one-line read; strengths and weaknesses with evidence; trust and threat (high, medium or low) with the reasons; allies and rivals; their goal and likely next move; the player's own record of what they did (votes, challenge results, promises kept or broken, talks); lies caught; debts; how to work them; and the endgame (would they vote for me as a juror, could they beat me in a final). Each part has a stated length.",
             "The player keeps its own record: the engine does not fill one in. A profile replaces the author's last one about that player; one left out is kept, with the round it was written.",
             "Where a player sees them: every full profile when it writes its notebook, plans, votes, chooses (immunity, fire), and in the finale and the jury; in a talk, the full profile of whoever it is talking to and a one-line read of the rest; elsewhere a one-line read of everyone. Only the author ever sees its profiles. They sit outside the context budget, so they never push the season's events out of view.",
             "The notebook's reply room rose from 1,200 to 7,000 tokens. The plan, lessons and image keep the 2,400-character cap.",
             "Why: Danny, 2026-11-29: the player profiles each player has on the others should be much richer. One line could not hold why a player is dangerous or how to work them.",
+            "Read the room, once a season, in the first round after the merge (at least six players): each player picks a whole number from 1 to twice the number of players and predicts every other player's pick, with every full profile in view. The pick wins nothing by itself. Immunity goes to the player who predicts the most picks exactly, then the smallest total distance (a player left out counts as the range minus one off), then a draw fixed by the season seed. Picks and each player's score are public afterwards; the predictions stay private. The game that round would otherwise have been from the usual rotation.",
+            "Why: Danny asked for a challenge that uses each player's notebook. A read of the table cannot be thrown the way a move can, and the profiles are the player's own notes on exactly what it has to predict.",
         ],
-        "fingerprint": "11ca873f0766f02b",
+        "fingerprint": "36c1bdbfb183418f",
     },
 ]
 
@@ -537,7 +539,7 @@ def default_switches() -> dict[str, Any]:
 def rule_material() -> dict[str, Any]:
     """Everything that decides how the game plays, in one comparable structure."""
     from . import reply_types
-    from . import player_profiles
+    from . import player_profiles, strategy_games
     from . import advantages, auction, benchmark_scoring, challenge_bank, llm_context, model_rosters, openrouter_client, public_gate, strategy_challenge, tribe_challenge, tribes
     from . import turn_controller as tc
 
@@ -593,6 +595,11 @@ def rule_material() -> dict[str, Any]:
             sorted(player_profiles.FULL_STEPS), list(player_profiles.FULL_PREFIXES), list(player_profiles.TALK_PREFIXES),
             tc.NOTEBOOK_MAX_TOKENS,
             code_hash(tc._request_notebook, tc._store_notebook, player_profiles.clean, player_profiles.for_context, player_profiles.brief),
+        ],
+        # rules v40: read the room, once a season in the round after the merge
+        "read_the_room": [
+            strategy_games.READ_MIN_PLAYERS,
+            code_hash(strategy_games.read_the_room, strategy_games.clean_read_predictions, strategy_games.read_the_room_task, tc._is_read_the_room_round),
         ],
         "votes_and_ties": code_hash(tc._eligible_targets, tc._maybe_run_revote, tc._deadlock, tc._winner_tiebreak_key),
         "promises": code_hash(tc._record_promise, tc.promise_record),

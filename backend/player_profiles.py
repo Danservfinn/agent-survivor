@@ -60,7 +60,7 @@ FIELD_DESCRIPTION = (
 )
 
 # steps where a player sees every full profile it holds
-FULL_STEPS = {"memory_update", "round_plan", "game_plan", "immunity_choice", "fire_choice", "deadlock", "jury_questions", "jury_runoff", "tribal_council", "tribal_vote_call", "auction"}
+FULL_STEPS = {"read_the_room", "memory_update", "round_plan", "game_plan", "immunity_choice", "fire_choice", "deadlock", "jury_questions", "jury_runoff", "tribal_council", "tribal_vote_call", "auction"}
 FULL_PREFIXES = ("vote_booth_", "revote_", "jury_vote_", "finale_")
 TALK_PREFIXES = ("camp_talk_", "group_pre_challenge_", "group_post_challenge_")
 

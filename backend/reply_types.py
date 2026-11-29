@@ -113,6 +113,8 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
         obj({"feeling": TEXT, "strength": {"type": "string", "enum": ["mild", "strong"]}, "because": TEXT}),
     ),
     "pick": lambda h: INT,
+    # read the room (rules v40): each other player's predicted pick
+    "read_picks": lambda h: _map(h.get("names"), INT),
     "take": lambda h: INT,
     # the minority game (rules v35): A or B, nothing else
     "side": lambda h: {"type": "string", "enum": ["A", "B"]},

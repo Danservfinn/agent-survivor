@@ -161,3 +161,72 @@ class NotebookTest(_Db):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadTheRoomScoringTest(unittest.TestCase):
+    def test_most_exact_wins_then_the_smallest_distance_then_the_seed(self) -> None:
+        from backend import strategy_games as sg
+
+        picks = {"a": 1, "b": 5, "c": 9}
+        predictions = {
+            "a": {"b": 5, "c": 9},  # two exact
+            "b": {"a": 1, "c": 8},  # one exact, 1 off
+            "c": {"a": 2, "b": 5},  # one exact, 1 off
+        }
+        out = sg.read_the_room(picks, predictions, 16, "k")
+        self.assertEqual(out["winner"], "a")
+        self.assertEqual(out["exact"], {"a": 2, "b": 1, "c": 1})
+        self.assertEqual(out["decided_by"], "most picks predicted exactly")
+        tie = sg.read_the_room(picks, {"b": {"a": 1, "c": 8}, "c": {"a": 1, "b": 9}}, 16, "k")
+        self.assertEqual((tie["winner"], tie["decided_by"]), ("b", "the smallest total distance"))
+        drawn = sg.read_the_room(picks, {"b": {"a": 1, "c": 8}, "c": {"a": 2, "b": 5}}, 16, "k")
+        self.assertEqual(drawn["decided_by"], "a draw of lots")
+        self.assertEqual(drawn["winner"], sg.read_the_room(picks, {"b": {"a": 1, "c": 8}, "c": {"a": 2, "b": 5}}, 16, "k")["winner"])
+
+    def test_a_player_left_out_counts_as_far_off_and_no_predictions_means_nobody_immune(self) -> None:
+        from backend import strategy_games as sg
+
+        out = sg.read_the_room({"a": 1, "b": 5, "c": 9}, {"a": {"b": 5}, "b": None, "c": None}, 16, "k")
+        self.assertEqual(out["distance"]["a"], 15)  # c left out: top - 1
+        self.assertEqual(out["winner"], "a")
+        self.assertIsNone(sg.read_the_room({"a": 1}, {"a": None}, 16, "k")["winner"])
+
+    def test_predictions_are_read_by_name_and_out_of_range_numbers_dropped(self) -> None:
+        from backend import strategy_games as sg
+
+        ids = {"Oak": "agent-01", "Yew": "agent-02"}
+        got = sg.clean_read_predictions({"Oak": "4", "Yew": 99, "Nobody": 3}, 16, ids.get)
+        self.assertEqual(got, {"agent-01": 4})
+
+    def test_the_standing_ranks_by_exact_then_distance(self) -> None:
+        from backend import strategy_games as sg
+
+        shares = sg.challenge_shares("read_the_room", {"challenge": "read_the_room", "entrants": ["a", "b", "c"], "exact": {"a": 2, "b": 1, "c": 1}, "distance": {"a": 0, "b": 1, "c": 3}})
+        self.assertEqual(shares, {"a": 1.0, "b": 0.5, "c": 0.0})
+
+
+class ReadTheRoomSeasonTest(unittest.TestCase):
+    """A stubbed twelve-player season plays read the room once, in the round after the merge."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from backend.tests.test_parallel_equivalence import _play_season
+
+        cls.calls, cls.dump, _ = _play_season(parallel=True)
+
+    def test_the_round_after_the_merge_is_read_the_room_and_someone_is_immune(self) -> None:
+        results = self.dump["ChallengeResults"]
+        kinds = [row for row in results if "read_the_room" in json.dumps(row)]
+        self.assertEqual(len([r for r in results if r[3] == "read_the_room"]), 1)
+        row = next(r for r in results if r[3] == "read_the_room")
+        payload = json.loads(row[-1]) if isinstance(row[-1], str) else row[-1]
+        self.assertTrue(row[4])  # a winner
+        self.assertIn("exact", payload)
+        self.assertNotIn("read_picks", json.dumps(payload))  # predictions never in the public result
+        self.assertTrue(kinds)
+
+    def test_the_readers_saw_their_full_profiles_and_were_asked_for_every_other_player(self) -> None:
+        asks = [c for c in self.calls if '"read_picks"' in c and "read the room" in c]
+        self.assertTrue(asks)
+        self.assertTrue(all('"current_step": "read_the_room"' in c for c in asks))
+        self.assertTrue(any('"written_round"' in c for c in asks))  # full profiles, not one-line reads
