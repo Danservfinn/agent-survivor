@@ -451,7 +451,7 @@ CHANGES: list[dict[str, Any]] = [
     {
         "version": 40,
         "since": "2026-11-29T15:00",
-        "title": "Full player profiles, and a merge challenge that reads them",
+        "title": "Full player profiles, and new games that reward reading people",
         "changes": [
             "After each council every player writes a full profile of each remaining player, in place of one line under 20 words (trust, threat, last vote, debts). A profile holds: a one-line read; strengths and weaknesses with evidence; trust and threat (high, medium or low) with the reasons; allies and rivals; their goal and likely next move; the player's own record of what they did (votes, challenge results, promises kept or broken, talks); lies caught; debts; how to work them; and the endgame (would they vote for me as a juror, could they beat me in a final). Each part has a stated length.",
             "The player keeps its own record: the engine does not fill one in. A profile replaces the author's last one about that player; one left out is kept, with the round it was written.",
@@ -460,8 +460,12 @@ CHANGES: list[dict[str, Any]] = [
             "Why: Danny, 2026-11-29: the player profiles each player has on the others should be much richer. One line could not hold why a player is dangerous or how to work them.",
             "Read the room, once a season, in the first round after the merge (at least six players): each player picks a whole number from 1 to twice the number of players and predicts every other player's pick, with every full profile in view. The pick wins nothing by itself. Immunity goes to the player who predicts the most picks exactly, then the smallest total distance (a player left out counts as the range minus one off), then a draw fixed by the season seed. Picks and each player's score are public afterwards; the predictions stay private. The game that round would otherwise have been from the usual rotation.",
             "Why: Danny asked for a challenge that uses each player's notebook. A read of the table cannot be thrown the way a move can, and the profiles are the player's own notes on exactly what it has to predict.",
+            "Three word games join the tribe rotation (seven games now), with no huddle and only tribemates counting toward each other: pair up (fill three blanks; a word matching exactly one tribemate's scores 3, two or more 1), the herd (answer three questions; the tribe's strictly largest matching group scores 1 each, and a player alone while everyone else agreed loses 1), and contact (two givers per tribe each give a one-word clue to a secret word; a clue scores its tribe the share of its own tribemates who guess the word minus the share of the other tribe who do). The higher tribe average wins; a level score goes to the seed.",
+            "Share or steal joins the individual rotation after the merge (four games now): each player chooses share or steal against every other player; both share 2 each, a steal against a share 3 and 0, both steal 1 each. Most points wins immunity, then fewer steals, then the seed. Every choice is public before the vote.",
+            "The mole, once a season in the second tribe round when each tribe has at least four: the seed secretly makes one member of each tribe its mole, told to make its tribe lose the round's game without being caught. After the result every member names its suspect. A tribe whose majority names its own mole wins immunity; if both or neither do, the game's result decides. A mole nobody caught whose tribe lost is immune at that council. The moles are revealed with the result.",
+            "Why: Danny, 2026-11-29, chose games where a rich profile helps without being the point: games like Blank Slate, Herd Mentality and Contact (adapted under our own names and word lists), share or steal, and the mole.",
         ],
-        "fingerprint": "36c1bdbfb183418f",
+        "fingerprint": "0453b05786b8bbb7",
     },
 ]
 
@@ -539,7 +543,7 @@ def default_switches() -> dict[str, Any]:
 def rule_material() -> dict[str, Any]:
     """Everything that decides how the game plays, in one comparable structure."""
     from . import reply_types
-    from . import player_profiles, strategy_games
+    from . import party_games, player_profiles, strategy_games
     from . import advantages, auction, benchmark_scoring, challenge_bank, llm_context, model_rosters, openrouter_client, public_gate, strategy_challenge, tribe_challenge, tribes
     from . import turn_controller as tc
 
@@ -595,6 +599,17 @@ def rule_material() -> dict[str, Any]:
             sorted(player_profiles.FULL_STEPS), list(player_profiles.FULL_PREFIXES), list(player_profiles.TALK_PREFIXES),
             tc.NOTEBOOK_MAX_TOKENS,
             code_hash(tc._request_notebook, tc._store_notebook, player_profiles.clean, player_profiles.for_context, player_profiles.brief),
+        ],
+        # rules v40: the word games, share or steal and the mole (backend/party_games.py)
+        "party_games": [
+            party_games.PAIR_UP_CUES, party_games.HERD_QUESTIONS, party_games.CONTACT_WORDS, party_games.CUES_PER_GAME,
+            party_games.CONTACT_GIVERS, party_games.MOLE_MIN_TRIBE, {f"{a}/{b}": v for (a, b), v in party_games.PAYOFF.items()},
+            code_hash(party_games.norm_word, party_games.pair_up_points, party_games.herd_points, party_games.tribe_word_game,
+                      party_games.contact_setup, party_games.clean_clue, party_games.contact, party_games.share_or_steal,
+                      party_games.draw_moles, party_games.unmasked, party_games.mole_outcome, party_games.is_mole_round,
+                      party_games.mole_context),
+            code_hash(tc._contact_moves, tc._mole_namings, tc._store_tribe_result),
+            list(strategy_games.TRIBE_KINDS), list(strategy_games.INDIVIDUAL_KINDS), list(tc.HUDDLE_KINDS),
         ],
         # rules v40: read the room, once a season in the round after the merge
         "read_the_room": [

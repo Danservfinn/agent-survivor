@@ -321,23 +321,30 @@ class SeasonTest(unittest.TestCase):
 
     def test_all_three_tribe_games_are_played_with_no_puzzle(self) -> None:
         kinds = {r[0] for r in self.conn.execute("SELECT challenge_type FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")}
-        self.assertEqual(kinds, {"tribe_lowest_unique", "tribe_minority", "tribe_battlefields", "tribe_vault"})
-        # every tribe game opens with a huddle in each tribe
+        every = {"tribe_lowest_unique", "tribe_minority", "tribe_battlefields", "tribe_vault", "tribe_pair_up", "tribe_herd", "tribe_contact"}
+        self.assertTrue(kinds and kinds <= every, kinds)
+        self.assertEqual(len(kinds), len(list(self.conn.execute("SELECT 1 FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL"))))  # no repeats
+        # every tribe game opens with a huddle in each tribe, except the word games (rules v40)
         huddled = {r[0] for r in self.conn.execute("SELECT DISTINCT round FROM StoryEvents WHERE kind = 'tribe_huddle'")}
-        tribal = {r[0] for r in self.conn.execute("SELECT round FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL")}
+        tribal = {r[0] for r in self.conn.execute(
+            "SELECT round FROM ChallengeResults WHERE winning_tribe_id IS NOT NULL AND challenge_type NOT IN ('tribe_pair_up', 'tribe_herd', 'tribe_contact')")}
         self.assertEqual(huddled, tribal)
         # rules v39: puzzles only at the final four, for its immunity
         puzzle_rounds = {r[0] for r in self.conn.execute("SELECT DISTINCT round FROM ChallengeAttempts")}
         self.assertEqual({self._players_in(rnd) for rnd in puzzle_rounds}, {4} if puzzle_rounds else set())
         # the minority game is three sealed rounds, each move public with the result
         minority = self.conn.execute("SELECT round, result_payload FROM ChallengeResults WHERE challenge_type = 'tribe_minority'").fetchone()
-        kinds_stored = {r[0] for r in self.conn.execute("SELECT DISTINCT kind FROM TribeMoves WHERE round = ?", (minority["round"],))}
-        self.assertEqual(kinds_stored, {f"minority:{n}" for n in range(1, 6)})  # five rounds since rules v37
-        self.assertEqual(len(json.loads(minority["result_payload"])["rounds"]), 5)
+        # a game may not be drawn in a season (seven tribe games since rules v40); test_strategy_games covers each
+        if minority is not None:
+            kinds_stored = {r[0] for r in self.conn.execute("SELECT DISTINCT kind FROM TribeMoves WHERE round = ?", (minority["round"],))}
+            self.assertEqual(kinds_stored, {f"minority:{n}" for n in range(1, 6)})  # five rounds since rules v37
+            self.assertEqual(len(json.loads(minority["result_payload"])["rounds"]), 5)
         # rules v36: tribe lowest unique number, picks from 1 to twice the players
         low = self.conn.execute(
             "SELECT round, winning_tribe_id, result_payload FROM ChallengeResults WHERE challenge_type = 'tribe_lowest_unique'"
         ).fetchone()
+        if low is None:
+            return
         payload = json.loads(low["result_payload"])
         top = 2 * len(payload["entrants"])
         self.assertTrue(all(1 <= n <= top for n in payload["picks"].values()))
@@ -375,7 +382,8 @@ class SeasonTest(unittest.TestCase):
         from backend.benchmark_scoring import score_season
 
         scored = 0
-        for row in self.conn.execute("SELECT round, challenge_type, result_payload FROM ChallengeResults WHERE challenge_type NOT IN ('tribe_vault', 'individual')"):
+        # the vault and the word games (rules v40) ask for no prediction
+        for row in self.conn.execute("SELECT round, challenge_type, result_payload FROM ChallengeResults WHERE challenge_type NOT IN ('tribe_vault', 'individual', 'tribe_pair_up', 'tribe_herd', 'tribe_contact')"):
             # the final four's puzzles (rules v39) are not a game and ask for no prediction
             payload = json.loads(row["result_payload"])
             record = payload["prediction"]
@@ -476,7 +484,7 @@ class SeasonTest(unittest.TestCase):
                 self.assertEqual(row["challenge_type"], "read_the_room")
                 self.assertIsNone(row["winning_tribe_id"])
             elif row:
-                self.assertIn(row["challenge_type"], ("lowest_unique", "two_thirds", "solo_battlefields"))
+                self.assertIn(row["challenge_type"], ("lowest_unique", "two_thirds", "solo_battlefields", "share_or_steal"))
                 self.assertIsNone(row["winning_tribe_id"])
         kinds = [r[0] for r in self.conn.execute("SELECT challenge_type FROM ChallengeResults")]
         self.assertLessEqual(kinds.count("read_the_room"), 1)

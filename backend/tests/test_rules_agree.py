@@ -52,7 +52,8 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.says_one_group("there are no tribes")
 
     def test_the_three_tribe_games(self) -> None:
-        self.assertEqual(sorted(tribe_challenge.kinds()), ["battlefields", "lowest_unique", "minority", "vault"])
+        # rules v40: three word games joined the rotation
+        self.assertEqual(sorted(tribe_challenge.kinds()), ["battlefields", "contact", "herd", "lowest_unique", "minority", "pair_up", "vault"])
         self.assertEqual((tribe_challenge.POINTS, tribe_challenge.FIELDS), (12, 3))
         self.assertEqual((strategy_games.POINTS, strategy_games.FIELDS), (12, 3))
         self.says("each member splits 12 points over three fields; the tribe's move is the average; two fields win")
@@ -61,7 +62,9 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.says("every player in both tribes picks a whole number from 1 to twice the number of players; the tribe of "
                   "the player holding the lowest number nobody else picked wins")
         self.assertNotIn("the tribe closer to two thirds", self.rules)
-        self.says("Before the merge the tribes play one of four games")
+        self.says("Before the merge the tribes play one of seven games")
+        self.says("a word that matches exactly one tribemate's scores 3")
+        self.says("a clue scores its tribe the share of its own tribemates who guess the word, minus the share of the other tribe who do")
         self.assertEqual(strategy_games.MINORITY_ROUNDS, 5)  # rules v37: five rounds, three before
         self.says("the minority game (5 rounds of A or B; the side fewer players pick scores, and a level round goes to "
                   "a draw that picks the side that scores")
@@ -78,7 +81,14 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.assertNotIn("puzzle solved", self.rules)
 
     def test_the_three_individual_games(self) -> None:
-        self.assertEqual(sorted(strategy_games.INDIVIDUAL_KINDS), ["lowest_unique", "solo_battlefields", "two_thirds"])
+        self.assertEqual(sorted(strategy_games.INDIVIDUAL_KINDS), ["lowest_unique", "share_or_steal", "solo_battlefields", "two_thirds"])
+        from backend import party_games
+
+        self.assertEqual(party_games.PAYOFF[("share", "share")], (2, 2))
+        self.assertEqual(party_games.PAYOFF[("steal", "share")], (3, 0))
+        self.assertEqual(party_games.PAYOFF[("steal", "steal")], (1, 1))
+        self.says("both share 2 each, a steal against a share 3 and 0, both steal 1 each")
+        self.says(f"each tribe at least {party_games.MOLE_MIN_TRIBE}), each tribe has a secret mole")
         self.says("lowest unique number (each player picks a whole number from 1 to twice the number of players")
         self.says("guess two thirds of the average (closest wins)")
         self.says(f"battlefields (your split of {strategy_games.POINTS} points is matched against every other player's; most matches won wins)")

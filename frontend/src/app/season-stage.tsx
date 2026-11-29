@@ -14,6 +14,10 @@ const GAME_WORDS: Record<string, string> = {
   tribe_lowest_unique: "lowest unique number, the tribe holding the lowest number one player picked wins",
   tribe_minority: "the minority game, rounds of A or B",
   tribe_vault: "the vault, each player holds a clue to a secret code and the closer tribe guess wins",
+  tribe_pair_up: "pair up, fill the blanks and match exactly one tribemate",
+  tribe_herd: "the herd, answer with your tribe's largest group",
+  tribe_contact: "contact, clues your tribe gets and the other tribe does not",
+  share_or_steal: "share or steal, against every other player",
 };
 
 /* ---------------------------------------------------------------- data */

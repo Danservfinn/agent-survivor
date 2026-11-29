@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from .database import row_to_dict
-from . import fire, player_profiles, strategy_games, tribes
+from . import fire, party_games, player_profiles, strategy_games, tribes
 from .advantages import receipt_id
 from .careers import cast_records
 from .strategy_challenge import rules_line as strategy_rules_line, strategy_challenges_enabled
@@ -329,6 +329,8 @@ def build_agent_episode_context(
             ),
         },
     }
+    # the mole round (rules v40): the rule for everyone, the secret role for the mole
+    context |= party_games.mole_context(conn, actor_id, round_number, current_step)
     context = _fit_budget(context, protected_private=len(static_private_memory) + len(alliance_memory))
     # the player's own profiles of the others (rules v40), outside the budget:
     # a richer profile never pushes the season's events out of view
@@ -760,6 +762,10 @@ _GAME_NAMES = {
     "two_thirds": "guess two thirds of the average (closest pick wins)",
     "solo_battlefields": "battlefields (each split against every other; most matches won wins)",
     "read_the_room": "read the room (each predicts every other player's pick; most read exactly wins)",
+    "share_or_steal": "share or steal (against every other player; most points wins)",
+    "tribe_pair_up": "tribe pair up (fill blanks; match exactly one tribemate for 3)",
+    "tribe_herd": "tribe herd (answer with your tribe's largest group)",
+    "tribe_contact": "tribe contact (clues your tribe gets and the other tribe does not)",
     "tribe_two_thirds": "tribe guess two thirds of the average (the tribe closer on average wins)",
     "tribe_lowest_unique": "tribe lowest unique number (the tribe holding the lowest number one player picked wins)",
     "tribe_minority": "tribe minority game (A or B; the side fewer pick scores; higher share wins)",

@@ -70,8 +70,8 @@ from typing import Any
 from .reply_types import numbers_from_text
 from .tribes import EMBER, TIDE, TRIBES
 
-INDIVIDUAL_KINDS = ("lowest_unique", "two_thirds", "solo_battlefields")
-TRIBE_KINDS = ("battlefields", "lowest_unique", "minority", "vault")
+INDIVIDUAL_KINDS = ("lowest_unique", "two_thirds", "solo_battlefields", "share_or_steal")  # share or steal: rules v40
+TRIBE_KINDS = ("battlefields", "lowest_unique", "minority", "vault", "pair_up", "herd", "contact")  # the word games: rules v40 (backend/party_games.py)
 
 GUESS_TOP = 100
 TARGET_SHARE = 2 / 3
@@ -629,11 +629,14 @@ SIDE_FIELDS = {
 
 def rules_lines() -> list[str]:
     """The challenge rules as the players read them in GAME_RULES."""
+    from .party_games import rules_lines as party_rules
+
     return [
         "Every challenge is a game against the other players, scored by code; there are no puzzles (only the final four uses them, for its immunity challenge and the fire). Every move is "
         "sealed, and every move is public once the result is read. You may talk a game over beforehand; nothing "
         "binds anyone to what was said.",
-        "Before the merge the tribes play one of four games, in an order fixed by the season seed: three "
+        "Before the merge the tribes play one of seven games, in an order fixed by the season seed (the last three, "
+        "the word games, are described below): three "
         f"battlefields (each member splits {POINTS} points over three fields; the tribe's move is the average; two "
         "fields win), lowest unique number (every player in both tribes picks a whole number from 1 to twice the "
         "number of players; the tribe of the player holding the lowest number nobody else picked wins, so tribemates "
@@ -644,16 +647,17 @@ def rules_lines() -> list[str]:
         "back or lie about in the huddle; each player guesses, the tribe's guess is the median of its members' "
         "guesses, and the closer tribe wins; the code, every clue and every guess are public afterwards). The tribe "
         "that loses goes to council.",
-        "After the merge each player plays for individual immunity, in one of three games in an order fixed by the "
+        "After the merge each player plays for individual immunity, in one of four games in an order fixed by the "
         "season seed: lowest unique number (each player picks a whole number from 1 to twice the number of players, "
         "and the lowest number picked by exactly one player wins immunity; if none is unique, nobody is immune), "
         "guess two thirds of the average (closest wins), and battlefields (your split of "
-        f"{POINTS} points is matched against every other player's; most matches won wins). Once a season, in the "
+        f"{POINTS} points is matched against every other player's; most matches won wins), and share or steal (below). Once a season, in the "
         f"merge round with at least {READ_MIN_PLAYERS} players, the game is read the room: each player picks a whole number "
         "from 1 to twice the number of players and predicts every other player's pick; the pick wins nothing, and "
         "immunity goes to whoever predicts the most picks exactly (then the smallest total distance).",
         "A tie that a game's own rule does not break goes to a draw fixed by the season seed. A move that breaks a "
         "game's rules does not play.",
+        *party_rules(),
         "With each sealed move you also predict what the table will do (the average pick, the winning number, the "
         "average split or the other tribe's move, how many pick A). A prediction stays private for good and changes "
         "nothing in the game; how close it comes is scored on your record.",
@@ -688,6 +692,19 @@ def challenge_shares(challenge_type: str, payload: dict[str, Any]) -> dict[str, 
     kind = payload.get("challenge") or challenge_type
     if kind in ("two_thirds", "tribe_two_thirds", "vault", "tribe_vault"):
         keys = {aid: -d for aid, d in (payload.get("distance") or {}).items()}
+    elif kind in ("tribe_pair_up", "tribe_herd", "pair_up", "herd"):
+        keys = dict(payload.get("points") or {})
+    elif kind in ("tribe_contact", "contact"):
+        # a guesser by the own tribe's words it got; a giver also by its clue's score
+        for clue in payload.get("clues") or []:
+            for aid in clue.get("right") or []:
+                if payload.get("tribe_of", {}).get(aid) == clue["tribe"]:
+                    keys[aid] = keys.get(aid, 0) + 1
+            keys[clue["giver"]] = keys.get(clue["giver"], 0) + float(clue.get("score") or 0) * 2
+        keys = {aid: keys.get(aid, 0) for aid in entrants}
+    elif kind == "share_or_steal":
+        steals = payload.get("steals") or {}
+        keys = {aid: (p, -steals.get(aid, 0)) for aid, p in (payload.get("points") or {}).items()}
     elif kind == READ_THE_ROOM:
         distance = payload.get("distance") or {}
         keys = {aid: (n, -distance.get(aid, 0)) for aid, n in (payload.get("exact") or {}).items()}

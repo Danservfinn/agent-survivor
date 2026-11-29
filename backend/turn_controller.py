@@ -21,7 +21,7 @@ from .database import (
     row_to_dict,
     seed_demo,
 )
-from . import fire, player_profiles, strategy_games, tribe_challenge, tribes
+from . import fire, party_games, player_profiles, strategy_games, tribe_challenge, tribes
 from .strategy_challenge import LOWEST_UNIQUE, PICK_FIELDS, clean_pick, highest_pick, is_strategy_round, lowest_unique_winner, pick_task
 from .auction import ITEMS as AUCTION_ITEMS, auction_due, bids_json, clean_bids, extra_votes_for_round, holds as holds_advantage, tokens as auction_tokens, winners as auction_winners
 from .advantages import find_talk, line_stamps, overheard_text, receipts_for, spy_caught, with_stamps
@@ -3689,13 +3689,21 @@ def _strategy_result_event(conn, round_number: int, turn_id: int, result: dict[s
 # average until then, kept for replays) and the minority game (battlefields
 # keeps its own code below). Sealed moves go to TribeMoves, kind = the game
 # (minority: one kind per round, "minority:1" and so on).
-GAME_TYPES = {"two_thirds", "solo_battlefields", "read_the_room", "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority", "tribe_vault"}
-TRIBE_GAME_KINDS = ("two_thirds", "lowest_unique", "minority", "vault")
-HUDDLE_KINDS = ("relay", "battlefields", *TRIBE_GAME_KINDS)
+GAME_TYPES = {
+    "two_thirds", "solo_battlefields", "read_the_room", "share_or_steal",
+    "tribe_two_thirds", "tribe_lowest_unique", "tribe_minority", "tribe_vault", "tribe_pair_up", "tribe_herd", "tribe_contact",
+}
+TRIBE_GAME_KINDS = ("two_thirds", "lowest_unique", "minority", "vault", *party_games.WORD_GAMES)
+# the word games (rules v40) have no huddle: talking first would spoil them
+HUDDLE_KINDS = ("relay", "battlefields", "two_thirds", "lowest_unique", "minority", "vault")
 GAME_TITLES = {
     "two_thirds": "Two Thirds of the Average",
     "solo_battlefields": "Battlefields",
     "read_the_room": "Read the Room",
+    "share_or_steal": "Share or Steal",
+    "tribe_pair_up": "Pair Up",
+    "tribe_herd": "The Herd",
+    "tribe_contact": "Contact",
     "tribe_two_thirds": "Two Thirds of the Average",
     "tribe_lowest_unique": "Lowest Unique Number",
     "tribe_minority": "The Minority Game",
@@ -3865,6 +3873,36 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
             predict=("expect", lambda raw: strategy_games.clean_number(raw, 1, top),
                      lambda index, agent: float(1 + (index + round_number) % 6)),
         )
+    if kind in (party_games.PAIR_UP, party_games.HERD):
+        cues = party_games.draw_cues(kind, _season_seed(), round_number)
+        task = party_games.pair_up_task(cues) if kind == party_games.PAIR_UP else party_games.herd_task(cues)
+        return _sealed_moves(
+            conn, round_number, kind, players, task,
+            {"words": f"a list of {len(cues)} answers, one per cue in order, each one word or a short name", "why": "one private sentence: whose mind you followed"},
+            "words", party_games.clean_answers,
+            lambda index, agent: [f"w{(index + i + round_number) % 3}" for i in range(len(cues))],
+            step=kind, max_tokens=600,
+        )
+    if kind == party_games.CONTACT:
+        return _contact_moves(conn, round_number, players)
+    if kind == party_games.SHARE_OR_STEAL:
+        names = {agent["agent_id"]: agent["pseudonym"] for agent in players}
+        return _sealed_moves(
+            conn, round_number, party_games.SHARE_OR_STEAL, players, party_games.share_or_steal_task(len(players)),
+            {
+                "choices": "object: each other player's name -> share or steal",
+                "expect": "your prediction: how many players will share with you, a whole number",
+                "why": "one private sentence: why",
+            },
+            "choices", lambda raw: party_games.clean_choices(raw, lambda name: _resolve_player(conn, name)),
+            lambda index, agent: {aid: party_games.STEAL if (index + j + round_number) % 3 == 0 else party_games.SHARE
+                                  for j, aid in enumerate(sorted(names)) if aid != agent["agent_id"]},
+            predict=("expect", lambda raw: strategy_games.clean_number(raw, 0, len(players) - 1),
+                     lambda index, agent: float((index + round_number) % len(players))),
+            step=party_games.SHARE_OR_STEAL,
+            schema_hints=lambda agent: {"names": sorted(name for aid, name in names.items() if aid != agent["agent_id"])},
+            max_tokens=900,
+        )
     if kind == strategy_games.READ_THE_ROOM:
         top = strategy_games.lowest_top(len(players))
         names = {agent["agent_id"]: agent["pseudonym"] for agent in players}
@@ -3918,6 +3956,83 @@ def _game_moves(conn, round_number: int, kind: str, tribal: bool) -> dict[str, A
     raise ValueError(f"unknown game {kind}")
 
 
+def _contact_moves(conn, round_number: int, players: list[dict[str, Any]]) -> dict[str, Any]:
+    """Contact (rules v40): the givers' clues, then every other player's guesses.
+    Returns {"setups": [...with each clue], "guesses": {agent_id: {clue number: word}}}."""
+    tribe_of = {agent["agent_id"]: tribes.tribe_of(conn, agent["agent_id"]) for agent in players}
+    members = {tribe: [aid for aid, t in tribe_of.items() if t == tribe] for tribe in tribes.TRIBES}
+    setups = party_games.contact_setup(members, _season_seed(), round_number)
+    by_giver = {setup["giver"]: setup for setup in setups}
+    givers = [agent for agent in players if agent["agent_id"] in by_giver]
+    clues = _sealed_moves(
+        conn, round_number, "contact:clues", givers,
+        lambda agent: party_games.contact_giver_task(by_giver[agent["agent_id"]]["word"]),
+        {"clue": "your one-word clue", "why": "one private sentence: why your tribe will get it and the other will not"},
+        "clue", party_games.norm_word,
+        lambda index, agent: f"c{index}", step=party_games.CONTACT, max_tokens=500,
+    )
+    for setup in setups:
+        setup["clue"] = party_games.clean_clue(clues.get(setup["giver"]), setup["word"])
+    listed = [(index, _agent_name(conn, setup["giver"]), setup["clue"], setup["tribe"]) for index, setup in enumerate(setups) if setup["clue"]]
+
+    def theirs(agent: dict[str, Any]) -> list[tuple[int, str, str, str]]:
+        return [item for item in listed if setups[item[0]]["giver"] != agent["agent_id"]]
+
+    guesses = _sealed_moves(
+        conn, round_number, "contact:guesses", players,
+        lambda agent: party_games.contact_guess_task(theirs(agent)),
+        {"guesses": "object: clue number -> your guess for that secret word, one word", "why": "one private sentence: how you read the clues"},
+        "guesses",
+        lambda raw: {str(k): party_games.norm_word(v) for k, v in raw.items()} if isinstance(raw, dict) else None,
+        lambda index, agent: {str(item[0]): setups[item[0]]["word"] if (index + item[0]) % 3 == 0 else "x" for item in theirs(agent)},
+        step=party_games.CONTACT,
+        schema_hints=lambda agent: {"clues": [str(item[0]) for item in theirs(agent)]},
+        max_tokens=600,
+    )
+    return {"setups": setups, "guesses": guesses}
+
+
+def _is_mole_round(conn, round_number: int) -> bool:
+    return party_games.is_mole_round(conn, round_number)
+
+
+def _mole_namings(conn, round_number: int, payload: dict[str, Any]) -> dict[str, dict[str, str | None]]:
+    """Every tribe member names its suspect after the result (rules v40): {tribe: {agent_id: named id}}."""
+    board = "; ".join(f"{_agent_name(conn, row['agent_id'])} ({row.get('tribe')}): {row['move']}, {row['result']}" for row in payload.get("board") or [])
+    board = f"{payload.get('headline') or ''}. Moves: {board}." if board else str(payload.get("headline") or "")
+    players = [agent for agent in _active_agent_rows(conn) if tribes.tribe_of(conn, agent["agent_id"])]
+    mates = {agent["agent_id"]: [m for m in tribes.members(conn, tribes.tribe_of(conn, agent["agent_id"])) if m != agent["agent_id"]] for agent in players}
+    named = _sealed_moves(
+        conn, round_number, "mole_naming", players, party_games.mole_naming_task(board),
+        {"mole": "the tribemate you think was the mole: one of the ids allowed", "why": "one private sentence: your evidence"},
+        "mole", lambda raw: _resolve_player(conn, raw),
+        lambda index, agent: mates[agent["agent_id"]][(index + round_number) % len(mates[agent["agent_id"]])] if mates[agent["agent_id"]] else None,
+        step="mole_naming",
+        schema_hints=lambda agent: {"names": mates[agent["agent_id"]]},
+        max_tokens=500,
+    )
+    out: dict[str, dict[str, str | None]] = {tribe: {} for tribe in tribes.TRIBES}
+    for aid, suspect in named.items():
+        tribe = tribes.tribe_of(conn, aid)
+        out.setdefault(tribe, {})[aid] = suspect if suspect in mates.get(aid, []) else None
+    return out
+
+
+def _mole_line(conn, payload: dict[str, Any]) -> str:
+    mole = payload.get("mole") or {}
+    if not mole:
+        return ""
+    parts = []
+    for tribe, aid in (mole.get("moles") or {}).items():
+        namings = (mole.get("namings") or {}).get(tribe) or {}
+        hits = sum(1 for named in namings.values() if named == aid)
+        parts.append(f"{tribe}'s mole was {_agent_name(conn, aid)}, named by {hits} of {len(namings)}{' (caught)' if (mole.get('caught') or {}).get(tribe) else ''}")
+    line = " The moles: " + "; ".join(parts) + "."
+    if mole.get("immune_mole"):
+        line += f" {_agent_name(conn, mole['immune_mole'])} was not caught and is immune at tonight's council."
+    return line
+
+
 def _game_intro_stakes(conn, round_number: int, kind: str, tribal: bool) -> str:
     players = len(_game_players(conn, tribal))
 
@@ -3935,6 +4050,18 @@ def _game_intro_stakes(conn, round_number: int, kind: str, tribal: bool) -> str:
         return public(strategy_games.solo_battlefields_task(players))
     if kind == strategy_games.READ_THE_ROOM:
         return strategy_games.read_the_room_task(players)
+    if kind == party_games.SHARE_OR_STEAL:
+        return party_games.share_or_steal_task(players)
+    if kind == party_games.PAIR_UP:
+        return party_games.pair_up_task(party_games.draw_cues(kind, _season_seed(), round_number))
+    if kind == party_games.HERD:
+        return party_games.herd_task(party_games.draw_cues(kind, _season_seed(), round_number))
+    if kind == party_games.CONTACT:
+        return (
+            "Tribe challenge, contact: two clue givers in each tribe each hold a secret word and give one public "
+            "one-word clue; then every other player guesses each word. A clue scores its tribe the share of its own "
+            "tribemates who guess it, minus the share of the other tribe who do."
+        )
     return public(strategy_games.minority_task(players, 1, []).split("\n")[0]).replace(
         f", round 1 of {strategy_games.MINORITY_ROUNDS}", f", {strategy_games.MINORITY_ROUNDS} rounds"
     )
@@ -4032,6 +4159,26 @@ def _game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
         headline = f"target {outcome['target']}, two thirds of the average pick {mean}" if usable else "no usable pick"
         prompt = strategy_games.two_thirds_task(len(entrants), False)
         prediction = _number_prediction_record(conn, round_number, "two_thirds", mean)
+    elif kind == party_games.SHARE_OR_STEAL:
+        outcome = party_games.share_or_steal(usable, seed_key)
+        scores = {aid: f"{outcome['points'][aid]} points, {outcome['steals'][aid]} steals" for aid in outcome["points"]}
+        headline = f"{len(outcome['pairs'])} pairs played"
+        prompt = party_games.share_or_steal_task(len(entrants))
+        received = {aid: 0 for aid in outcome["points"]}
+        for pair in outcome["pairs"]:
+            received[pair["b"]] += pair["a_choice"] == party_games.SHARE
+            received[pair["a"]] += pair["b_choice"] == party_games.SHARE
+        asked = _predictions(conn, round_number, party_games.SHARE_OR_STEAL)
+        prediction = strategy_games.prediction_record(
+            list(asked), {aid: abs(float(p) - received[aid]) for aid, p in asked.items() if p is not None and aid in received}, received or None
+        )
+        names = {aid: _agent_name(conn, aid) for aid in moves}
+        moves = {
+            aid: ("shares with " + (", ".join(names[b] for b, c in sorted((move or {}).items()) if c == party_games.SHARE) or "nobody")
+                  + "; steals from " + (", ".join(names[b] for b, c in sorted((move or {}).items()) if c == party_games.STEAL) or "nobody"))
+            if move else None
+            for aid, move in moves.items()
+        }
     elif kind == strategy_games.READ_THE_ROOM:
         top = strategy_games.lowest_top(len(entrants))
         asked = _predictions(conn, round_number, strategy_games.READ_THE_ROOM)
@@ -4118,6 +4265,34 @@ def _tribe_game_result(conn, round_number: int, kind: str) -> dict[str, Any]:
             for tribe in tribes.TRIBES
         )
         prompt = strategy_games.vault_rules(len(moves))
+    elif kind in (party_games.PAIR_UP, party_games.HERD):
+        cues = party_games.draw_cues(kind, _season_seed(), round_number)
+        outcome = {**party_games.tribe_word_game(kind, moves, tribe_of, seed_key), "cues": cues}
+        scores = {aid: f"{outcome['points'][aid]} points" for aid in moves if moves[aid]}
+        average = outcome["tribe_average"]
+        headline = "cues: " + "; ".join(cues) + ". " + "; ".join(
+            f"{tribe} averaged {average[tribe]:g}" if average[tribe] is not None else f"{tribe} gave no answers" for tribe in tribes.TRIBES
+        )
+        prompt = party_games.pair_up_task(cues) if kind == party_games.PAIR_UP else party_games.herd_task(cues)
+        moves = {aid: " / ".join(word or "-" for word in move) if move else None for aid, move in moves.items()}
+    elif kind == party_games.CONTACT:
+        setups, guesses = moves["setups"], moves["guesses"]
+        tribe_of = {aid: tribes.tribe_of(conn, aid) for aid in guesses}
+        outcome = {**party_games.contact(setups, guesses, tribe_of, seed_key), "tribe_of": tribe_of}
+        givers = {setup["giver"]: setup for setup in setups}
+        right_by = {aid: sum(1 for clue in outcome["clues"] if aid in clue["right"]) for aid in guesses}
+        clue_score = {c["giver"]: c["score"] for c in outcome["clues"]}
+        scores = {aid: (f"clue scored {clue_score[aid]:g}; " if aid in givers else "") + f"{right_by[aid]} words guessed" for aid in guesses}
+        headline = "; ".join(
+            f"{_agent_name(conn, c['giver'])} ({c['tribe']}) had \"{c['word']}\", clue \"{c['clue'] or 'none usable'}\": {round(100 * c['own_share'])}% of {c['tribe']} and {round(100 * c['other_share'])}% of the other tribe got it"
+            for c in outcome["clues"]
+        )
+        prompt = "contact"
+        moves = {
+            aid: ((f"clue \"{givers[aid]['clue']}\" for {givers[aid]['word']}; " if aid in givers else "")
+                  + "guessed " + (", ".join(f"{k}: {v}" for k, v in sorted((guesses.get(aid) or {}).items())) or "nothing"))
+            for aid in guesses
+        }
     elif kind == "lowest_unique":
         usable = {aid: move for aid, move in moves.items() if move is not None}
         outcome = strategy_games.tribe_lowest_unique(usable, tribe_of, seed_key)
@@ -4192,9 +4367,11 @@ def _game_result_line(conn, result: dict[str, Any]) -> str:
             share = payload.get("tribe_share") or {}
             pct = {tribe: f"{round(100 * share[tribe])}%" if share.get(tribe) is not None else "no picks" for tribe in tribes.TRIBES}
             score = f"share of minority picks {won} {pct[won]}, {lost} {pct[lost]}; {payload.get('headline')}"
+        if kind in ("tribe_pair_up", "tribe_herd", "tribe_contact"):
+            score = str(payload.get("headline"))
         return (
             f"{won} wins immunity ({score}; decided by {payload.get('decided_by')}). {lost} goes to tribal council and "
-            f"votes one of its own out. Moves: {board}."
+            f"votes one of its own out. Moves: {board}.{_mole_line(conn, payload)}"
         )
     winner = result.get("winning_agent_id")
     if not winner:
@@ -4628,18 +4805,34 @@ def _relay_attempts(conn, round_number: int) -> None:
 
 def _store_tribe_result(conn, round_number: int, challenge_type: str, puzzle_id: str, winner: str, payload: dict[str, Any]) -> dict[str, Any]:
     conn.execute("UPDATE Agents SET has_immunity = 0 WHERE status = 'active'")  # no individual immunity before the merge
+    immune: list[str] = []
+    if _is_mole_round(conn, round_number):
+        # rules v40: the mole round. The game's result stands only if both tribes or
+        # neither name their own mole; an uncaught mole whose tribe lost is immune.
+        moles = party_games.moles_for(conn, round_number)
+        namings = _mole_namings(conn, round_number, payload)
+        outcome = party_games.mole_outcome(winner, moles, namings)
+        payload = {
+            **payload, "game_winner": winner, "game_decided_by": payload.get("decided_by"), "decided_by": outcome["decided_by"],
+            "mole": {"moles": moles, "namings": namings, "caught": outcome["caught"], "immune_mole": outcome["immune_mole"]},
+        }
+        winner = outcome["winner"]
+        if outcome["immune_mole"]:
+            conn.execute("UPDATE Agents SET has_immunity = 1 WHERE agent_id = ?", (outcome["immune_mole"],))
+            immune = [outcome["immune_mole"]]
     cursor = conn.execute(
         """
         INSERT INTO ChallengeResults (
             round, puzzle_id, challenge_type, winning_agent_id, winning_tribe_id,
             immunity_agent_ids, status, result_payload
-        ) VALUES (?, ?, ?, NULL, ?, '[]', ?, ?)
+        ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
         """,
         (
             round_number,
             puzzle_id,
             challenge_type,
             winner,
+            json_dumps(immune),
             live_llm_provider() if should_use_live_llm() else "deterministic",
             json_dumps({**payload, "winning_tribe": winner, "losing_tribe": tribes.other_tribe(winner), "scores": {}}),
         ),
@@ -4712,6 +4905,10 @@ def _battle_result(conn, round_number: int) -> dict[str, Any]:
 
 
 def _tribe_result_line(conn, result: dict[str, Any]) -> str:
+    return _tribe_result_line_base(conn, result) + _mole_line(conn, result.get("result_payload") or {})
+
+
+def _tribe_result_line_base(conn, result: dict[str, Any]) -> str:
     payload = result.get("result_payload") or {}
     won, lost = payload["winning_tribe"], payload["losing_tribe"]
     if payload.get("challenge") == "relay":

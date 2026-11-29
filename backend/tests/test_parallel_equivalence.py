@@ -159,6 +159,12 @@ class _Stub:
             "bid_vote_peek": (h >> 10) % 3,
             # strategy rounds: a sealed number (some collide, so some rounds have no winner)
             "pick": 1 + h % 6,
+            # rules v40 party games: words that sometimes match, clues, guesses, choices, a suspect
+            "words": [f"w{chr(97 + (h >> i) % 3)}" for i in range(3)],
+            "clue": ("river", "light", "metal", "sound")[h % 4],
+            "guesses": {k: ("bridge", "candle", "garden", "x")[(h >> i) % 4] for i, k in enumerate((kwargs.get("schema_hints") or {}).get("clues") or [])},
+            "choices": {name: ("share", "steal", "share")[(h >> i) % 3] for i, name in enumerate((kwargs.get("schema_hints") or {}).get("names") or [])},
+            "mole": ((kwargs.get("schema_hints") or {}).get("names") or [None])[h % max(1, len((kwargs.get("schema_hints") or {}).get("names") or [None]))],
             # read the room (rules v40): a predicted pick for each other player, some right
             "read_picks": {name: 1 + (h >> i) % 6 for i, name in enumerate((kwargs.get("schema_hints") or {}).get("names") or [])},
             # rules v37: a prediction with each sealed move (now and then unreadable)
@@ -268,7 +274,8 @@ class ParallelEquivalenceTest(unittest.TestCase):
         self.assertTrue(sequential_dump["IdolSearches"])
         self.assertTrue(sequential_dump["AuctionBids"])
         self.assertTrue(sequential_dump["Advantages"])
-        self.assertTrue(sequential_dump["StrategyPicks"])
+        # sealed strategy moves (lowest unique picks, or the other games' moves since the v40 rotation)
+        self.assertTrue(sequential_dump["StrategyPicks"] or sequential_dump["TribeMoves"])
         self.assertTrue(sequential_dump["MovePredictions"])
         self.assertTrue(any('"stamped"' in str(cell) for row in sequential_dump["StoryEvents"] for cell in row))
         # group talks of three or more happened (column 5 is target_size, the talk's size)

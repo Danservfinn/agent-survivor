@@ -16,7 +16,8 @@ class ScheduleTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(sg.puzzles_enabled())
             # rules v36: lowest unique number replaced tribe two thirds of the average; v37: the vault
-            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "lowest_unique", "minority", "vault"))
+            # rules v40: the word games
+            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "lowest_unique", "minority", "vault", "pair_up", "herd", "contact"))
         with patch.dict(os.environ, {"SURVIVOR_PUZZLES": "1"}, clear=True):
             self.assertTrue(sg.puzzles_enabled())
             self.assertEqual(tribe_challenge.kinds(), tribe_challenge.KINDS)
@@ -24,10 +25,11 @@ class ScheduleTest(unittest.TestCase):
             self.assertTrue(sg.puzzles_enabled())
 
     def test_each_individual_game_comes_round_in_a_seeded_order(self) -> None:
-        kinds = [sg.individual_kind(7, rn, 1) for rn in range(5, 11)]
-        self.assertEqual(set(kinds[:3]), set(sg.INDIVIDUAL_KINDS))
-        self.assertEqual(kinds[:3], kinds[3:])
-        self.assertEqual(kinds, [sg.individual_kind(7, rn, 1) for rn in range(5, 11)])
+        n = len(sg.INDIVIDUAL_KINDS)
+        kinds = [sg.individual_kind(7, rn, 1) for rn in range(5, 5 + 2 * n)]
+        self.assertEqual(set(kinds[:n]), set(sg.INDIVIDUAL_KINDS))
+        self.assertEqual(kinds[:n], kinds[n:])
+        self.assertEqual(kinds, [sg.individual_kind(7, rn, 1) for rn in range(5, 5 + 2 * n)])
 
     def test_no_puzzle_rule_is_left_for_the_players(self) -> None:
         from backend import llm_context

@@ -1,0 +1,166 @@
+"""Pair up, the herd, contact, share or steal and the mole (rules v40)."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import database, party_games as pg, strategy_games
+from backend import turn_controller as tc
+from backend.tribes import EMBER, TIDE
+
+
+class WordsTest(unittest.TestCase):
+    def test_answers_are_matched_loosely_but_fairly(self) -> None:
+        self.assertEqual(pg.norm_word("The Berries!"), "berry")
+        self.assertEqual(pg.norm_word("apples"), "apple")
+        self.assertEqual(pg.norm_word("Boxes"), "box")
+        self.assertEqual(pg.norm_word("glass"), "glass")
+        self.assertEqual(pg.norm_word("ice cream"), "ice cream")
+        self.assertIsNone(pg.norm_word("  "))
+        self.assertEqual(pg.clean_answers(["Snow", "fire", None]), ["snow", "fire", None])
+        self.assertIsNone(pg.clean_answers(["one", "two"]))
+
+    def test_pair_up_pays_for_one_match_most(self) -> None:
+        self.assertEqual(pg.pair_up_points({"a": "snow", "b": "snow", "c": "ice", "d": "ice", "e": "ice", "f": None}),
+                         {"a": 3, "b": 3, "c": 1, "d": 1, "e": 1, "f": 0})
+
+    def test_the_herd_scores_the_largest_group_and_punishes_one_lone_answer(self) -> None:
+        self.assertEqual(pg.herd_points({"a": "apple", "b": "apple", "c": "apple", "d": "pear"}), {"a": 1, "b": 1, "c": 1, "d": -1})
+        self.assertEqual(pg.herd_points({"a": "apple", "b": "apple", "c": "pear", "d": "pear"}), {"a": 0, "b": 0, "c": 0, "d": 0})
+        self.assertEqual(pg.herd_points({"a": "apple", "b": "apple", "c": "pear", "d": "fig"})["c"], 0)  # two alone: no penalty
+
+    def test_a_tribe_word_game_compares_averages_per_member(self) -> None:
+        answers = {"e1": ["a", "x", "y"], "e2": ["a", "x", "z"], "t1": ["b", "q", "r"], "t2": ["c", "q", "s"], "t3": ["d", "w", "t"]}
+        tribe_of = {"e1": EMBER, "e2": EMBER, "t1": TIDE, "t2": TIDE, "t3": TIDE}
+        out = pg.tribe_word_game(pg.PAIR_UP, answers, tribe_of, "k")
+        self.assertEqual(out["points"]["e1"], 6)  # two cues matched with its one tribemate
+        self.assertEqual(out["winner"], EMBER)
+
+    def test_cues_are_fixed_by_the_seed(self) -> None:
+        self.assertEqual(pg.draw_cues(pg.HERD, 5, 2), pg.draw_cues(pg.HERD, 5, 2))
+        self.assertEqual(len(pg.draw_cues(pg.PAIR_UP, 5, 2)), pg.CUES_PER_GAME)
+
+
+class ContactTest(unittest.TestCase):
+    def test_a_clue_cannot_give_the_word_away(self) -> None:
+        self.assertIsNone(pg.clean_clue("bridges", "bridge"))
+        self.assertIsNone(pg.clean_clue("drawbridge", "bridge"))
+        self.assertIsNone(pg.clean_clue("two words", "bridge"))
+        self.assertEqual(pg.clean_clue("River", "bridge"), "river")
+
+    def test_a_clue_scores_own_tribe_share_minus_the_other_tribes(self) -> None:
+        tribe_of = {"e1": EMBER, "e2": EMBER, "e3": EMBER, "t1": TIDE, "t2": TIDE}
+        setups = [{"tribe": EMBER, "giver": "e1", "word": "bridge", "clue": "river"}]
+        guesses = {"e2": {"0": "bridge"}, "e3": {"0": "boat"}, "t1": {"0": "bridges"}, "t2": {"0": "dam"}}
+        out = pg.contact(setups, guesses, tribe_of, "k")
+        self.assertEqual(out["clues"][0]["own_share"], 0.5)
+        self.assertEqual(out["clues"][0]["other_share"], 0.5)
+        self.assertEqual(out["tribe_score"][EMBER], 0.0)
+
+    def test_givers_are_drawn_per_tribe_never_the_whole_tribe(self) -> None:
+        setups = pg.contact_setup({EMBER: ["a", "b"], TIDE: ["c", "d", "e"]}, 3, 2)
+        self.assertEqual(sum(1 for s in setups if s["tribe"] == EMBER), 1)  # one must be left to guess
+        self.assertEqual(sum(1 for s in setups if s["tribe"] == TIDE), 2)
+        self.assertEqual(len({s["word"] for s in setups}), len(setups))
+
+
+class ShareOrStealTest(unittest.TestCase):
+    def test_the_payoffs_and_the_tie_rule(self) -> None:
+        out = pg.share_or_steal({"a": {"b": "steal", "c": "share"}, "b": {"a": "share", "c": "share"}, "c": {"a": "steal", "b": "share"}}, "k")
+        self.assertEqual(out["points"], {"a": 3, "b": 2, "c": 5})
+        self.assertEqual(out["winner"], "c")
+        tie = pg.share_or_steal({"a": {"b": "share"}, "b": {"a": "share"}}, "k")
+        self.assertEqual(tie["decided_by"], "a draw of lots")
+        fewer = pg.share_or_steal({
+            "a": {"b": "share", "c": "share", "d": "share"}, "b": {"a": "share", "c": "share", "d": "share"},
+            "c": {"a": "share", "b": "share", "d": "steal"}, "d": {"a": "share", "b": "steal", "c": "steal"},
+        }, "k")
+        self.assertEqual((fewer["points"]["a"], fewer["points"]["d"]), (6, 6))
+        self.assertEqual((fewer["winner"], fewer["decided_by"]), ("a", "fewer steals"))
+        self.assertEqual(pg.share_or_steal({"a": {"b": "steal"}, "b": None}, "k")["points"], {"a": 0})  # b did not play
+
+    def test_standings(self) -> None:
+        shares = strategy_games.challenge_shares("share_or_steal", {"challenge": "share_or_steal", "entrants": ["a", "b"], "points": {"a": 3, "b": 0}, "steals": {"a": 1, "b": 0}})
+        self.assertEqual(shares, {"a": 1.0, "b": 0.0})
+
+
+class MoleTest(unittest.TestCase):
+    def test_only_a_strict_majority_catches_a_mole(self) -> None:
+        self.assertTrue(pg.unmasked({"x": "m", "y": "m", "z": "q"}, "m"))
+        self.assertFalse(pg.unmasked({"x": "m", "y": "q"}, "m"))
+        self.assertFalse(pg.unmasked({"x": None}, "m"))
+
+    def test_the_tribe_that_names_its_mole_wins_else_the_game_decides(self) -> None:
+        moles = {EMBER: "e1", TIDE: "t1"}
+        one = pg.mole_outcome(TIDE, moles, {EMBER: {"a": "e1", "b": "e1"}, TIDE: {"c": "t2"}})
+        self.assertEqual((one["winner"], one["immune_mole"]), (EMBER, "t1"))  # Tide's mole escaped and Tide lost
+        both = pg.mole_outcome(TIDE, moles, {EMBER: {"a": "e1"}, TIDE: {"c": "t1"}})
+        self.assertEqual((both["winner"], both["immune_mole"]), (TIDE, None))  # caught moles are never immune
+        neither = pg.mole_outcome(EMBER, moles, {EMBER: {"a": "e2"}, TIDE: {"c": "t2"}})
+        self.assertEqual((neither["winner"], neither["immune_mole"]), (EMBER, "t1"))
+
+
+class SeasonTest(unittest.TestCase):
+    """A stubbed twelve-player season with the new games forced in turn."""
+
+    def play(self, tribe_kind: str | None = None, individual: str | None = None) -> dict:
+        from backend.tests.test_parallel_equivalence import _play_season
+
+        patches = []
+        if tribe_kind:
+            patches.append(patch("backend.tribe_challenge.kind_for_round", return_value=tribe_kind))
+        if individual:
+            patches.append(patch("backend.strategy_games.individual_kind", return_value=individual))
+        for p in patches:
+            p.start()
+        try:
+            calls, dump, _ = _play_season(parallel=True)
+        finally:
+            for p in patches:
+                p.stop()
+        return {"calls": calls, "dump": dump}
+
+    def results(self, run: dict) -> list[dict]:
+        return [{"round": r[1], "type": r[3], "agent": r[4], "tribe": r[5], "immune": json.loads(r[6]), "payload": json.loads(r[8])} for r in run["dump"]["ChallengeResults"]]
+
+    def test_each_word_game_plays_and_sends_one_tribe_to_council(self) -> None:
+        for kind in pg.WORD_GAMES:
+            with self.subTest(kind=kind):
+                run = self.play(tribe_kind=kind)
+                rows = [r for r in self.results(run) if r["type"] == f"tribe_{kind}"]
+                self.assertTrue(rows)
+                for row in rows:
+                    self.assertIn(row["tribe"], (EMBER, TIDE))
+                    self.assertTrue(row["payload"]["board"])
+                self.assertFalse(any("tribe_huddle" in c and f"Tribe challenge, {kind.replace('_', ' ')}" in c for c in run["calls"]))
+
+    def test_share_or_steal_after_the_merge(self) -> None:
+        run = self.play(individual=pg.SHARE_OR_STEAL)
+        rows = [r for r in self.results(run) if r["type"] == pg.SHARE_OR_STEAL]
+        self.assertTrue(rows)
+        self.assertTrue(all(r["agent"] for r in rows))
+        self.assertTrue(rows[0]["payload"]["pairs"])
+
+    def test_the_mole_round_names_moles_and_only_the_moles_were_told(self) -> None:
+        run = self.play()
+        mole_rows = [r for r in self.results(run) if r["payload"].get("mole")]
+        self.assertEqual(len(mole_rows), 1)  # once a season
+        row = mole_rows[0]
+        mole = row["payload"]["mole"]
+        self.assertEqual(set(mole["moles"]), {EMBER, TIDE})
+        self.assertEqual(row["round"], min(r["round"] for r in self.results(run)) + 1)
+        told = [c for c in run["calls"] if '"your_secret_role"' in c]
+        self.assertTrue(told)
+        for call in told:
+            self.assertTrue(any(f'"agent_id": "{aid}"' in call[:400] for aid in mole["moles"].values()), call[:300])
+        if mole["immune_mole"]:
+            self.assertIn(mole["immune_mole"], row["immune"])
+
+
+if __name__ == "__main__":
+    unittest.main()
