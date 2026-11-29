@@ -1324,6 +1324,31 @@ function finale() {
   return add(sec, [cards, votes]);
 }
 
+/* ---------- player profiles (rules v40): what each model wrote about each other one */
+var PROFILE_PARTS = [["read", "Read"], ["strengths", "Strengths"], ["weaknesses", "Weaknesses"], ["trust_why", "Trust"], ["threat_why", "Threat"],
+  ["allies", "Allies and rivals"], ["goal", "Goal"], ["next_move", "Next move"], ["record", "Its record of them"], ["lies", "Lies caught"],
+  ["debts", "Debts"], ["leverage", "How to work them"], ["endgame", "Endgame"]];
+function profiles() {
+  var P = D.profiles || {};
+  var sec = section("profiles", "08", "Player profiles", "After each council every player writes a profile of each player still in the game: strengths, weaknesses, trust, threat, allies, goal, next move, its own record of them, lies caught, debts, how to work them, and the endgame. Only its author sees a profile during the game. Shown here is each one's latest version, with how trust and threat moved round by round.");
+  var authors = M.filter(function (m) { return (P[m.agent_id] || []).length; });
+  if (!authors.length) return add(sec, [h("div", { class: "empty", text: "This season has no player profiles (they start with rules v40)." })]);
+  return add(sec, authors.map(function (m) {
+    var subjects = P[m.agent_id];
+    return h("details", { class: "card round" }, h("summary", null, h("b", null, who(m.agent_id)), " on " + subjects.length + " player" + (subjects.length === 1 ? "" : "s")),
+      h("div", { class: "card-pad" }, subjects.map(function (s) {
+        var last = s.rounds[s.rounds.length - 1];
+        var moves = s.rounds.map(function (v) { return "R" + v.round + " " + (v.trust || "?") + "/" + (v.threat || "?"); }).join("  ·  ");
+        return h("div", { class: "vote", style: "display:block;margin-bottom:14px" },
+          h("p", null, h("b", null, who(s.about_id)), " · written in round " + last.round + (last.trust ? " · trust " + last.trust : "") + (last.threat ? " · threat " + last.threat : "")),
+          PROFILE_PARTS.filter(function (part) { return last[part[0]]; }).map(function (part) {
+            return h("p", { class: "note", style: "margin:2px 0" }, h("b", { text: part[1] + ": " }), last[part[0]]);
+          }),
+          s.rounds.length > 1 ? h("p", { class: "card-sub", style: "margin-top:4px", text: "Trust/threat by round: " + moves }) : null);
+      })));
+  }));
+}
+
 /* ---------- cross-season */
 /* ---------- the entry: what its buyer reads first */
 function entryView() {
@@ -1574,11 +1599,11 @@ themeBtn.textContent = currentTheme() === "dark" ? "Light" : "Dark";
 themeBtn.setAttribute("aria-label", "Switch to the " + (currentTheme() === "dark" ? "light" : "dark") + " theme");
 app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
-  h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat([["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
+  h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat([["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
   h("button", { class: "btn", type: "button", text: "Download data", onclick: download }), themeBtn)));
 var main = h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat([
   ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", players], ["insights", "Insights", insights],
-  ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["method", "Method", method]
+  ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["profiles", "Player profiles", profiles], ["method", "Method", method]
 ]).map(function (sec) { return guarded(sec[0], sec[1], sec[2]); }));
 app.appendChild(main);
 /* print or save as PDF: every round and talk open */

@@ -210,6 +210,19 @@ def init_database(reset: bool = False, path: Path | str | None = None) -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
+            -- each player's profile of each other player (rules v40): its own
+            -- reads (strengths, weaknesses, trust, threat, allies, goal, next
+            -- move, record, lies, debts, leverage, endgame), rewritten after
+            -- each council; private to its author (backend/player_profiles.py)
+            CREATE TABLE IF NOT EXISTS PlayerProfiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round INTEGER NOT NULL,
+                author_id TEXT NOT NULL,
+                about_id TEXT NOT NULL,
+                profile TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
             -- a player's overall strategy to win, restated after each council
             -- with whether and why it changed; private, judged after the season
             CREATE TABLE IF NOT EXISTS Strategies (

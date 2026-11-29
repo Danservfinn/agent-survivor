@@ -189,6 +189,9 @@ def estimate_call_cost_usd(
 TOKEN_BUDGETS = {
     "conversation": (8000, 920),
     "confessional": (8000, 380),
+    # rules v40: the notebook writes a full profile of every remaining player
+    # (about 330 tokens each) and reads the last ones back (about 380 each)
+    "notebook": (11500, 3600),
     "vote": (8000, 920),
     "jury_vote": (8000, 800),
     "finale_pitch": (8000, 920),
@@ -238,7 +241,8 @@ SEASON_CALLS_PER_SEAT = {
     "jury_vote": 0.4,
     "finale_pitch": 0.2,
     "challenge": 3.9,
-    "confessional": 17.2,  # private writing: plans, notebooks, picks, claims, splits, bids
+    "confessional": 11.9,  # private writing: plans, picks, claims, splits, bids
+    "notebook": 5.3,  # one a round a seat survives (63 in 20261129-043012's twelve seats)
 }
 FINALIST_CALL_FACTOR = 1.53
 HOST_CALLS_PER_SEASON = 58

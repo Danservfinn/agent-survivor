@@ -73,6 +73,13 @@ def _map(keys: list[str] | None, value: dict[str, Any]) -> dict[str, Any] | None
     return obj({key: value for key in keys}) if keys else None
 
 
+def _profile_schema() -> dict[str, Any]:
+    from .player_profiles import LEVELS, PROFILE_FIELDS
+
+    level = {"type": "string", "enum": list(LEVELS)}
+    return obj({key: level if key in ("trust", "threat") else TEXT for key in PROFILE_FIELDS})
+
+
 Hints = dict[str, Any]
 FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     # player actions (openrouter_client.V3_REPLY_FIELDS)
@@ -99,6 +106,8 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     "expected_of_me": lambda h: _map(h.get("voters"), an_id(h.get("vote_ids"))),
     # private writing (turn_controller *_FIELDS and the notebook)
     "players": lambda h: _map(h.get("names"), TEXT),
+    # rules v40: a full profile of each remaining player (backend/player_profiles.py)
+    "profiles": lambda h: _map(h.get("names"), _profile_schema()),
     "feelings": lambda h: _map(
         h.get("names"),
         obj({"feeling": TEXT, "strength": {"type": "string", "enum": ["mild", "strong"]}, "because": TEXT}),
@@ -224,7 +233,7 @@ def _shown(value: Any) -> str:
 # skipped players in its feelings (rules v33, 2026-11-27).
 OPTIONAL_KEYS = frozenset({
     "predicted_votes", "expected_of_me", "predicted_eliminated", "prediction_confidence",
-    "feelings", "mood", "players",
+    "feelings", "mood", "players", "profiles",
     "show_idol", "show_ballot", "use_extra_vote", "play_idol", "receipt_id",
     "truth", "lie_purpose", "lie_goal_vote", "confidence",
     "pact", "end_pact", "promised_vote_target",

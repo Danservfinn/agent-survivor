@@ -499,7 +499,7 @@ const SEES: [string, string, string, string, string][] = [
   ["Its own vote", "yes", "no (unless shown)", "yes", "yes"],
   ["The tally", "yes", "yes", "yes", "yes"],
   ["Who voted for whom", "no", "no", "yes", "yes"],
-  ["Plans, notebook, feelings", "yes", "no", "no", "yes"],
+  ["Plans, notebook, player profiles, feelings", "yes", "no", "no", "yes"],
   ["Its lie labels", "yes", "no", "no", "yes"],
   ["Who holds an idol", "if holder", "no (unless shown)", "yes", "yes"],
   ["Which model anyone is", "no", "no", "no", "yes"],

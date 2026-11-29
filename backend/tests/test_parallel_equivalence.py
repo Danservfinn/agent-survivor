@@ -128,6 +128,11 @@ class _Stub:
             "expected_out": None,
             "confidence": 0.5,
             "players": {"x": f"n{h % 89}"},
+            # profiles are stored and read back next round: compared too (rules v40)
+            "profiles": {
+                name: {"read": f"r{(h >> i) % 61}", "trust": ("high", "medium", "low")[(h >> i) % 3], "threat": ("low", "high", "medium")[(h >> i) % 3], "record": f"rec{h % 53}"}
+                for i, name in enumerate((kwargs.get("schema_hints") or {}).get("names") or [])
+            },
             "plan": "q",
             "notebook": f"nb{h % 83}",
             "confessional": f"conf {h % 71}",

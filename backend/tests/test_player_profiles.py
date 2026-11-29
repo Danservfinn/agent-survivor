@@ -1,0 +1,163 @@
+"""Each player's full profile of every other player (rules v40)."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import database, player_profiles, reply_types
+from backend import turn_controller as tc
+from backend.llm_context import MAX_CONTEXT_CHARS, build_agent_episode_context
+
+
+FULL = {
+    "read": "Quiet planner who votes with the majority",
+    "strengths": "Solved four of five puzzles in round 3; persuasive in pairs",
+    "weaknesses": "Never speaks at council",
+    "trust": "High",
+    "trust_why": "Kept her vote promise in round 2",
+    "threat": "medium.",
+    "threat_why": "Liked by the jury",
+    "allies": "Close to Oak, against Yew",
+    "goal": "Reach the final three with Oak",
+    "next_move": "Targets Yew next",
+    "record": "Voted Holly r1, Juniper r2; won immunity r3; promised me her vote r2 and kept it",
+    "lies": "none",
+    "debts": "I owe her a vote",
+    "leverage": "Wants loyalty shown in public",
+    "endgame": "Would vote for me; could beat me in a final",
+    "extra_key": "dropped",
+}
+
+
+class CleanTest(unittest.TestCase):
+    def test_known_keys_kept_levels_read_and_parts_cut(self) -> None:
+        profile = player_profiles.clean({**FULL, "record": "x" * 2000})
+        self.assertNotIn("extra_key", profile)
+        self.assertEqual(profile["trust"], "high")
+        self.assertEqual(profile["threat"], "medium")
+        self.assertEqual(len(profile["record"]), player_profiles.PROFILE_FIELDS["record"][1])
+        self.assertNotIn("lies", profile)  # "none" is no lie recorded
+        self.assertLessEqual(len(json.dumps(profile)), player_profiles.PROFILE_MAX_CHARS + 400)
+
+    def test_a_bad_level_is_dropped_and_a_bare_line_becomes_the_read(self) -> None:
+        self.assertNotIn("trust", player_profiles.clean({"trust": "sort of", "read": "x"}))
+        self.assertEqual(player_profiles.clean("just a line"), {"read": "just a line"})
+        self.assertIsNone(player_profiles.clean({"trust": "?"}))
+        self.assertIsNone(player_profiles.clean(None))
+
+    def test_the_schema_types_every_part_and_stays_under_the_union_limit(self) -> None:
+        names = [f"P{i}" for i in range(11)]
+        schema = reply_types.schema_for(["plan", "profiles", "feelings", "mood"], {"names": names})
+        profile = schema["properties"]["profiles"]["properties"]["P0"]
+        self.assertEqual(set(profile["required"]), set(player_profiles.PROFILE_FIELDS))
+        self.assertEqual(profile["properties"]["trust"]["enum"], ["high", "medium", "low"])
+        self.assertNotIn("null", json.dumps(schema["properties"]["profiles"]))
+        self.assertIn("profiles", reply_types.OPTIONAL_KEYS)  # a bad profile never costs a move
+
+
+class _Db(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        original = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(tmp.name) / "s.db"
+        self.addCleanup(setattr, database, "DATABASE_PATH", original)
+        env = patch.dict(os.environ, {"SURVIVOR_SEASON_SEED": "7"})
+        env.start()
+        self.addCleanup(env.stop)
+        database.seed_demo(reset=True, roster_preset="cheap_recent_openrouter")
+        self.conn = database.get_db_connection()
+        self.addCleanup(self.conn.close)
+        rows = self.conn.execute("SELECT agent_id, pseudonym FROM Agents ORDER BY agent_id").fetchall()
+        self.ids = [r[0] for r in rows]
+        self.names = {r[0]: r[1] for r in rows}
+
+    def write(self, round_number: int, author: str, about: list[str], **fields) -> int:
+        return player_profiles.store(
+            self.conn, round_number, author, {self.names[a]: {**FULL, **fields} for a in about}, tc._resolve_player
+        )
+
+
+class StoreTest(_Db):
+    def test_profiles_are_stored_by_name_and_the_newest_wins(self) -> None:
+        me, a, b = self.ids[:3]
+        self.assertEqual(self.write(1, me, [a, b, me]), 2)  # never a profile of oneself
+        self.write(2, me, [a], read="Now a schemer")
+        held = player_profiles.latest(self.conn, me)
+        self.assertEqual(held[a][0], 2)
+        self.assertEqual(held[a][1]["read"], "Now a schemer")
+        self.assertEqual(held[b][0], 1)  # left out in round 2: the last one is kept
+
+    def test_unknown_names_are_ignored(self) -> None:
+        self.assertEqual(player_profiles.store(self.conn, 1, self.ids[0], {"Nobody": FULL}, tc._resolve_player), 0)
+
+
+class ViewTest(_Db):
+    def test_full_where_a_player_decides_partner_only_in_a_talk_one_line_elsewhere(self) -> None:
+        me, a, b = self.ids[:3]
+        self.write(1, me, [a, b])
+        full = player_profiles.for_context(self.conn, me, "vote_booth_" + me)
+        self.assertIsInstance(full[self.names[a]], dict)
+        self.assertEqual(full[self.names[a]]["written_round"], 1)
+        talk = player_profiles.for_context(self.conn, me, "camp_talk_2", talking_with=[a])
+        self.assertIsInstance(talk[self.names[a]], dict)
+        self.assertIsInstance(talk[self.names[b]], str)
+        brief = player_profiles.for_context(self.conn, me, "challenge_attempts")
+        self.assertEqual(brief[self.names[a]], "trust high, threat medium: Quiet planner who votes with the majority")
+        for step in ("memory_update", "round_plan", "fire_choice", "immunity_choice", "jury_questions"):
+            self.assertEqual(player_profiles.view(step), "full", step)
+
+    def test_players_out_of_the_game_drop_out_of_view(self) -> None:
+        me, a, b = self.ids[:3]
+        self.write(1, me, [a, b])
+        self.conn.execute("UPDATE Agents SET status = 'eliminated', elimination_round = 1 WHERE agent_id = ?", (a,))
+        with patch("backend.tribes.jury_ids", return_value=[]):
+            self.assertNotIn(self.names[a], player_profiles.for_context(self.conn, me, "round_plan"))
+        with patch("backend.tribes.jury_ids", return_value=[a]):
+            self.assertIn(self.names[a], player_profiles.for_context(self.conn, me, "round_plan"))  # a juror stays in view
+
+    def test_a_player_sees_only_its_own_profiles(self) -> None:
+        me, other, about = self.ids[:3]
+        self.write(1, other, [about, me])
+        self.assertIsNone(player_profiles.for_context(self.conn, me, "round_plan"))
+
+    def test_profiles_never_push_events_out_of_the_context(self) -> None:
+        me = self.ids[0]
+        before = build_agent_episode_context(self.conn, actor_id=me, round_number=1, current_step="round_plan")
+        self.write(1, me, self.ids[1:], record="y" * 400)
+        after = build_agent_episode_context(self.conn, actor_id=me, round_number=1, current_step="round_plan")
+        self.assertIn("your_player_profiles", after)
+        self.assertEqual(after["context_digest"].get("trimmed_events"), before["context_digest"].get("trimmed_events"))
+        self.assertEqual(after["public_timeline"], before["public_timeline"])
+        self.assertGreater(MAX_CONTEXT_CHARS, 0)
+
+
+class NotebookTest(_Db):
+    def test_the_notebook_asks_for_a_profile_of_each_remaining_player_and_stores_them(self) -> None:
+        me = self.ids[0]
+        agent = tc._agent_row(self.conn, me)
+        context = build_agent_episode_context(self.conn, actor_id=me, round_number=1, current_step="memory_update")
+        seen = {}
+
+        def fake(**kwargs):
+            seen.update(kwargs)
+            names = kwargs["schema_hints"]["names"]
+            return {"plan": "p", "lessons": "l", "image": "i", "profiles": {n: FULL for n in names}, "confessional": "c", "strategy": "s"}
+
+        with patch.object(tc, "request_private_writing", side_effect=fake), patch.object(tc, "prompt_profile", return_value="v3"):
+            note, _, _, _, profiles = tc._request_notebook(agent, context)
+        self.assertIn("profiles", seen["fields"])
+        self.assertIn("strengths", seen["fields"]["profiles"])
+        self.assertNotIn("players", seen["fields"])
+        self.assertEqual(seen["max_tokens"], tc.NOTEBOOK_MAX_TOKENS)
+        tc._store_notebook(self.conn, 1, agent, note, "x", 11, None, None, None, profiles)
+        self.assertEqual(len(player_profiles.latest(self.conn, me)), len(seen["schema_hints"]["names"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -223,7 +223,26 @@ def _load(db: Path) -> dict[str, Any]:
             # round, and the draw, swaps and merge
             "tribe_rounds": _optional_rows(conn, "SELECT round, agent_id, tribe FROM TribeRounds ORDER BY id"),
             "tribe_events": _optional_rows(conn, "SELECT round, kind, payload FROM TribeEvents ORDER BY id"),
+            # each player's profile of each other player (rules v40)
+            "profiles": _optional_rows(conn, "SELECT round, author_id, about_id, profile FROM PlayerProfiles ORDER BY id"),
         }
+
+
+def _build_profiles(data: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Each author's profiles, one entry per player it wrote about, with every
+    round's version (rules v40): what each model thought of each other one,
+    and how that changed."""
+    by_author: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for row in data.get("profiles") or []:
+        profile = _json(row.get("profile"), {})
+        if not isinstance(profile, dict) or not profile:
+            continue
+        clean = {key: _clean(value, 400) for key, value in profile.items() if isinstance(value, str)}
+        by_author.setdefault(row["author_id"], {}).setdefault(row["about_id"], []).append({"round": row["round"], **clean})
+    return {
+        author: [{"about_id": about, "rounds": versions} for about, versions in sorted(subjects.items())]
+        for author, subjects in by_author.items()
+    }
 
 
 def _optional_rows(conn: sqlite3.Connection, sql: str) -> list[dict[str, Any]]:
@@ -1116,6 +1135,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "rounds": rounds,
         "finale": finale,
         "vote_matrices": _vote_matrices(rounds, models),
+        "profiles": _build_profiles(data),
         # every season stands alone: no figures pooled from other seasons (they live on /history)
         "entry_view": entry_view,
     }

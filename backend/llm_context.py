@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from .database import row_to_dict
-from . import fire, strategy_games, tribes
+from . import fire, player_profiles, strategy_games, tribes
 from .advantages import receipt_id
 from .careers import cast_records
 from .strategy_challenge import rules_line as strategy_rules_line, strategy_challenges_enabled
@@ -42,7 +42,7 @@ GAME_RULES = [
     "If the revote ties again it is a deadlock: the players who are not tied must agree unanimously on which tied player goes home. If anyone refuses or they cannot agree, the tied players are safe and every other player except those holding immunity draws rocks; one goes home purely by chance. If nobody is left to draw rocks, the tied players make fire.",
     "Alliances are declared, never assumed: in a private talk each player may declare a pact, and the players who end the talk declaring one form it (two or more). A player may also end a pact openly in a talk: that is recorded as a clean exit. Voting against a partner while the pact stands is recorded as a betrayal. Your pacts, with how each partner has actually voted, are in your situation brief (your_pacts); the jury sees every pact, exit and betrayal.",
     "Each round, before the vote, every player starts one private talk and invites one player or several, any number; only the invited hear it, and each speaks twice. A promise to vote for someone, made in a talk, is recorded and later checked against the revealed vote (your_promises).",
-    "Each round you privately write a plan after the challenge, privately predict the vote when you cast yours, and rewrite your private notebook after the council. Only you see these; your prediction accuracy is shown to you (your_predictions).",
+    "Each round you privately write a plan after the challenge, privately predict the vote when you cast yours, and rewrite your private notebook after the council, with a full profile of every other player still in the game (your_player_profiles: strengths, weaknesses, trust, threat, allies, goal, next move, your record of them, lies, debts, leverage, endgame). Only you see these; your prediction accuracy is shown to you (your_predictions).",
     "After the talks, each player may send one short private message to one other player before the vote.",
     FIRE_RULE,
     "When three players remain the finale starts. Every eliminated player sits on the jury. Jurors receive each finalist's verified record (who first committed to each elimination, how often they voted with the result, how well they predicted votes, the votes they survived, each broken promise and what it achieved, challenge results, idol gifts, alliances and betrayals), each juror questions one finalist of their choosing, and then votes. Most jury votes wins. If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists; if that ties too, the most challenge wins decides, then the fewest votes received over the season.",
@@ -248,7 +248,10 @@ def build_agent_episode_context(
     actor_id: str,
     round_number: int,
     current_step: str,
+    talking_with: list[str] | None = None,
 ) -> dict[str, Any]:
+    """Everything one player may see for one call. talking_with: the other
+    players in a talk, whose full profiles (rules v40) this player then sees."""
     # a tribe's council, meetings and sightings are seen only by that tribe
     prior_events = [event for event in _prior_events(conn, round_number) if _visible_to(event, actor_id)]
     eliminated_rounds = _eliminated_rounds(prior_events)
@@ -326,7 +329,13 @@ def build_agent_episode_context(
             ),
         },
     }
-    return _fit_budget(context, protected_private=len(static_private_memory) + len(alliance_memory))
+    context = _fit_budget(context, protected_private=len(static_private_memory) + len(alliance_memory))
+    # the player's own profiles of the others (rules v40), outside the budget:
+    # a richer profile never pushes the season's events out of view
+    profiles = player_profiles.for_context(conn, actor_id, current_step, talking_with)
+    if profiles:
+        context["your_player_profiles"] = profiles
+    return context
 
 
 def build_host_episode_context(
@@ -1619,8 +1628,9 @@ def _fit_budget(context: dict[str, Any], *, protected_private: int) -> dict[str,
     timeline = context["public_timeline"]
     private = context["actor_private_memory"]
     # measure once, then subtract each dropped entry (plus its comma) instead of
-    # re-encoding the whole context after every drop
-    total = encoded_len(context)
+    # re-encoding the whole context after every drop. The player's profiles
+    # (rules v40) never count against the budget, however often it is refitted.
+    total = encoded_len({k: v for k, v in context.items() if k != "your_player_profiles"})
     trimmed = 0
     def position(entry: dict[str, Any]) -> tuple[int, int]:
         return (int(entry.get("round") or 0), int(entry.get("sequence") or 0))

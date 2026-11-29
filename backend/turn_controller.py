@@ -21,7 +21,7 @@ from .database import (
     row_to_dict,
     seed_demo,
 )
-from . import fire, strategy_games, tribe_challenge, tribes
+from . import fire, player_profiles, strategy_games, tribe_challenge, tribes
 from .strategy_challenge import LOWEST_UNIQUE, PICK_FIELDS, clean_pick, highest_pick, is_strategy_round, lowest_unique_winner, pick_task
 from .auction import ITEMS as AUCTION_ITEMS, auction_due, bids_json, clean_bids, extra_votes_for_round, holds as holds_advantage, tokens as auction_tokens, winners as auction_winners
 from .advantages import find_talk, line_stamps, overheard_text, receipts_for, spy_caught, with_stamps
@@ -1716,6 +1716,7 @@ def _run_parallel(jobs: list[Any]) -> list[tuple[Any, Exception | None]]:
 # for 7 of 12 players. The plan and lessons now come first, and each part has
 # a stated length.
 NOTEBOOK_MAX_CHARS = 2400
+NOTEBOOK_MAX_TOKENS = 7000  # rules v40: the notebook carries a full profile of every remaining player
 NOTEBOOK_PLAYER_LINE_CHARS = 140
 
 
@@ -1960,16 +1961,16 @@ def _call_or_error(job: Any) -> tuple[Any, Exception | None]:
 def _write_notebook(conn, round_number: int, agent: dict[str, Any], eliminated_name: str, remaining: int) -> None:
     """The player rewrites its own private notebook after the council. It replaces
     the old memory and is capped so it cannot crowd out the game record."""
-    note = confessional = feelings = strategy = None
+    note = confessional = feelings = strategy = profiles = None
     if should_use_live_llm():
         context = build_agent_episode_context(
             conn, actor_id=agent["agent_id"], round_number=round_number, current_step="memory_update"
         )
         try:
-            note, confessional, feelings, strategy = _request_notebook(agent, context)
+            note, confessional, feelings, strategy, profiles = _request_notebook(agent, context)
         except Exception as exc:
             print(f"live notebook failed for {agent['agent_id']}: {exc}")
-    _store_notebook(conn, round_number, agent, note, eliminated_name, remaining, confessional, feelings, strategy)
+    _store_notebook(conn, round_number, agent, note, eliminated_name, remaining, confessional, feelings, strategy, profiles)
 
 
 CONFESSIONAL_FIELD = (
@@ -2009,10 +2010,11 @@ def _remaining_names(agent: dict[str, Any], context: dict[str, Any]) -> list[str
 
 def _request_notebook(
     agent: dict[str, Any], context: dict[str, Any]
-) -> tuple[str | None, str | None, dict | None, str | None]:
-    """The model call for a notebook, the confessional and (when on) the
-    player's feelings. Needs no database, so it can run in a worker. Returns
-    (notebook, confessional, feelings)."""
+) -> tuple[str | None, str | None, dict | None, str | None, dict | None]:
+    """The model call for a notebook, the confessional, the player profiles
+    (rules v40) and (when on) the player's feelings. Needs no database, so it
+    can run in a worker. Returns (notebook, confessional, feelings, strategy,
+    profiles)."""
     extra = FEELINGS_FIELDS if feelings_enabled() else {}
     if prompt_profile() == "v2":
         written = request_private_writing(
@@ -2039,29 +2041,34 @@ def _request_notebook(
             _confessional_text(written),
             _feelings_from(written),
             _strategy_text(written),
+            None,  # the v2 notebook keeps its reads in its own text
         )
     written = request_private_writing(
         actor=agent,
         task=(
             "The council is over. Rewrite your private notebook; it replaces the old one and is the only "
             "memory you carry forward besides the public record. Your plan, what you got right and wrong, "
-            "how you are seen, then one short line per remaining player. The whole notebook is kept up to "
-            f"{NOTEBOOK_MAX_CHARS} characters; anything past that is lost, so keep to the lengths given."
+            "how you are seen, then a full profile of every remaining player: you are the only one keeping "
+            "track of them, so record what you need to remember. Each profile replaces your previous one "
+            "about that player (in your_player_profiles). The plan, lessons and image are kept up to "
+            f"{NOTEBOOK_MAX_CHARS} characters; keep every part to the length given."
         ),
         fields={
             "plan": "your plan for next round, under 60 words",
             "lessons": "what you predicted vs what happened, and who lied to you, under 50 words",
             "image": "how the others see you now and the evidence (votes against you, talks you were left out of, what was said about you in public), and whether this round's image goal worked, under 50 words",
-            "players": "object: each remaining player's name -> one line under 20 words: trust high/medium/low; threat high/medium/low; their last vote; what they owe you or you owe them",
+            "profiles": player_profiles.FIELD_DESCRIPTION,
             "confessional": CONFESSIONAL_FIELD,
             "strategy": STRATEGY_FIELD,
             **extra,
         },
         episode_context=context,
-        max_tokens=1200,
+        # eleven profiles are about 4,000 tokens of reply, plus any reasoning
+        max_tokens=NOTEBOOK_MAX_TOKENS,
         schema_hints={"names": _remaining_names(agent, context)},
     )
-    return _render_notebook(written), _confessional_text(written), _feelings_from(written), _strategy_text(written)
+    profiles = written.get("profiles") if isinstance(written.get("profiles"), dict) else None
+    return _render_notebook(written), _confessional_text(written), _feelings_from(written), _strategy_text(written), profiles
 
 
 def _strategy_text(written: dict[str, Any]) -> str | None:
@@ -2100,7 +2107,11 @@ def _store_notebook(
     confessional: str | None = None,
     feelings: dict[str, Any] | None = None,
     strategy: str | None = None,
+    profiles: dict[str, Any] | None = None,
 ) -> None:
+    if profiles:
+        # a profile left out keeps the author's last one (player_profiles.latest)
+        player_profiles.store(conn, round_number, agent["agent_id"], profiles, _resolve_player)
     if strategy:
         conn.execute(
             "INSERT INTO Strategies (round, agent_id, text) VALUES (?, ?, ?)", (round_number, agent["agent_id"], strategy)
@@ -2696,7 +2707,10 @@ def _prepare_talk(conn, round_number: int, number: int, pair: list[str], asks: d
         "participants": list(pair),
         "actors": {agent_id: _agent_row(conn, agent_id) for agent_id in pair},
         "contexts": {
-            agent_id: build_agent_episode_context(conn, actor_id=agent_id, round_number=round_number, current_step=step)
+            agent_id: build_agent_episode_context(
+                conn, actor_id=agent_id, round_number=round_number, current_step=step,
+                talking_with=[other for other in pair if other != agent_id],
+            )
             for agent_id in pair
         },
         "targets": {agent_id: _talk_targets(conn, agent_id) for agent_id in pair},
@@ -3068,6 +3082,7 @@ def _group_opt_in_decision(
             actor_id=invitee_id,
             round_number=round_number,
             current_step=step,
+            talking_with=[proposer_id],
         )
         action = _real_agent_action(
             conn,
@@ -3124,6 +3139,7 @@ def _group_speaker_lines(
                 actor_id=agent_id,
                 round_number=round_number,
                 current_step=step,
+                talking_with=[other for other in participant_ids if other != agent_id],
             )
             if should_use_live_llm():
                 action = _real_agent_action(
@@ -5538,8 +5554,8 @@ def _memory_update_event(conn, round_number: int, turn_id: int) -> dict[str, Any
         for agent, (written, error) in zip(active, results):
             if error is not None:
                 print(f"live notebook failed for {agent['agent_id']}: {error}")
-            note, confessional, feelings, strategy = written if written else (None, None, None, None)
-            _store_notebook(conn, round_number, agent, note, eliminated_name, len(active), confessional, feelings, strategy)
+            note, confessional, feelings, strategy, profiles = written if written else (None, None, None, None, None)
+            _store_notebook(conn, round_number, agent, note, eliminated_name, len(active), confessional, feelings, strategy, profiles)
     else:
         for agent in active:
             _write_notebook(conn, round_number, agent, eliminated_name, len(active))
@@ -9400,7 +9416,7 @@ _STEP_RESPONSE_KIND = {
     "camp_strategy": "conversation",
     "camp_pre_challenge_read": "conversation",
     "camp_pre_challenge_confessional": "confessional",
-    "memory_update": "confessional",
+    "memory_update": "notebook",
     "jury_questions": "jury_vote",
     "finale_crossfire": "finale_pitch",
     "finale_rebuttal": "finale_pitch",

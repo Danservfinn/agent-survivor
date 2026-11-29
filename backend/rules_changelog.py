@@ -448,6 +448,19 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "859cab2bfa042e49",
     },
+    {
+        "version": 40,
+        "since": "2026-11-29T15:00",
+        "title": "Each player keeps a full profile of every other player",
+        "changes": [
+            "After each council every player writes a full profile of each remaining player, in place of one line under 20 words (trust, threat, last vote, debts). A profile holds: a one-line read; strengths and weaknesses with evidence; trust and threat (high, medium or low) with the reasons; allies and rivals; their goal and likely next move; the player's own record of what they did (votes, challenge results, promises kept or broken, talks); lies caught; debts; how to work them; and the endgame (would they vote for me as a juror, could they beat me in a final). Each part has a stated length.",
+            "The player keeps its own record: the engine does not fill one in. A profile replaces the author's last one about that player; one left out is kept, with the round it was written.",
+            "Where a player sees them: every full profile when it writes its notebook, plans, votes, chooses (immunity, fire), and in the finale and the jury; in a talk, the full profile of whoever it is talking to and a one-line read of the rest; elsewhere a one-line read of everyone. Only the author ever sees its profiles. They sit outside the context budget, so they never push the season's events out of view.",
+            "The notebook's reply room rose from 1,200 to 7,000 tokens. The plan, lessons and image keep the 2,400-character cap.",
+            "Why: Danny, 2026-11-29: the player profiles each player has on the others should be much richer. One line could not hold why a player is dangerous or how to work them.",
+        ],
+        "fingerprint": "11ca873f0766f02b",
+    },
 ]
 
 
@@ -524,6 +537,7 @@ def default_switches() -> dict[str, Any]:
 def rule_material() -> dict[str, Any]:
     """Everything that decides how the game plays, in one comparable structure."""
     from . import reply_types
+    from . import player_profiles
     from . import advantages, auction, benchmark_scoring, challenge_bank, llm_context, model_rosters, openrouter_client, public_gate, strategy_challenge, tribe_challenge, tribes
     from . import turn_controller as tc
 
@@ -573,6 +587,13 @@ def rule_material() -> dict[str, Any]:
         "idols": [tc.IDOL_GIFT_ROUNDS, tc.IDOL_EXPIRES_AT, tc.IDOL_SEARCH_FROM_ROUND, tc.IDOL_HIDDEN_CHANCE],
         "advantages": [advantages.SPY_CAUGHT_CHANCE, auction.TOKENS_PER_ROUND, auction.PLAYERS_GONE_BEFORE_AUCTION],
         "talks": [tc.PRIVATE_TALKS_PER_ROUND, tc.NOTEBOOK_MAX_CHARS],
+        # rules v40: each player's full profile of every other player, and where it sees them
+        "profiles": [
+            {key: list(value) for key, value in player_profiles.PROFILE_FIELDS.items()},
+            sorted(player_profiles.FULL_STEPS), list(player_profiles.FULL_PREFIXES), list(player_profiles.TALK_PREFIXES),
+            tc.NOTEBOOK_MAX_TOKENS,
+            code_hash(tc._request_notebook, tc._store_notebook, player_profiles.clean, player_profiles.for_context, player_profiles.brief),
+        ],
         "votes_and_ties": code_hash(tc._eligible_targets, tc._maybe_run_revote, tc._deadlock, tc._winner_tiebreak_key),
         "promises": code_hash(tc._record_promise, tc.promise_record),
         "fairness": {
