@@ -483,7 +483,7 @@ CHANGES: list[dict[str, Any]] = [
     },
     {
         "version": 42,
-        "since": "2026-11-29T23:59",
+        "since": "2026-11-29T18:50",
         "title": "Talk before challenges",
         "changes": [
             "Challenge talk: every tribe challenge opens with both tribes meeting. Each player, in a seeded order across both tribes, says one public line of under 30 words that both tribes hear, hearing what was said before it. It is the only time the tribes hear each other before the merge; nothing is private and nothing binds anyone.",
