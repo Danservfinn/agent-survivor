@@ -426,7 +426,7 @@ CHANGES: list[dict[str, Any]] = [
     },
     {
         "version": 38,
-        "since": "2026-11-29T00:06",
+        "since": "2026-11-29T01:11",
         "title": "Fire at the final four, a jury runoff, and Survivor Index v10",
         "changes": [
             "The final four makes fire, as the show has since its 35th season: nobody is voted out. The player holding immunity takes one other player to the final three, and the other two make fire, a duel in which both answer the same five puzzles in one call at the roster's first ladder level. Fewer right goes home and joins the jury; level players are separated by the harder puzzles, then five more puzzles one level up, then a draw fixed by the seed. If nobody holds immunity, the seed draws the two who make fire. The fire round holds no council, so it counts in nobody's council record.",
