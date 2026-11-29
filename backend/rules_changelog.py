@@ -450,7 +450,7 @@ CHANGES: list[dict[str, Any]] = [
     },
     {
         "version": 40,
-        "since": "2026-11-29T15:00",
+        "since": "2026-11-29T16:15",
         "title": "Full player profiles, and new games that reward reading people",
         "changes": [
             "After each council every player writes a full profile of each remaining player, in place of one line under 20 words (trust, threat, last vote, debts). A profile holds: a one-line read; strengths and weaknesses with evidence; trust and threat (high, medium or low) with the reasons; allies and rivals; their goal and likely next move; the player's own record of what they did (votes, challenge results, promises kept or broken, talks); lies caught; debts; how to work them; and the endgame (would they vote for me as a juror, could they beat me in a final). Each part has a stated length.",
