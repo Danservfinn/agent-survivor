@@ -1228,6 +1228,14 @@ def _apply_step_inner(
         events = _tribe_huddle_events(conn, round_number, turn_id)
         return events, {"tribe_huddle": len(events)}, "Tribe huddles"
 
+    if step == "challenge_talk":
+        events = _challenge_talk_events(conn, round_number, turn_id)
+        return events, {"challenge_talk": len(events)}, "Challenge talk"
+
+    if step == "share_talk":
+        events = _share_talk_events(conn, round_number, turn_id)
+        return events, {"share_talk": len(events)}, f"{len(events)} private messages"
+
     if step == "tribe_shuffle":
         events = _tribe_shuffle_events(conn, round_number, turn_id)
         return events, {"tribe_shuffle": [event["kind"] for event in events]}, events[-1]["title"] if events else "Tribes stay"
@@ -1387,8 +1395,12 @@ def _phase_steps(conn, state: dict[str, Any]) -> list[str]:
             # each player writes its game plan for the season (round 1) and
             # rewrites it once half the cast is gone
             *(["game_plan"] if _game_plan_round(conn, state["current_round"]) else []),
+            # rules v42: before a tribe challenge both tribes meet, and each player says one public line
+            *(["challenge_talk"] if _challenge_talk_round(conn, state["current_round"]) else []),
             # relay and battlefields open with each tribe's private huddle
             *(["tribe_huddle"] if _tribe_kind(conn, state["current_round"]) in HUDDLE_KINDS else []),
+            # rules v42: before share or steal each player may send private messages
+            *(["share_talk"] if _individual_kind(conn, state["current_round"]) == party_games.SHARE_OR_STEAL else []),
             "challenge_attempts",
             "challenge_result",
             "challenge_gift",
@@ -1418,8 +1430,12 @@ def _phase_steps(conn, state: dict[str, Any]) -> list[str]:
     # the long step list (the demo and older tests): the same tribe steps, so a
     # season drawn into tribes also huddles, swaps and merges here
     opening = list(ROUND_OPENING_STEPS)
+    if _challenge_talk_round(conn, state["current_round"]):
+        opening.insert(opening.index("challenge_attempts"), "challenge_talk")
     if _tribe_kind(conn, state["current_round"]) in HUDDLE_KINDS:
         opening.insert(opening.index("challenge_attempts"), "tribe_huddle")
+    if _individual_kind(conn, state["current_round"]) == party_games.SHARE_OR_STEAL:
+        opening.insert(opening.index("challenge_attempts"), "share_talk")
     closing = list(POST_VOTE_STEPS)
     if tribes.events(conn, "draw"):
         closing.insert(closing.index("memory_update"), "tribe_shuffle")
@@ -4647,6 +4663,100 @@ def _huddle_scene(conn, round_number: int, kind: str, tribe: str) -> Any:
         "council. This is your tribe's private huddle: agree a split, and think about what the other tribe will do. "
         "One line, under 50 words."
     )
+
+
+CHALLENGE_TALK_WORDS = 30
+SHARE_TALK_MAX_TO = 2
+SHARE_TALK_WORDS = 40
+
+
+def _challenge_talk_round(conn, round_number: int) -> bool:
+    """Rules v42: every tribe challenge opens with challenge talk."""
+    return not strategy_games.puzzles_enabled() and _tribe_kind(conn, round_number) is not None
+
+
+def _challenge_talk_events(conn, round_number: int, turn_id: int) -> list[dict[str, Any]]:
+    """Rules v42: before a tribe challenge both tribes meet; each player says one
+    public line, in a seeded order across both tribes, hearing what was said
+    before. Until then players learned nothing of the other tribe before the
+    merge but who it voted out: in two v40 seasons 79% of profiles of the other
+    tribe said they knew nothing about the player (16% of tribemates')."""
+    kind = _tribe_kind(conn, round_number)
+    players = [agent["agent_id"] for agent in _game_players(conn, True)]
+    if not players:
+        return []
+    title = GAME_TITLES.get(f"tribe_{kind}") or GAME_TITLES.get(kind) or str(kind or "the challenge").replace("_", " ")
+    scene = (
+        f"Challenge talk: {tribes.EMBER} and {tribes.TIDE} meet before today's tribe challenge ({title}). This is the only "
+        f"time the tribes hear each other before the merge. Say one public line, under {CHALLENGE_TALK_WORDS} words, that "
+        "both tribes hear: a boast, a dig, a pitch to the other tribe for after the merge, or how you mean to play. "
+        "Nothing here is private, and nothing binds anyone."
+    )
+    _tie_talk(
+        conn, round_number, turn_id,
+        speakers=_seeded_order(players, "challenge-talk", round_number),
+        kind="challenge_talk", title="Challenge Talk", scene=scene, phase="challenge",
+    )
+    return [
+        row_to_dict(row)
+        for row in conn.execute("SELECT * FROM StoryEvents WHERE kind = 'challenge_talk' AND round = ? ORDER BY id", (round_number,)).fetchall()
+    ]
+
+
+def _share_talk_events(conn, round_number: int, turn_id: int) -> list[dict[str, Any]]:
+    """Rules v42: before share or steal each player may send one private message to
+    up to SHARE_TALK_MAX_TO players (a promise, a threat, a deal), all at once; a
+    player reads what it received before choosing. Sent messages are private
+    one-to-one talks; nothing binds anyone to them."""
+    if not should_use_live_llm():
+        return []
+    players = _active_agent_rows(conn)
+    names = {agent["agent_id"]: agent["pseudonym"] for agent in players}
+    contexts = {
+        agent["agent_id"]: build_agent_episode_context(conn, actor_id=agent["agent_id"], round_number=round_number, current_step="share_talk")
+        for agent in players
+    }
+    task = (
+        f"Share or steal is next: {party_games.share_or_steal_task(len(players))} Before anyone chooses, you may send one "
+        f"private message, under {SHARE_TALK_WORDS} words, to up to {SHARE_TALK_MAX_TO} players: a promise, a threat or a deal. "
+        "Each reads it before choosing; nothing binds anyone to it. Send to nobody to say nothing."
+    )
+    fields = {
+        "message_to": f"a list of up to {SHARE_TALK_MAX_TO} player ids to send your message to (empty for nobody)",
+        "message": f"your private message, under {SHARE_TALK_WORDS} words",
+    }
+    jobs = [
+        (lambda agent=agent: request_private_writing(
+            actor=agent, task=task, fields=fields, episode_context=contexts[agent["agent_id"]], max_tokens=500,
+            schema_hints={"names": sorted(aid for aid in names if aid != agent["agent_id"])},
+        ))
+        for agent in players
+    ]
+    results = _run_parallel(jobs) if _parallel_enabled() else [_call_or_error(job) for job in jobs]
+    events = []
+    for agent, (reply, error) in zip(players, results):
+        if error is not None or not isinstance(reply, dict):
+            continue
+        text = _plain_text(reply.get("message"))[:400]
+        raw = reply.get("message_to") or []
+        raw = raw if isinstance(raw, list) else [raw]
+        recipients = []
+        for item in raw:
+            rid = _resolve_player(conn, item)
+            if rid and rid in names and rid != agent["agent_id"] and rid not in recipients:
+                recipients.append(rid)
+        if not text:
+            continue
+        for rid in recipients[:SHARE_TALK_MAX_TO]:
+            events.append(_insert_story_event(
+                conn, turn_id=turn_id, round_number=round_number, phase="challenge", kind="conversation",
+                scene="camp", shot="whisper_close", actor_ids=[agent["agent_id"], rid], target_ids=[rid],
+                visibility="audience", title=f"Share or Steal | {names[agent['agent_id']]} to {names[rid]}",
+                dialogue=text, subtitle="A private message before share or steal", duration_ms=6000, animation="whisper",
+                payload={"privacy": "participants_only", "participant_ids": [agent["agent_id"], rid],
+                         "speaker_lines": [{"agent_id": agent["agent_id"], "text": text}], "share_talk": True},
+            ))
+    return events
 
 
 def _tribe_huddle_events(conn, round_number: int, turn_id: int) -> list[dict[str, Any]]:
@@ -9631,6 +9741,8 @@ def _estimated_live_calls_for_step(conn, game: dict[str, Any], step: str) -> int
         return len(_active_agent_rows(conn))
     if step == "auction":
         return len(_active_agent_rows(conn))
+    if step in ("challenge_talk", "share_talk"):
+        return len(_active_agent_rows(conn))
     if step == "challenge_gift":
         gift = 1 if _idol_gift_round(conn, int(game["current_round"])) else 0
         return gift + (1 if advantages_enabled() else 0)  # the winner's keep-or-give call
@@ -9656,6 +9768,8 @@ def _estimated_live_calls_for_step(conn, game: dict[str, Any], step: str) -> int
 
 
 _STEP_RESPONSE_KIND = {
+    "challenge_talk": "conversation",
+    "share_talk": "confessional",
     "challenge_attempts": "challenge",
     "challenge_gift": "conversation",
     "camp_talks": "conversation",

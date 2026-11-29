@@ -165,6 +165,9 @@ class _Stub:
             "guesses": {k: ("bridge", "candle", "garden", "x")[(h >> i) % 4] for i, k in enumerate((kwargs.get("schema_hints") or {}).get("clues") or [])},
             "choices": {name: ("share", "steal", "share")[(h >> i) % 3] for i, name in enumerate((kwargs.get("schema_hints") or {}).get("names") or [])},
             "mole": ((kwargs.get("schema_hints") or {}).get("names") or [None])[h % max(1, len((kwargs.get("schema_hints") or {}).get("names") or [None]))],
+            # rules v42: a message before share or steal, to one or two players or nobody
+            "message_to": ((kwargs.get("schema_hints") or {}).get("names") or [])[: h % 3],
+            "message": f"deal {h % 89}",
             # read the room (rules v40): a predicted pick for each other player, some right
             "read_picks": {name: 1 + (h >> i) % 6 for i, name in enumerate((kwargs.get("schema_hints") or {}).get("names") or [])},
             # rules v37: a prediction with each sealed move (now and then unreadable)

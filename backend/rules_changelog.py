@@ -481,6 +481,17 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "f73b46700ae51fbf",
     },
+    {
+        "version": 42,
+        "since": "2026-11-29T23:59",
+        "title": "Talk before challenges",
+        "changes": [
+            "Challenge talk: every tribe challenge opens with both tribes meeting. Each player, in a seeded order across both tribes, says one public line of under 30 words that both tribes hear, hearing what was said before it. It is the only time the tribes hear each other before the merge; nothing is private and nothing binds anyone.",
+            "Messages before share or steal: each player may send one private message of under 40 words to up to two players (a promise, a threat, a deal), all at once, and reads any it received before choosing. Nothing binds anyone to a message.",
+            "Why: Danny, 2026-11-29. Before the merge players learned nothing of the other tribe but who it voted out: in two v40 seasons 79% of the profiles of other-tribe players said the writer knew nothing about them (16% for tribemates), so the merge round's read the room and the first merged vote were played blind. Share or steal is a test of whether promises hold, and players had no chance to make one.",
+        ],
+        "fingerprint": "539d311aedfa6bd3",
+    },
 ]
 
 
@@ -624,6 +635,11 @@ def rule_material() -> dict[str, Any]:
                       party_games.mole_context),
             code_hash(tc._contact_moves, tc._mole_namings, tc._store_tribe_result),
             list(strategy_games.TRIBE_KINDS), list(strategy_games.INDIVIDUAL_KINDS), list(tc.HUDDLE_KINDS),
+        ],
+        # rules v42: challenge talk before tribe challenges, messages before share or steal
+        "talk_before_challenges": [
+            tc.CHALLENGE_TALK_WORDS, tc.SHARE_TALK_MAX_TO, tc.SHARE_TALK_WORDS,
+            code_hash(tc._challenge_talk_round, tc._challenge_talk_events, tc._share_talk_events),
         ],
         # rules v40: read the room, once a season in the round after the merge
         "read_the_room": [

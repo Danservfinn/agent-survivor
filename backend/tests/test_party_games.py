@@ -176,3 +176,23 @@ class SeasonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TalkBeforeChallengesTest(SeasonTest):
+    """Rules v42: challenge talk before every tribe challenge, messages before share or steal."""
+
+    def test_every_tribe_round_opens_with_public_challenge_talk_both_tribes_hear(self) -> None:
+        run = self.play()
+        tribal = {r["round"] for r in self.results(run) if r["tribe"]}
+        events = run["dump"]["StoryEvents"]
+        talk_rounds = {row[2] for row in events if row[5] == "challenge_talk"}  # (id, season, round, sequence, turn, kind, ...)
+        self.assertEqual(talk_rounds, tribal)
+        # the lines reach players of both tribes: a later call carries them in its public timeline
+        self.assertTrue(any('"kind": "challenge_talk"' in c and '"speaker_lines"' in c for c in run["calls"]))
+
+    def test_share_or_steal_players_read_messages_sent_to_them_before_choosing(self) -> None:
+        run = self.play(individual=pg.SHARE_OR_STEAL)
+        sent = [c for c in run["calls"] if '"message_to"' in c and "Share or steal is next" in c]
+        self.assertTrue(sent)
+        choices = [c for c in run["calls"] if '"choices"' in c and "share or steal" in c]
+        self.assertTrue(any("A private message before share or steal" in c or "Share or Steal |" in c for c in choices))

@@ -236,12 +236,13 @@ def estimate_step_cost_usd(
 # measured 63). A seat that reaches the finale makes about 1.53 times the
 # mean; an entry is priced as if it does. The host made 58 calls.
 SEASON_CALLS_PER_SEAT = {
-    "conversation": 13.6 + 20.7 + 4.2 + 6.0 + 0.4,  # speeches and huddles, talk lines, whispers, talk picks, immunity
+    # speeches and huddles, talk lines, whispers, talk picks, immunity, challenge talk (rules v42: about four tribe rounds)
+    "conversation": 13.6 + 20.7 + 4.2 + 6.0 + 0.4 + 4.0,
     "vote": 5.5,
     "jury_vote": 0.4,
     "finale_pitch": 0.2,
     "challenge": 3.9,
-    "confessional": 11.9,  # private writing: plans, picks, claims, splits, bids
+    "confessional": 11.9 + 0.3,  # private writing: plans, picks, claims, splits, bids; messages before share or steal (v42)
     "notebook": 5.3,  # one a round a seat survives (63 in 20261129-043012's twelve seats)
 }
 FINALIST_CALL_FACTOR = 1.53

@@ -119,6 +119,9 @@ FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     "guesses": lambda h: _map(h.get("clues"), TEXT),
     "choices": lambda h: _map(h.get("names"), {"type": "string", "enum": ["share", "steal"]}),
     "mole": lambda h: an_id(h.get("names")),
+    # rules v42: the messages before share or steal
+    "message_to": lambda h: _id_list(h.get("names")),
+    "message": lambda h: TEXT,
     # read the room (rules v40): each other player's predicted pick
     "read_picks": lambda h: _map(h.get("names"), INT),
     "take": lambda h: INT,

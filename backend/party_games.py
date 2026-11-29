@@ -375,7 +375,8 @@ def share_or_steal_task(players: int) -> str:
         "every other player. For each pair: both share, 2 points each; one steals from one who shares, 3 for the "
         "stealer and 0 for the other; both steal, 1 each. Most points wins immunity; a tie goes to fewer steals, then "
         "to a draw fixed by the season seed. A player you leave out counts as share. Every choice is public "
-        "afterwards, so everyone will see who stole from whom before tonight's vote. Use what you know of each player "
+        "afterwards, so everyone will see who stole from whom before tonight's vote. Any private messages sent to you "
+        "before the choice are in your memory; nothing binds anyone to them. Use what you know of each player "
         f"(your_player_profiles). {TALK_LINE}"
     )
 
@@ -415,7 +416,10 @@ def rules_lines() -> list[str]:
         "members guessed more of its words). The higher tribe score wins.",
         "After the merge, share or steal is in the individual rotation: choose share or steal against every other "
         "player; both share 2 each, a steal against a share 3 and 0, both steal 1 each; most points wins immunity, "
-        "then fewer steals. Every choice is public.",
+        "then fewer steals. Every choice is public. Before choosing, each player may send one private message to "
+        "up to two players; nothing binds anyone to it.",
+        "Before every tribe challenge the tribes meet for challenge talk: each player says one public line that "
+        "both tribes hear. It is the only time the tribes hear each other before the merge.",
         f"Once a season, in the second tribe round (each tribe at least {MOLE_MIN_TRIBE}), each tribe has a secret mole "
         "told to make it lose without being caught. After the result every member names its suspect; a tribe whose "
         "most-named suspect is its own mole wins immunity (if both or neither do, the result decides), and an uncaught mole "

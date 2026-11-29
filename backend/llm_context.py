@@ -208,6 +208,8 @@ AGENT_PUBLIC_KINDS = {
     "tribal_council",
     "camp_meetings",
     "camp_sighting",
+    # rules v42: challenge talk, the one time the tribes hear each other before the merge
+    "challenge_talk",
     # tribes: the draw, who the other tribe voted out, a swap
     "tribe_draw",
     "tribe_news",
@@ -434,6 +436,8 @@ FINALE_SPOKEN_KINDS = {
     "tie_discussion",
     "deadlock_discussion",
     "tribal_council",
+    # rules v42: the public lines both tribes hear before a tribe challenge
+    "challenge_talk",
 }
 
 
