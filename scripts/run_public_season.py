@@ -50,7 +50,7 @@ def _entry_spec() -> dict | None:
 
 
 def _operator_run() -> dict | None:
-    """--roster <preset> --cap-cents <n>: an operator test season on another
+    """--roster <preset> --cap-cents <n> [--seed <n>]: an operator test season on another
     cast (run from a shell, never from the site). It is not recorded on the
     public ledger."""
     if "--roster" not in sys.argv:
@@ -58,7 +58,11 @@ def _operator_run() -> dict | None:
     roster = sys.argv[sys.argv.index("--roster") + 1]
     if "--cap-cents" not in sys.argv:
         raise SystemExit("--roster needs --cap-cents")
-    return {"roster": roster, "max_cost_cents": float(sys.argv[sys.argv.index("--cap-cents") + 1])}
+    run = {"roster": roster, "max_cost_cents": float(sys.argv[sys.argv.index("--cap-cents") + 1])}
+    if "--seed" in sys.argv:
+        # an operator test season may fix its seed, e.g. to get a schedule that plays given games
+        run["season_seed"] = int(sys.argv[sys.argv.index("--seed") + 1])
+    return run
 
 
 def _path_arg(flag: str) -> Path | None:
