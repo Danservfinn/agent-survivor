@@ -108,10 +108,11 @@ class ScoringTest(unittest.TestCase):
         self.report = score_season(self.db)
 
     def test_version_and_weights_frozen(self) -> None:
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 9)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 10)
         self.assertIn("challenge_standing", WEIGHTS)  # v8: standing in each game, not puzzles right
-        # v9: a prediction part took the 15 points of vote participation
-        self.assertEqual(WEIGHTS["prediction"], 0.15)
+        # v9: a prediction part took the place of vote participation;
+        # v10: it weighs 40, the other three parts 20 each
+        self.assertEqual(WEIGHTS, {"challenge_standing": 0.20, "prediction": 0.40, "strategic_score": 0.20, "social": 0.20})
         self.assertNotIn("vote_participation", WEIGHTS)
         self.assertNotIn("placement", WEIGHTS)
         self.assertAlmostEqual(sum(WEIGHTS.values()), 1.0)

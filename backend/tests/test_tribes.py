@@ -410,7 +410,7 @@ class SeasonTest(unittest.TestCase):
     def test_the_index_counts_only_councils_a_players_tribe_sat_at(self) -> None:
         from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, score_season
 
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 9)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 10)
         db = self.conn.execute("PRAGMA database_list").fetchone()[2]
         rows = {row["agent_id"]: row for row in score_season(db)["rows"]}
         spared = 0

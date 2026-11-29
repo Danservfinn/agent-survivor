@@ -424,6 +424,16 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "ffdf968c79292e45",
     },
+    {
+        "version": 38,
+        "since": "2026-11-29T00:06",
+        "title": "Survivor Index v10: prediction weighs most",
+        "changes": [
+            "Survivor Index v10: prediction 40 points, challenge 20, strategy 20, social 20 (v9: 15, 25, 35, 25). Each part is counted as before; older seasons are rescored with the new weights.",
+            "Why: over the three seasons on rules v37 the prediction part was the only one whose order of the 12 models held from one season to the next (mean r = 0.39 over the three pairs of seasons). Challenge standing (0.06) and strategy (-0.08) did not, and nor did the v9 index as a whole (0.01), because strategy, its largest part, follows how the season happened to fall.",
+        ],
+        "fingerprint": "a36448d1947608b9",
+    },
 ]
 
 

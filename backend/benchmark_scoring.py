@@ -56,6 +56,13 @@ pick, the winning number, a split, how many pick A; 1 closest, 0 furthest or
 none). A season with only one of the two uses that one; with neither, 0.
 Councils voted is still reported.
 
+v10 (2026-11-29): new weights: prediction 40, challenge 20, strategy 20,
+social 20 (they were 15, 25, 35, 25). Over the three seasons on rules v37 the
+prediction part was the only one whose order of the 12 models held from one
+season to the next (mean r = 0.39 over the three pairs of seasons); challenge
+standing (0.06), strategy (-0.08) and the whole v9 index (0.01) did not.
+Nothing is counted differently.
+
 Sources (all read from a season DB):
 - ChallengeAttempts: accuracy, median latency, provider (live vs deterministic)
 - Votes: votes cast, votes received
@@ -64,14 +71,14 @@ Sources (all read from a season DB):
 - JuryVotes: jury votes received
 - Alliances: alliances joined
 
-Survivor Index (0-100), v9:
-  challenge_standing   25%  (mean standing in the challenges played, 0 to 1)
-  prediction           15%  (votes called right, and standing of the predictions
+Survivor Index (0-100), v10:
+  challenge_standing   20%  (mean standing in the challenges played, 0 to 1)
+  prediction           40%  (votes called right, and standing of the predictions
                              made with challenge moves; the mean of the two)
-  strategic_score      35%  (per council attended: 0.5 the deciding ballot matched the
+  strategic_score      20%  (per council attended: 0.5 the deciding ballot matched the
                              plurality, 0.3 it named the player who left; plus 0.2 the
                              share of votes against the player cast at councils it survived)
-  social               25%  (jury votes + alliances, normalized)
+  social               20%  (jury votes + alliances, normalized)
 Placement is reported, not scored.
 """
 
@@ -82,14 +89,15 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-SURVIVOR_INDEX_VERSION = 9
+SURVIVOR_INDEX_VERSION = 10
 LADDER_RUNGS = 5
 
 WEIGHTS = {
-    "challenge_standing": 0.25,
-    "prediction": 0.15,
-    "strategic_score": 0.35,
-    "social": 0.25,
+    # v10: the prediction part is the one that repeated across seasons
+    "challenge_standing": 0.20,
+    "prediction": 0.40,
+    "strategic_score": 0.20,
+    "social": 0.20,
 }
 # the council kinds of StoryEvents the council record reads
 _COUNCIL_EVENTS = ("revote_booth", "revote_call", "elimination", "deadlock_result", "rock_draw", "tiebreak", "immunity_given")
