@@ -880,6 +880,10 @@ V3_REPLY_FIELDS = {
     "immunity_choice": [
         ("target_id", "the id of the player you hand your immunity to, or null to keep it yourself"),
     ],
+    # rules v38: the final four's immunity holder
+    "fire_choice": [
+        ("target_id", "the id of the one player you take with you to the final three; the other two make fire"),
+    ],
 }
 
 
@@ -893,6 +897,7 @@ DIALOGUE_FIELD = {
     "jury_vote": f"the reason you write on your jury ballot, first person, under {BALLOT_REASON_MAX_WORDS} words",
     "talk_choice": "optional: a few words on your choice; nobody hears them",
     "immunity_choice": "what you say aloud as you keep or hand over immunity, first person, at most 40 words",
+    "fire_choice": "what you say aloud as you choose, first person, at most 40 words",
 }
 
 
@@ -1344,7 +1349,7 @@ def _wordless_choice(response_kind: str, data: dict[str, Any]) -> bool:
     immunity, or listening in or passing at the last move. Without this, a
     reply with empty dialogue went to the fallback prompt and lost the choice."""
     choice = str(data.get("action") or "").strip().lower()
-    if response_kind in ("talk_choice", "immunity_choice"):
+    if response_kind in ("talk_choice", "immunity_choice", "fire_choice"):
         return True
     return response_kind == "followup" and (choice in ("listen", "pass") or not data.get("target_id"))
 
@@ -1722,6 +1727,9 @@ def _strategy_priorities(response_kind: str) -> str:
         ),
         "challenge_gift": (
             "- For the idol gift: give it to the player whose loyalty, debt, or protection most improves your own path to the win."
+        ),
+        "fire_choice": (
+            "- For the final four's choice: take the player you are surest to beat at the jury vote, weighed against who is likeliest to lose the fire."
         ),
         "finale_pitch": (
             "- For final pitches: make the strongest truthful case for agency, challenge performance, vote control, social positioning, and jury respect."

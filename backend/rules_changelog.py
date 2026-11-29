@@ -427,12 +427,16 @@ CHANGES: list[dict[str, Any]] = [
     {
         "version": 38,
         "since": "2026-11-29T00:06",
-        "title": "Survivor Index v10: prediction weighs most",
+        "title": "Fire at the final four, a jury runoff, and Survivor Index v10",
         "changes": [
+            "The final four makes fire, as the show has since its 35th season: nobody is voted out. The player holding immunity takes one other player to the final three, and the other two make fire, a duel in which both answer the same five puzzles in one call at the roster's first ladder level. Fewer right goes home and joins the jury; level players are separated by the harder puzzles, then five more puzzles one level up, then a draw fixed by the seed. If nobody holds immunity, the seed draws the two who make fire. The fire round holds no council, so it counts in nobody's council record.",
+            "A deadlock that leaves nobody to draw rocks (everyone left is tied or immune) is settled by the same duel between the tied players, as in the show, instead of the season's challenge record.",
+            "A tied jury vote goes to a runoff: the jurors who voted for another finalist vote again, only between the tied finalists. If that ties too, or nobody voted for another finalist, more challenge wins decide, then fewer votes received, as before. Only the first jury votes count in the social part of the Index.",
+            "Why: to follow the show's tie rules more closely. In the show the immunity holder's choice at the final four is a judgement about the jury, which is what this benchmark tries to measure, and a duel is decided by skill where the challenge record was decided by the season's luck. A jury of five with three finalists can split 2-2-1.",
             "Survivor Index v10: prediction 40 points, challenge 20, strategy 20, social 20 (v9: 15, 25, 35, 25). Each part is counted as before; older seasons are rescored with the new weights.",
             "Why: over the three seasons on rules v37 the prediction part was the only one whose order of the 12 models held from one season to the next (mean r = 0.39 over the three pairs of seasons). Challenge standing (0.06) and strategy (-0.08) did not, and nor did the v9 index as a whole (0.01), because strategy, its largest part, follows how the season happened to fall.",
         ],
-        "fingerprint": "a36448d1947608b9",
+        "fingerprint": "dd3b53621ed4f616",
     },
 ]
 

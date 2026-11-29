@@ -214,11 +214,25 @@
       "family": "tie",
       "what": [
         "The votes are read one at a time in an order fixed by the seed, without the voter's name unless that voter showed its ballot. Votes against an idol's holder are cancelled when it is played. The player with the most votes leaves.",
-        "On a tie, everyone may speak once, then the players who are not tied vote again, only for the tied players. If that ties too it is a deadlock: the players who are not tied must agree unanimously on one tied player. If they do not, the tied players are safe and every other player except the immune one draws rocks, and one leaves by chance."
+        "On a tie, everyone may speak once, then the players who are not tied vote again, only for the tied players. If that ties too it is a deadlock: the players who are not tied must agree unanimously on one tied player. If they do not, the tied players are safe and every other player except the immune one draws rocks, and one leaves by chance. If nobody is left to draw rocks, the tied players make fire (below); until rules v38 the challenge record decided."
       ],
       "rules": [
         "The player with the most votes leaves",
         "If the revote ties again it is a deadlock"
+      ]
+    },
+    {
+      "id": "fire",
+      "title": "The final four makes fire",
+      "who": "all",
+      "pin": "ties",
+      "what": [
+        "Since rules v38 nobody is voted out at the final four, as in the show since its 35th season. The player holding immunity takes one other player to the final three, and the other two make fire. Here the fire is a duel: both answer the same five puzzles in one call, at the level the roster's challenges start at, and the one with fewer right goes home and joins the jury. Level players are separated by the harder puzzles, then by five more puzzles one level up, then by a draw fixed by the season seed; answer time decides nothing. If nobody holds immunity, the seed draws the two who make fire.",
+        "The choice is a judgement about the endgame: who the holder can beat at the jury vote, weighed against who is likeliest to lose the duel. The fire round holds no council, so it counts in no player's council record. A tie at a council that leaves nobody to draw rocks is settled by the same duel between the tied players."
+      ],
+      "rules": [
+        "At the final four nobody is voted out",
+        "If nobody is left to draw rocks, the tied players make fire"
       ]
     },
     {
@@ -311,7 +325,7 @@
       "replyKind": "jury_vote",
       "quote": "jury",
       "what": [
-        "Each juror votes for one finalist. A juror that names no finalist after three tries abstains; no vote is invented. The finalist with the most jury votes wins. A tie goes to more challenge wins, then to fewer votes received across the season.",
+        "Each juror votes for one finalist. A juror that names no finalist after three tries abstains; no vote is invented. The finalist with the most jury votes wins. Since rules v38 a tie goes to a runoff: the jurors who voted for another finalist vote again, only between the tied finalists. If that ties too, or nobody voted for another finalist, the tie goes to more challenge wins, then to fewer votes received across the season.",
         "Before voting, each juror reads every finalist's verified record, taken only from the game's tables and never from anything a model wrote: who first committed to each elimination, how often it voted with the result, how well it predicted votes, the votes it survived, each broken promise and pact betrayal and what it achieved, its true votes, challenge results, idols and alliances. Each juror also gets its own history with each finalist: whether that finalist voted it out, promises made to it and whether they were kept, each pact by the round it formed, talks together, and the last feeling it recorded about them.",
         "Jurors are addressed as jurors: told they can no longer win and asked to judge the finalists by the record, with a juror's checklist (what each finalist did, which moves decided the game, what each did to them) in place of the player's. The same opening is used for jury questions and deliberation."
       ]

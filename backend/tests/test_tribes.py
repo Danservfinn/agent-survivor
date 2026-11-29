@@ -407,6 +407,28 @@ class SeasonTest(unittest.TestCase):
         self.assertFalse(jurors & early)
         self.assertEqual(self.conn.execute("SELECT MIN(round) FROM AuctionBids").fetchone()[0], merged_after + 1)
 
+    def test_the_final_four_makes_fire_and_the_loser_joins_the_jury(self) -> None:
+        # rules v38
+        from backend import council_record, season_report
+
+        rows = self.conn.execute("SELECT round, payload FROM StoryEvents WHERE kind = 'fire_duel'").fetchall()
+        self.assertEqual(len(rows), 1)
+        fire_round, duel = rows[0]["round"], json.loads(rows[0]["payload"])
+        left = self.conn.execute(
+            "SELECT COUNT(*) FROM Agents WHERE status = 'active' OR elimination_round >= ?", (fire_round,)
+        ).fetchone()[0]
+        self.assertEqual(left, 4)
+        choice = json.loads(self.conn.execute("SELECT payload FROM StoryEvents WHERE kind = 'fire_choice'").fetchone()[0])
+        self.assertEqual(sorted(duel["fire_ids"]), choice["fire_ids"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM Votes WHERE round = ?", (fire_round,)).fetchone()[0], 0)
+        loser = self.conn.execute("SELECT elimination_round FROM Agents WHERE agent_id = ?", (duel["loser_id"],)).fetchone()[0]
+        self.assertEqual(loser, fire_round)
+        jurors = {r[0] for r in self.conn.execute("SELECT DISTINCT juror_id FROM JuryVotes")}
+        self.assertIn(duel["loser_id"], jurors)
+        self.assertEqual(len(jurors), 5)
+        db = self.conn.execute("PRAGMA database_list").fetchone()[2]
+        self.assertNotIn(fire_round, council_record.councils(season_report._load(Path(db))))
+
     def test_the_index_counts_only_councils_a_players_tribe_sat_at(self) -> None:
         from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, score_season
 

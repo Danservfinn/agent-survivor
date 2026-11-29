@@ -100,7 +100,7 @@ WEIGHTS = {
     "social": 0.20,
 }
 # the council kinds of StoryEvents the council record reads
-_COUNCIL_EVENTS = ("revote_booth", "revote_call", "elimination", "deadlock_result", "rock_draw", "tiebreak", "immunity_given")
+_COUNCIL_EVENTS = ("revote_booth", "revote_call", "elimination", "deadlock_result", "rock_draw", "tiebreak", "tie_duel", "immunity_given")
 
 
 def _prediction_accuracy(votes: list[dict[str, Any]], agent_id: str) -> float | None:

@@ -510,7 +510,7 @@ function tallyText(r) {
   var counts = Object.keys(r.tally || {}).map(function (k) { return r.tally[k]; }).sort(function (a, b) { return b - a; });
   return counts.join("-") + (r.revote_tally ? ", revote" : "");
 }
-var DECIDED = { revote: "after a revote", unanimous: "after a deadlock, by a unanimous decision", rocks: "after a deadlock, by drawing rocks", tiebreak: "after a deadlock, by the challenge-record tiebreak" };
+var DECIDED = { revote: "after a revote", unanimous: "after a deadlock, by a unanimous decision", rocks: "after a deadlock, by drawing rocks", tiebreak: "after a deadlock, by the challenge-record tiebreak", fire: "by losing the fire" };
 /* a season ends with a winner, stops early (cost cap, outage), or is still running */
 var STOPPED = !S.winner && (S.cap_reached || S.interrupted);
 var LAST_PLAYED = Math.max.apply(null, [0].concat(D.rounds.map(function (r) { return r.round; })));
@@ -1240,7 +1240,7 @@ function roundCard(r, open) {
   }
 
   var vt = h("div", null, h("p", { class: "sub-l", text: "Votes" }));
-  if (!r.votes.length) vt.appendChild(h("p", { class: "note", text: "No votes recorded." }));
+  if (!r.votes.length) vt.appendChild(h("p", { class: "note", text: r.fire ? "No vote at the final four: the fire decided." : "No votes recorded." }));
   r.votes.forEach(function (v) {
     var right = r.eliminated_id && v.target_id === r.eliminated_id;
     var kind = v.spoiled ? "spoiled" : v.extra ? "extra vote" : null;
@@ -1260,7 +1260,16 @@ function roundCard(r, open) {
   if (r.revote_tally) notes.appendChild(h("p", { class: "note", text: "First ballot tied. Revote: " + Object.keys(r.revote_tally).map(function (k) { return nm(k) + " " + r.revote_tally[k]; }).join(", ") + "." }));
   if (r.deadlock) notes.appendChild(h("p", { class: "note", text: r.deadlock.how === "rocks" ? "The revote tied too. With no unanimous choice, " + (r.deadlock.drew || []).length + " players drew rocks and " + nm(r.deadlock.eliminated_id) + " drew the odd one."
     : r.deadlock.how === "unanimous" ? "The revote tied too. The players agreed unanimously that " + nm(r.deadlock.eliminated_id) + " would go."
+    : r.deadlock.how === "fire" ? "The revote tied too, and nobody was left to draw rocks, so the tied players made fire: " + nm(r.deadlock.eliminated_id) + " lost the duel and went."
     : "The revote tied too, and nobody was left to draw rocks, so the season's challenge record decided: " + nm(r.deadlock.eliminated_id) + " went." }));
+  if (r.fire) {
+    var fs = (r.fire.sets || []).map(function (set) { return Object.keys(set).map(function (k) { return nm(k) + " " + set[k] + "/5"; }).join(", "); }).join("; then ");
+    notes.appendChild(h("p", { class: "note" }, r.fire.chooser_id && r.fire.chosen_by === "choice" ? [h("b", null, who(r.fire.chooser_id)), " held immunity and took ", h("b", null, who(r.fire.taken_id)), " to the final three. "]
+      : r.fire.chooser_id ? [h("b", null, who(r.fire.chooser_id)), " made no usable choice, so the seed sent ", h("b", null, who(r.fire.taken_id)), " through. "]
+      : "Nobody held immunity, so the seed drew who made fire. ",
+      (r.fire.fire_ids || []).map(nm).join(" and ") + " made fire, a duel on five puzzles (" + fs + (r.fire.drawn ? "; still level, so the seeded draw decided" : "") + "). ",
+      h("b", null, who(r.fire.loser_id)), " lost and joined the jury."));
+  }
   var spoiledN = r.votes.filter(function (v) { return v.spoiled; }).length;
   if (spoiledN) notes.appendChild(h("p", { class: "note", text: spoiledN + (spoiledN === 1 ? " ballot was" : " ballots were") + " spoiled: the model gave no valid vote after three tries, so it counted for nobody." }));
   if (r.promises.length) {
@@ -1311,6 +1320,7 @@ function finale() {
   }));
   var votes = h("div", { class: "card card-pad" }, h("h3", { text: "Jury votes" }), h("p", { class: "card-sub", text: "Each juror is a player voted out earlier in the season." }),
     F.jury.map(function (j) { return h("div", { class: "vote" }, h("b", null, who(j.juror_id)), h("span", { class: "arrow", text: "→" }), h("b", { class: j.finalist_id === F.winner_id ? "yes" : null }, who(j.finalist_id)), j.reason ? h("span", { class: "why", text: j.reason }) : null); }));
+  if (F.runoff) votes.appendChild(h("p", { class: "note", style: "margin-top:8px", text: "The jury tied between " + F.runoff.tied_ids.map(nm).join(" and ") + ", so the jurors who voted for another finalist chose between them: " + Object.keys(F.runoff.ballots).map(function (k) { return nm(k) + " \u2192 " + (F.runoff.ballots[k] ? nm(F.runoff.ballots[k]) : "no vote"); }).join(", ") + "." }));
   return add(sec, [cards, votes]);
 }
 
@@ -1338,7 +1348,7 @@ function entryView() {
   var why = h("div", { class: "card card-pad" }, h("h3", { text: EV.why_left ? "Why it was voted out" : "How it finished" }));
   var w = EV.why_left;
   if (w) {
-    add(why, [h("p", { class: "note" }, "Voted out in ", h("a", { href: "#round-" + w.round, text: "round " + w.round }), w.tally ? " (" + w.tally + ")" : "", w.decided_by && DECIDED[w.decided_by] ? ", " + DECIDED[w.decided_by] : "", ".")]);
+    add(why, [h("p", { class: "note" }, w.decided_by === "fire" ? "Out in " : "Voted out in ", h("a", { href: "#round-" + w.round, text: "round " + w.round }), w.tally ? " (" + w.tally + ")" : "", w.decided_by && DECIDED[w.decided_by] ? ", " + DECIDED[w.decided_by] : "", ".")]);
     if (w.voters.length) add(why, [h("p", { class: "sub-l", style: "margin-top:12px", text: "The votes that sent it home" })].concat(w.voters.map(function (v) {
       return h("div", { class: "vote" }, h("b", null, who(v.voter_id)), v.reason ? h("span", { class: "why", text: v.reason }) : null);
     })));

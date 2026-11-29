@@ -49,6 +49,7 @@ const HIGHLIGHT_KINDS = new Set([
   "elimination",
   "exit_confessional",
   "revote_call",
+  "fire_duel",
   "finale_intro",
   "finale_pitch",
   "jury_vote",
@@ -137,6 +138,10 @@ const KIND_LABEL: Record<string, string> = {
   group_conversation: "talk",
   dialogue: "talk",
   tiebreak: "tiebreak",
+  tie_duel: "fire",
+  fire_choice: "fire",
+  fire_duel: "fire",
+  jury_runoff: "jury",
 };
 
 export default function Benchmark() {

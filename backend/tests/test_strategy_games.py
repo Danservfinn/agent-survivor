@@ -35,6 +35,9 @@ class ScheduleTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             rules = "\n".join(llm_context.game_rules())
         self.assertIn("there are no puzzles", rules)
+        # rules v38: the final four's fire is a puzzle duel, the one place puzzles are left
+        self.assertIn(llm_context.FIRE_RULE, rules)
+        rules = rules.replace(llm_context.FIRE_RULE, "")
         self.assertNotIn("five puzzles", rules)
         self.assertNotIn("per puzzle solved", rules)
         self.assertNotIn("answer puzzles wrong", rules)

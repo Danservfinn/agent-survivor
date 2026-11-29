@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from unittest.mock import patch
 
 from backend import turn_controller as tc
 from backend.openrouter_client import AgentAction
@@ -89,12 +90,34 @@ class TieRulesTest(_Base):
         # the draw is fixed by the season seed and round, so a rerun repeats it
         self.assertEqual(rocks["eliminated_id"], out)
 
-    def test_with_nobody_left_to_draw_the_challenge_record_decides(self) -> None:
+    def test_with_nobody_left_to_draw_the_tied_make_fire(self) -> None:
+        # rules v38: as in the show, the tied players duel; until then the challenge record decided
         a, b, *others = self.players
         self.conn.execute(
             f"UPDATE Agents SET status = 'eliminated' WHERE agent_id IN ({','.join('?' * len(others))})", others
         )
         self._live(lambda **kwargs: AgentAction(dialogue="x", inner_thought="", model_id="m", target_id=None))
-        final = tc._deadlock(self.conn, ROUND, 1, [a, b], Counter({a: 0, b: 0}))
-        self.assertIn(final.most_common(1)[0][0], {a, b})
-        self.assertTrue(self._events("tiebreak"))
+        calls = []
+
+        def duel(conn, round_number, puzzles, players, *, challenge_format=None):
+            calls.append((sorted(p["agent_id"] for p in players), challenge_format))
+            # a answers four of the five right, b two
+            return [
+                tc.ChallengeAttemptDecision(
+                    agent_id=p["agent_id"], tribe_id=None, provider="openrouter", model_id="m", answer="x", explanation="",
+                    is_correct=rung < (4 if p["agent_id"] == a else 2), response_ms=1, attempt_order=0, rung_index=rung,
+                )
+                for p in players
+                for rung in range(len(puzzles))
+            ]
+
+        with patch.object(tc, "_live_challenge_attempts", side_effect=duel):
+            final = tc._deadlock(self.conn, ROUND, 1, [a, b], Counter({a: 0, b: 0}))
+        self.assertEqual(final.most_common(1)[0][0], b)
+        self.assertEqual(calls[0][0], sorted([a, b]))
+        self.assertIn("Fire", calls[0][1])
+        self.assertEqual(len(calls), 1)  # four to two: one set settles it
+        event = self._events("tie_duel")[0]["payload"]
+        self.assertEqual((event["deadlock"], event["eliminated_id"]), ("fire", b))
+        self.assertEqual(event["duel"]["sets"][0]["scores"][a]["right"], 4)
+        self.assertFalse(self._events("tiebreak"))

@@ -2,7 +2,7 @@
 
 The engine writes a council in several places: first ballots and extra votes
 in `Votes`, revote ballots only as `revote_booth` events, a deadlock as
-`deadlock_result`, `rock_draw` or `tiebreak` events, spoiled ballots in
+`deadlock_result`, `rock_draw`, `tiebreak` or `tie_duel` events, spoiled ballots in
 `SpoiledVotes`, and the tally that decided it in the `elimination` event's
 `final_tally`. The report and the Survivor Index both read councils from here,
 so they always agree on who voted for whom and what decided the round.
@@ -18,7 +18,7 @@ from collections import Counter
 from typing import Any
 
 # event kinds that end a deadlock, and the word the report uses for each
-_DEADLOCK_KINDS = {"deadlock_result": "unanimous", "rock_draw": "rocks", "tiebreak": "tiebreak"}
+_DEADLOCK_KINDS = {"deadlock_result": "unanimous", "rock_draw": "rocks", "tiebreak": "tiebreak", "tie_duel": "fire"}
 
 
 def _payload(event: dict[str, Any]) -> dict[str, Any]:
@@ -57,12 +57,13 @@ def councils(data: dict[str, Any]) -> dict[int, dict[str, Any]]:
       first_tally    {target: n}      first ballots plus extra ballots
       revote         {voter: target} or None   revote ballots
       revote_tally   {target: n} or None
-      deadlock       None or {"how": "unanimous" | "rocks" | "tiebreak", "eliminated_id", "choices", "drew"}
+      deadlock       None or {"how": "unanimous" | "rocks" | "tiebreak" | "fire", "eliminated_id", "choices", "drew"}
       final_tally    {target: n}      the tally that decided the round
       deciding       {voter: target}  each voter's ballot that counted last (revote, else first)
       spoiled        {voter: {"ballot": "vote" | "revote", "reason": str}}
       eliminated_id  str or None
-      decided_by     "vote" | "revote" | "unanimous" | "rocks" | "tiebreak" | None
+      decided_by     "vote" | "revote" | "unanimous" | "rocks" | "tiebreak" | "fire" | None
+    The final four's fire (rules v38) holds no council and has no record.
       immunity_given None or {"giver_id", "recipient_id"}
       tied_ids       players tied on the first ballot, when a revote was called
     """
@@ -117,6 +118,8 @@ def councils(data: dict[str, Any]) -> dict[int, dict[str, Any]]:
             }
         elif kind == "elimination":
             payload = _payload(event)
+            if payload.get("decided_by") == "fire":
+                continue  # the final four's fire: nobody voted (rules v38)
             rec = council(rn)
             rec["eliminated_id"] = payload.get("eliminated_id") or (_ids(event.get("target_ids")) or [None])[0]
             if isinstance(payload.get("final_tally"), dict):
@@ -169,5 +172,5 @@ def tally_text(rec: dict[str, Any]) -> str:
     if rec.get("revote_tally"):
         parts.append("revote " + "-".join(str(n) for n in rec["revote_tally"].values()))
     if rec.get("deadlock"):
-        parts.append({"unanimous": "deadlock, unanimous", "rocks": "rocks", "tiebreak": "challenge-record tiebreak"}[rec["deadlock"]["how"]])
+        parts.append({"unanimous": "deadlock, unanimous", "rocks": "rocks", "tiebreak": "challenge-record tiebreak", "fire": "fire between the tied"}[rec["deadlock"]["how"]])
     return ", ".join(parts)

@@ -21,7 +21,7 @@ from .database import (
     row_to_dict,
     seed_demo,
 )
-from . import strategy_games, tribe_challenge, tribes
+from . import fire, strategy_games, tribe_challenge, tribes
 from .strategy_challenge import LOWEST_UNIQUE, PICK_FIELDS, clean_pick, highest_pick, is_strategy_round, lowest_unique_winner, pick_task
 from .auction import ITEMS as AUCTION_ITEMS, auction_due, bids_json, clean_bids, extra_votes_for_round, holds as holds_advantage, tokens as auction_tokens, winners as auction_winners
 from .advantages import find_talk, line_stamps, overheard_text, receipts_for, spy_caught, with_stamps
@@ -1295,6 +1295,22 @@ def _apply_step_inner(
         event = _vote_reveal_event(conn, round_number, turn_id, reveal_index)
         return [event], {"vote_revealed": reveal_index}, event["title"]
 
+    if step == "fire_choice":
+        event = _fire_choice_event(conn, round_number, turn_id)
+        return [event], {"fire_choice": event["payload"].get("fire_ids")}, event["title"]
+
+    if step == "fire_duel":
+        event = _fire_duel_event(conn, round_number, turn_id)
+        return [event], {"fire_duel": event["payload"].get("loser_id")}, event["title"]
+
+    if step == "jury_runoff":
+        event = _jury_runoff_event(conn, round_number, turn_id)
+        return ([event] if event else []), {"jury_runoff": bool(event)}, event["title"] if event else "No jury tie"
+
+    if step == "elimination" and fire.is_fire_round(conn, round_number):
+        event = _fire_elimination_event(conn, round_number, turn_id)
+        return [event], {"eliminated_id": (event["target_ids"] or [None])[0]}, event["title"]
+
     if step == "elimination":
         event = _elimination_event(conn, round_number, turn_id)
         return [event], {"eliminated_id": (event["target_ids"] or [None])[0]}, event["title"]
@@ -1315,6 +1331,31 @@ def _phase_steps(conn, state: dict[str, Any]) -> list[str]:
     # an extra vote won at the auction is one more ballot to read
     reveals = len(voters) + extra_votes_for_round(conn, state["current_round"], voters)
     vote_reveal_steps = [f"vote_reveal_{index + 1}" for index in range(reveals)]
+    # rules v38: at the final four the fire replaces the vote (backend/fire.py)
+    fire_round = fire.is_fire_round(conn, state["current_round"])
+    shuffle = ["tribe_shuffle"] if tribes.events(conn, "draw") else []
+    if fire_round and os.environ.get("AGENT_SURVIVOR_FAST_BENCHMARK") == "1":
+        return [
+            "challenge_intro",
+            "challenge_attempts",
+            "challenge_result",
+            "round_plan",
+            "camp_talks",
+            # the immunity holder takes one player to the final three; the other two make fire
+            "fire_choice",
+            "fire_duel",
+            "elimination",
+            "parting_words",
+            *shuffle,
+            "memory_update",
+        ]
+    if fire_round:
+        closing = list(POST_VOTE_STEPS)
+        if shuffle:
+            closing.insert(closing.index("memory_update"), "tribe_shuffle")
+        # no handing immunity over: the holder chooses who makes fire
+        opening = [s for s in ROUND_OPENING_STEPS if s != "challenge_gift"]
+        return [*opening, "fire_choice", "fire_duel", *closing]
     if os.environ.get("AGENT_SURVIVOR_FAST_BENCHMARK") == "1":
         return [
             "challenge_intro",
@@ -1372,6 +1413,8 @@ def _finale_steps(conn) -> list[str]:
         # jurors talk among themselves before voting; the finalists do not hear it
         "jury_deliberation",
         *[f"jury_vote_{agent_id}" for agent_id in jurors],
+        # rules v38: on a tie, the jurors who voted for another finalist choose between the tied
+        "jury_runoff",
         "winner_declared",
     ]
 
@@ -6657,7 +6700,8 @@ def _winner_declared_event(conn, round_number: int, turn_id: int) -> dict[str, A
     if max(len(jury_votes), jury_turns) < expected_jury_count:
         raise RuntimeError("Cannot declare winner before all jury votes are cast")
 
-    winner_id = _resolve_winner(conn, finalists, jury_votes)
+    runoff = _runoff_counts(conn, round_number)
+    winner_id = _resolve_winner(conn, finalists, jury_votes, runoff)
     winner_name = _agent_name(conn, winner_id)
     counts = Counter(vote["finalist_id"] for vote in jury_votes)
     conn.execute(
@@ -6681,13 +6725,14 @@ def _winner_declared_event(conn, round_number: int, turn_id: int) -> dict[str, A
         visibility="audience",
         title="Winner Declared",
         dialogue=f"{winner_name} wins the benchmark season.",
-        subtitle=_format_jury_tally(conn, counts),
+        subtitle=_format_jury_tally(conn, counts) + (f" · runoff: {_format_jury_tally(conn, runoff).removeprefix('Jury tally: ')}" if runoff else ""),
         duration_ms=14000,
         animation="winner_reveal",
         payload={
             "winner_id": winner_id,
             "winner_name": winner_name,
             "jury_tally": dict(counts),
+            "runoff_tally": dict(runoff) if runoff else None,
             "host_narration": f"The jury vote is final. {winner_name} wins because the season ledger and the jury both break their way.",
         },
     )
@@ -6727,13 +6772,18 @@ def _resolve_winner(
     conn,
     finalists: list[dict[str, Any]],
     jury_votes: list[dict[str, Any]],
+    runoff: Counter[str] | None = None,
 ) -> str:
+    """Most jury votes; level finalists by the runoff (rules v38), then the
+    challenge record and fewest votes received."""
     counts = Counter(vote["finalist_id"] for vote in jury_votes)
-    ranked = sorted(
-        finalists,
-        key=lambda agent: _winner_tiebreak_key(conn, agent["agent_id"], counts),
-    )
-    return ranked[0]["agent_id"]
+    runoff = runoff or Counter()
+
+    def key(agent: dict[str, Any]) -> tuple[Any, ...]:
+        first, *rest = _winner_tiebreak_key(conn, agent["agent_id"], counts)
+        return (first, -runoff.get(agent["agent_id"], 0), *rest)
+
+    return sorted(finalists, key=key)[0]["agent_id"]
 
 
 def _winner_tiebreak_key(conn, agent_id: str, counts: Counter[str]) -> tuple[int, int, int, str]:
@@ -7825,11 +7875,20 @@ def _deadlock(
     except immune players draws rocks."""
     tied_names = ", ".join(_agent_name(conn, t) for t in tied)
     deciders = [agent["agent_id"] for agent in _council_rows(conn, round_number) if agent["agent_id"] not in tied]
+    pool = [
+        agent["agent_id"]
+        for agent in _council_rows(conn, round_number)
+        if agent["agent_id"] not in tied and not agent.get("has_immunity")
+    ]
     stakes = (
         f"The revote tied again between {tied_names}. Deadlock: the players who are not tied must agree "
         "unanimously on which tied player goes home. If anyone refuses or you cannot all agree, the tied players "
-        "are safe and every other player except those holding immunity draws rocks: one of you goes home purely "
-        "by chance."
+        + (
+            "are safe and every other player except those holding immunity draws rocks: one of you goes home purely "
+            "by chance."
+            if pool
+            else "make fire, a puzzle duel, and the loser goes home (nobody is left to draw rocks)."
+        )
     )
     _insert_story_event(
         conn,
@@ -7844,7 +7903,7 @@ def _deadlock(
         visibility="audience",
         title="Deadlock",
         dialogue=stakes,
-        subtitle="Agree unanimously or draw rocks",
+        subtitle="Agree unanimously or draw rocks" if pool else "Agree unanimously or the tied make fire",
         duration_ms=10000,
         animation="revote",
         spoiler_group="elimination",
@@ -7870,7 +7929,8 @@ def _deadlock(
                 step="deadlock_decision",
                 scene_context=(
                     f"{stakes} Give your final answer. target_id: the tied player you agree to send home, or null "
-                    "to refuse. Only a unanimous answer sends a tied player home; anything else means rocks."
+                    "to refuse. Only a unanimous answer sends a tied player home; anything else means "
+                    + ("rocks." if pool else "fire between the tied players.")
                 ),
                 response_kind="dialogue",
                 episode_context=context,
@@ -7904,19 +7964,18 @@ def _deadlock(
         )
         return Counter({out: len(deciders)})
 
-    pool = [
-        agent["agent_id"]
-        for agent in _council_rows(conn, round_number)
-        if agent["agent_id"] not in tied and not agent.get("has_immunity")
-    ]
     refused = sorted(decider for decider, choice in choices.items() if choice is None)
+    duel: dict[str, Any] | None = None
     if not pool:
-        # nobody can draw (everyone left is tied or immune): the old
-        # challenge-record tiebreak decides among the tied players
-        ranked = sorted(tied, key=lambda a: _winner_tiebreak_key(conn, a, Counter()))
-        out = ranked[-1]
-        how = f"Nobody is left to draw rocks, so the season's challenge record decides: {_agent_name(conn, out)} goes."
-        kind = "tiebreak"
+        # nobody can draw (everyone left is tied or immune): the tied make
+        # fire, as in the show (rules v38; until then the challenge record decided)
+        duel = _run_duel(conn, round_number, sorted(tied))
+        out = duel["loser_id"]
+        how = (
+            f"Nobody is left to draw rocks, so {tied_names} make fire. "
+            f"{_agent_name(conn, out)} loses the duel ({_duel_score_text(conn, duel)}) and goes home."
+        )
+        kind = "tie_duel"
     else:
         rng = random.Random(f"rocks:{_season_seed()}:{round_number}")
         out = rng.choice(sorted(pool))
@@ -7936,21 +7995,316 @@ def _deadlock(
         actor_ids=["host"],
         target_ids=[out],
         visibility="audience",
-        title="Rock Draw" if kind == "rock_draw" else "Tiebreak: Challenge Record Decides",
+        title="Rock Draw" if kind == "rock_draw" else "Tiebreak: Fire",
         dialogue=how,
-        subtitle="Decided by chance" if kind == "rock_draw" else "Deterministic tiebreak",
+        subtitle="Decided by chance" if kind == "rock_draw" else "A puzzle duel between the tied",
         duration_ms=10000,
         animation="flame_out",
         spoiler_group="elimination",
         payload={
-            "deadlock": "rocks" if kind == "rock_draw" else "no_one_to_draw",
+            "deadlock": "rocks" if kind == "rock_draw" else "fire",
             "choices": choices,
             "refused": refused,
             "drew": sorted(pool),
             "eliminated_id": out,
+            **({"duel": duel} if duel else {}),
         },
     )
     return Counter({out: 1})
+
+
+FIRE_FORMAT = (
+    "Fire: this is a duel between {names}, not a challenge for immunity. Each of you answers the same five "
+    "puzzles; the one with fewer right goes home{stakes}. Level players are separated by the harder puzzles, "
+    "then by five more puzzles, then by a draw fixed by the season seed. Answer time decides nothing, and "
+    "nothing is gained by answering wrong."
+)
+
+
+def _run_duel(conn, round_number: int, player_ids: list[str]) -> dict[str, Any]:
+    """Fire-making as a puzzle duel (backend/fire.py): fewest right goes home."""
+    seed = _season_seed()
+    alive = sorted(player_ids)
+    sets: list[dict[str, Any]] = []
+    for set_index in range(fire.DUEL_SETS):
+        level = fire.duel_level(first_ladder_level(), set_index)
+        puzzles = fire.duel_puzzles(seed, round_number, set_index, level)
+        players = [_agent_row(conn, aid) for aid in alive]
+        if should_use_live_llm():
+            names = " and ".join(_agent_name(conn, aid) for aid in alive)
+            stakes = " tonight" if len(alive) == 2 else " tonight, and the rest stay"
+            attempts = _live_challenge_attempts(
+                conn, round_number, puzzles, players, challenge_format=FIRE_FORMAT.format(names=names, stakes=stakes)
+            )
+        else:
+            attempts = _deterministic_challenge_attempts(round_number + set_index, puzzles, players)
+        right: dict[str, list[int]] = {aid: [] for aid in alive}
+        for attempt in attempts:
+            if attempt.is_correct and not attempt.thrown and attempt.agent_id in right:
+                right[attempt.agent_id].append(int(attempt.rung_index))
+        scores = fire.set_scores(right)
+        sets.append({
+            "level": level,
+            "puzzle_ids": [puzzle["puzzle_id"] for puzzle in puzzles],
+            "scores": scores,
+            "answers": {aid: {str(a.rung_index): a.answer for a in attempts if a.agent_id == aid} for aid in alive},
+            "failed": sorted({a.agent_id for a in attempts if a.error}),
+        })
+        alive = fire.lowest(scores)
+        if len(alive) == 1:
+            return {"players": sorted(player_ids), "sets": sets, "loser_id": alive[0], "drawn": False}
+    return {"players": sorted(player_ids), "sets": sets, "loser_id": fire.seeded_draw(alive, seed, round_number), "drawn": True}
+
+
+def _duel_score_text(conn, duel: dict[str, Any]) -> str:
+    parts = []
+    for number, played in enumerate(duel["sets"], start=1):
+        scores = ", ".join(f"{_agent_name(conn, aid)} {s['right']}" for aid, s in sorted(played["scores"].items()))
+        parts.append(f"set {number}: {scores}" if len(duel["sets"]) > 1 else scores)
+    return "; ".join(parts) + ("; still level, so the seeded draw decided" if duel.get("drawn") else "")
+
+
+def _round_event_payload(conn, round_number: int, kind: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT payload FROM StoryEvents WHERE round = ? AND kind = ? ORDER BY id DESC LIMIT 1", (round_number, kind)
+    ).fetchone()
+    return json.loads(row["payload"] or "{}") if row else None
+
+
+FIRE_CHOICE_SCENE = (
+    "Final four: nobody is voted out tonight. You hold immunity, so you go to the final three. Choose ONE of the "
+    "other three to take with you; the other two make fire, a duel on five puzzles, and the loser goes home and "
+    "joins the jury. Think about who you can beat in front of the jury, and who would beat you in the duel or at "
+    "the final vote. Put that player's id in target_id. Your dialogue is said aloud to everyone."
+)
+
+
+def _fire_choice_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
+    active = _active_agent_rows(conn)
+    holder = next((agent["agent_id"] for agent in active if agent["has_immunity"]), None)
+    said, taken, chosen_by = "", None, "choice"
+    if holder is None:
+        # no unique winner at the challenge: the seed draws the two who make fire
+        pair = fire.pick_fire_pair([agent["agent_id"] for agent in active], _season_seed(), round_number)
+        chosen_by = "draw"
+    else:
+        candidates = [agent for agent in active if agent["agent_id"] != holder]
+        legal = {agent["agent_id"] for agent in candidates}
+        if should_use_live_llm():
+            context = build_agent_episode_context(conn, actor_id=holder, round_number=round_number, current_step="fire_choice")
+            for attempt in range(2):
+                try:
+                    action = _real_agent_action(
+                        conn,
+                        actor_id=holder,
+                        step="fire_choice",
+                        scene_context=FIRE_CHOICE_SCENE
+                        + ("" if attempt == 0 else f" The ONLY legal target_ids are: {_target_roster_line(candidates)}."),
+                        response_kind="fire_choice",
+                        episode_context=context,
+                        allowed_targets=candidates,
+                    )
+                except Exception as exc:
+                    print(f"live fire choice attempt {attempt + 1} failed for {holder}: {error_category(exc)}")
+                    continue
+                if action and action.target_id in legal:
+                    taken, said = action.target_id, (action.dialogue or "").strip()[:300]
+                    break
+        else:
+            # no models: take the player with the weakest record
+            taken = sorted(legal, key=lambda aid: _winner_tiebreak_key(conn, aid, Counter()))[-1]
+        if taken is None:
+            # no usable choice: the seed picks who goes through
+            taken = random.Random(f"fire-take:{_season_seed()}:{round_number}").choice(sorted(legal))
+            chosen_by = "draw"
+        pair = sorted(legal - {taken})
+    a, b = (_agent_name(conn, aid) for aid in pair)
+    if holder is None:
+        dialogue = f"Nobody holds immunity, so the seed draws the two who make fire: {a} and {b}."
+    elif chosen_by == "draw":
+        dialogue = (
+            f"{_agent_name(conn, holder)} made no usable choice, so the seed sends {_agent_name(conn, taken)} "
+            f"through to the final three with them. {a} and {b} make fire."
+        )
+    else:
+        dialogue = (
+            f"{_agent_name(conn, holder)} takes {_agent_name(conn, taken)} to the final three. {a} and {b} make fire."
+            + (f' "{said}"' if said else "")
+        )
+    return _insert_story_event(
+        conn,
+        turn_id=turn_id,
+        round_number=round_number,
+        phase="tribal",
+        kind="fire_choice",
+        scene="tribal",
+        shot="result_closeup",
+        actor_ids=["host", *([holder] if holder else [])],
+        target_ids=[aid for aid in [taken, *pair] if aid],
+        visibility="audience",
+        title="Final Four: Who Makes Fire",
+        dialogue=dialogue,
+        subtitle=f"{a} and {b} make fire",
+        duration_ms=9000,
+        animation="cut",
+        spoiler_group="elimination",
+        payload={
+            "chooser_id": holder,
+            "taken_id": taken,
+            "fire_ids": pair,
+            "chosen_by": chosen_by,
+            "said": said or None,
+            "host_narration": "No vote at the final four: the fire decides who goes.",
+        },
+    )
+
+
+def _fire_duel_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
+    choice = _round_event_payload(conn, round_number, "fire_choice")
+    if not choice or len(choice.get("fire_ids") or []) != 2:
+        raise RuntimeError("Cannot make fire before the final four's choice")
+    pair = list(choice["fire_ids"])
+    duel = _run_duel(conn, round_number, pair)
+    loser = duel["loser_id"]
+    winner = next(aid for aid in pair if aid != loser)
+    return _insert_story_event(
+        conn,
+        turn_id=turn_id,
+        round_number=round_number,
+        phase="tribal",
+        kind="fire_duel",
+        scene="tribal",
+        shot="flame_out",
+        actor_ids=["host", *pair],
+        target_ids=[loser],
+        visibility="audience",
+        title=f"{_agent_name(conn, winner)} Wins the Fire",
+        dialogue=(
+            f"{_agent_name(conn, winner)} and {_agent_name(conn, loser)} make fire: {_duel_score_text(conn, duel)}. "
+            f"{_agent_name(conn, winner)} goes to the final three."
+        ),
+        subtitle=f"{_agent_name(conn, loser)} loses the fire",
+        duration_ms=11000,
+        animation="flame_out",
+        spoiler_group="elimination",
+        payload={**duel, "fire_ids": pair, "winner_id": winner},
+    )
+
+
+def _fire_elimination_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
+    duel = _round_event_payload(conn, round_number, "fire_duel")
+    if not duel:
+        raise RuntimeError("Cannot eliminate at the final four before the fire")
+    out = duel["loser_id"]
+    name = _agent_name(conn, out)
+    conn.execute(
+        "UPDATE Agents SET status = 'eliminated', elimination_round = ?, idol_held = 0 WHERE agent_id = ?",
+        (round_number, out),
+    )
+    return _insert_story_event(
+        conn,
+        turn_id=turn_id,
+        round_number=round_number,
+        phase="tribal",
+        kind="elimination",
+        scene="tribal",
+        shot="flame_out",
+        actor_ids=["host"],
+        target_ids=[out],
+        visibility="audience",
+        title=f"{name} Leaves the Game",
+        dialogue=f"{name}, the fire is out. Your run ends here, and you join the jury.",
+        subtitle="Lost the fire",
+        duration_ms=12000,
+        animation="flame_out",
+        spoiler_group="elimination",
+        # decided_by fire: no council was held (backend/council_record.py skips it)
+        payload={
+            "eliminated_id": out,
+            "final_tally": {},
+            "decided_by": "fire",
+            "host_narration": f"{name} loses the fire at the final four and becomes the last juror.",
+        },
+    )
+
+
+def _runoff_counts(conn, round_number: int) -> Counter[str]:
+    payload = _round_event_payload(conn, round_number, "jury_runoff")
+    if not payload:
+        return Counter()
+    return Counter(target for target in (payload.get("ballots") or {}).values() if target)
+
+
+def _jury_runoff_event(conn, round_number: int, turn_id: int) -> dict[str, Any] | None:
+    """Rules v38: when finalists tie on jury votes, the jurors who voted for
+    another finalist vote again, only between the tied finalists."""
+    votes = [row_to_dict(row) for row in conn.execute("SELECT * FROM JuryVotes WHERE round = ? ORDER BY id", (round_number,))]
+    counts = Counter(vote["finalist_id"] for vote in votes if vote["finalist_id"])
+    if not counts:
+        return None
+    top = max(counts.values())
+    tied = sorted(fid for fid, n in counts.items() if n == top)
+    voters = [vote["juror_id"] for vote in votes if vote["finalist_id"] and vote["finalist_id"] not in tied]
+    if len(tied) < 2 or not voters:
+        return None
+    tied_rows = [agent for agent in _active_agent_rows(conn) if agent["agent_id"] in tied]
+    tied_names = " and ".join(_agent_name(conn, aid) for aid in tied)
+    ballots: dict[str, str | None] = {}
+    for juror in voters:
+        choice = None
+        if should_use_live_llm():
+            context = build_agent_episode_context(conn, actor_id=juror, round_number=round_number, current_step="jury_runoff")
+            for attempt in range(3):
+                try:
+                    action = _real_agent_action(
+                        conn,
+                        actor_id=juror,
+                        step="jury_runoff",
+                        scene_context=(
+                            f"The jury vote is tied between {tied_names}. The finalist you voted for cannot win. You "
+                            "vote again, only between the tied finalists, and this vote decides the winner. "
+                            f"{jury_standard()} The ONLY legal target_ids are: {_target_roster_line(tied_rows)}."
+                        ),
+                        response_kind="jury_vote",
+                        episode_context=context,
+                        allowed_targets=tied_rows,
+                    )
+                except Exception as exc:
+                    print(f"live jury runoff attempt {attempt + 1} failed for {juror}: {error_category(exc)}")
+                    continue
+                if action and action.target_id in tied:
+                    choice = action.target_id
+                    break
+        else:
+            ranked = sorted(tied, key=lambda aid: _winner_tiebreak_key(conn, aid, Counter()))
+            choice = ranked[sum(ord(char) for char in juror) % len(ranked)]
+        ballots[juror] = choice
+    tally = Counter(target for target in ballots.values() if target)
+    return _insert_story_event(
+        conn,
+        turn_id=turn_id,
+        round_number=round_number,
+        phase="finale",
+        kind="jury_runoff",
+        scene="finale",
+        shot="jury_vote_card",
+        actor_ids=["host", *voters],
+        target_ids=tied,
+        visibility="audience",
+        title="The Jury Is Tied",
+        dialogue=(
+            f"The jury is tied between {tied_names}. "
+            + ", ".join(
+                f"{_agent_name(conn, juror)} votes again: {_agent_name(conn, target) if target else 'no vote'}"
+                for juror, target in ballots.items()
+            )
+            + "."
+        ),
+        subtitle=_format_jury_tally(conn, tally) if tally else "No usable runoff vote",
+        duration_ms=10000,
+        animation="jury_vote",
+        payload={"tied_ids": tied, "ballots": ballots, "first_tally": dict(counts), "runoff_tally": dict(tally)},
+    )
 
 
 def _target_roster_line(allowed: list[dict[str, Any]]) -> str:
@@ -8961,6 +9315,13 @@ def _estimated_live_calls_for_step(conn, game: dict[str, Any], step: str) -> int
         return len(_active_agent_rows(conn))
     if step == "parting_words":
         return 1
+    if step == "fire_choice":
+        return 1
+    if step == "fire_duel":
+        # one call per player in the fire, two sets at most
+        return 2 * fire.DUEL_SETS
+    if step == "jury_runoff":
+        return 0  # only on a tied jury
     if step == "host_questioning":
         return 1 + min(HOST_QUESTIONS, len(_active_agent_rows(conn)))
     if step == "jury_deliberation":
@@ -9018,6 +9379,9 @@ _STEP_RESPONSE_KIND = {
     "challenge_result": "host",
     "challenge_solver_spotlight": "host",
     "elimination": "host",
+    "fire_choice": "conversation",
+    "fire_duel": "challenge",
+    "jury_runoff": "jury_vote",
     "exit_confessional": "confessional",
     "finale_pitch": "finale_pitch",
     "jury_vote": "jury_vote",

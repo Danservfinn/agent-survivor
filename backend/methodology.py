@@ -253,6 +253,8 @@ def family_of(entry: dict[str, Any]) -> str | None:
         ("host_questioning", "host_answer"),
         ("parting_words", "parting"),
         ("elimination", "tie"),
+        ("fire_choice", "fire_choice"),
+        ("jury_runoff", "jury_vote"),
         ("finale_pitch_", "pitch"),
         ("finale_crossfire", "crossfire"),
         ("jury_questions", "jury_question"),

@@ -205,7 +205,8 @@ def build_moments(
                 else f"The revote tied {_tally_text(r['revote_tally'])} too, and "
                 + {"unanimous": f"the players agreed unanimously to send {nm(r['eliminated_id'])} home.",
                    "rocks": f"{nm(r['eliminated_id'])} drew the odd rock.",
-                   "tiebreak": f"the challenge record sent {nm(r['eliminated_id'])} home."}[r["deadlock"]["how"]]
+                   "tiebreak": f"the challenge record sent {nm(r['eliminated_id'])} home.",
+                   "fire": f"with nobody left to draw rocks, {nm(r['eliminated_id'])} lost the fire."}[r["deadlock"]["how"]]
             ),
             round_=r["round"],
             actors=[r["eliminated_id"]],

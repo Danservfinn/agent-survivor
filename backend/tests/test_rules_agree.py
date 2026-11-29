@@ -163,6 +163,20 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.says("picks a whole number from 1 to twice the number of players")
         self.says("the lowest number picked by exactly one player wins immunity")
 
+    def test_fire_and_the_jury_tie(self) -> None:
+        # rules v38 (backend/fire.py)
+        from backend import fire
+
+        self.assertEqual(fire.FIRE_AT, 4)
+        self.says("At the final four nobody is voted out")
+        self.says("the other two make fire: a duel in which both answer the same five puzzles")
+        self.assertEqual(fire.DUEL_SETS, 2)
+        self.says("level: the harder puzzles, then five more puzzles, then a draw fixed by the season seed")
+        self.says("If nobody holds immunity, the seed draws the two who make fire")
+        self.says("If nobody is left to draw rocks, the tied players make fire")
+        self.says("If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists")
+        self.says_one_group("At the final four nobody is voted out")
+
     def test_finale_at_three(self) -> None:
         self.assertIn("if len(active_agents) <= 3:", inspect.getsource(tc.start_next_round))
         self.says("When three players remain the finale starts")

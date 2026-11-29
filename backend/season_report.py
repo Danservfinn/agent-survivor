@@ -515,6 +515,18 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
             if lines:
                 talks.append({"kind": event["kind"], "participants": payload.get("participant_ids") or _actor_ids(event.get("actor_ids")), "lines": lines})
 
+        # rules v38: the final four's fire, in place of a vote
+        fire = None
+        for event in events:
+            if event["kind"] == "fire_choice":
+                payload = _json(event.get("payload"), {})
+                fire = {**(fire or {}), "chooser_id": payload.get("chooser_id"), "taken_id": payload.get("taken_id"),
+                        "fire_ids": payload.get("fire_ids") or [], "chosen_by": payload.get("chosen_by")}
+            elif event["kind"] == "fire_duel":
+                payload = _json(event.get("payload"), {})
+                fire = {**(fire or {}), "loser_id": payload.get("loser_id"), "drawn": bool(payload.get("drawn")),
+                        "sets": [{aid: s.get("right") for aid, s in (played.get("scores") or {}).items()} for played in payload.get("sets") or []]}
+
         if jury_round and not round_votes and not challenge:
             continue  # the finale has its own section
         rounds.append(
@@ -530,8 +542,9 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
                 "tally": tally,
                 "revote_tally": revote_tally or None,
                 "final_tally": council.get("final_tally") or tally,
-                "decided_by": council.get("decided_by"),
+                "decided_by": council.get("decided_by") or ("fire" if fire else None),
                 "deadlock": council.get("deadlock"),
+                "fire": fire,
                 "tally_text": tally_text(council) if council else "",
                 "immunity_given": council.get("immunity_given"),
                 "eliminated_id": eliminated_id,
@@ -568,10 +581,13 @@ def _build_finale(data: dict[str, Any], names: dict[str, str]) -> dict[str, Any]
     if not finalist_ids:
         finalist_ids = sorted({j["finalist_id"] for j in jury if j["finalist_id"]} | {p["agent_id"] for p in pitches if p["agent_id"]})
     tally = {fid: sum(1 for j in jury if j["finalist_id"] == fid) for fid in finalist_ids}
+    # rules v38: a tied jury's runoff
+    runoff = next((_json(e.get("payload"), {}) for e in data["events"] if e["kind"] == "jury_runoff"), None)
     return {
         "finalist_ids": sorted(finalist_ids, key=lambda fid: (-tally.get(fid, 0), fid)),
         "jury": jury,
         "tally": tally,
+        "runoff": {"tied_ids": runoff.get("tied_ids") or [], "ballots": runoff.get("ballots") or {}} if runoff else None,
         "pitches": pitches,
         "winner_id": data["game"].get("winner"),
     }

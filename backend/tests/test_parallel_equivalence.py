@@ -144,9 +144,13 @@ class _Stub:
             # advantage is always won and the comparison always covers it.
             # Bids stay inside the 12 tokens a player has (rules v34): the old
             # bids went over it and were void, which went unseen until rules
-            # v36 changed the seeded season's path and no idol was left over
-            "bid_extra_vote": 10 if kwargs["actor"]["agent_id"] == "agent-01" else h % 5,
-            "bid_idol": 0 if kwargs["actor"]["agent_id"] == "agent-01" else (h >> 5) % 4,
+            # v36 changed the seeded season's path and no idol was left over.
+            # Each seat bids its own number for the extra vote (seat 11 bids 0,
+            # seat 12 bids 1), so whoever is left, the top bid is one seat's:
+            # until rules v38 one seat bid 10, and a season that voted it out
+            # before the auction sold nothing
+            "bid_extra_vote": _seat(kwargs) % 11,
+            "bid_idol": 0 if _seat(kwargs) % 11 >= 8 else (h >> 5) % 4,
             "bid_vote_peek": (h >> 10) % 3,
             # strategy rounds: a sealed number (some collide, so some rounds have no winner)
             "pick": 1 + h % 6,
@@ -221,6 +225,11 @@ def _play_season(parallel: bool, delay: float = 0.0) -> tuple[list[str], dict[st
         finally:
             database.DATABASE_PATH = original
     return stub.calls, dump, elapsed
+
+
+def _seat(kwargs) -> int:
+    digits = "".join(ch for ch in str(kwargs["actor"]["agent_id"]) if ch.isdigit())
+    return int(digits or 0)
 
 
 class ParallelEquivalenceTest(unittest.TestCase):

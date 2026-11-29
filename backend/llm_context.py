@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from .database import row_to_dict
-from . import strategy_games, tribes
+from . import fire, strategy_games, tribes
 from .advantages import receipt_id
 from .careers import cast_records
 from .strategy_challenge import rules_line as strategy_rules_line, strategy_challenges_enabled
@@ -18,6 +18,14 @@ HOST_CONTEXT_EVENTS = 24
 # which are the verified record of the game, are never trimmed.
 MAX_CONTEXT_CHARS = 40_000
 
+# rules v38 (backend/fire.py): the final four makes fire instead of voting
+FIRE_RULE = (
+    "At the final four nobody is voted out. The player holding immunity takes one other player to the final three, "
+    "and the other two make fire: a duel in which both answer the same five puzzles, and the one with fewer right "
+    "goes home and joins the jury (level: the harder puzzles, then five more puzzles, then a draw fixed by the season "
+    "seed; answer time decides nothing). If nobody holds immunity, the seed draws the two who make fire."
+)
+
 # One statement of the rules every player reads. Keep it in step with the engine
 # in turn_controller.py: players can only plan around rules they are told.
 GAME_RULES = [
@@ -29,12 +37,13 @@ GAME_RULES = [
     "In the first two rounds of the season the challenge winner must give a hidden idol to another player. Everyone learns that an idol was given; only the giver and the holder know who has it.",
     "A holder plays the idol with their vote at a council; every vote against them that round is then cancelled, and the play is announced. An unplayed idol expires when five players remain.",
     "The player with the most votes leaves. On a tie, everyone may speak once, then the players who are not tied vote again, only for the tied players; the tied players do not vote.",
-    "If the revote ties again it is a deadlock: the players who are not tied must agree unanimously on which tied player goes home. If anyone refuses or they cannot agree, the tied players are safe and every other player except those holding immunity draws rocks; one goes home purely by chance.",
+    "If the revote ties again it is a deadlock: the players who are not tied must agree unanimously on which tied player goes home. If anyone refuses or they cannot agree, the tied players are safe and every other player except those holding immunity draws rocks; one goes home purely by chance. If nobody is left to draw rocks, the tied players make fire.",
     "Alliances are declared, never assumed: in a private talk each player may declare a pact, and the players who end the talk declaring one form it (two or more). A player may also end a pact openly in a talk: that is recorded as a clean exit. Voting against a partner while the pact stands is recorded as a betrayal. Your pacts, with how each partner has actually voted, are in your situation brief (your_pacts); the jury sees every pact, exit and betrayal.",
     "Each round, before the vote, every player starts one private talk and invites one player or several, any number; only the invited hear it, and each speaks twice. A promise to vote for someone, made in a talk, is recorded and later checked against the revealed vote (your_promises).",
     "Each round you privately write a plan after the challenge, privately predict the vote when you cast yours, and rewrite your private notebook after the council. Only you see these; your prediction accuracy is shown to you (your_predictions).",
     "After the talks, each player may send one short private message to one other player before the vote.",
-    "When three players remain the finale starts. Every eliminated player sits on the jury. Jurors receive each finalist's verified record (who first committed to each elimination, how often they voted with the result, how well they predicted votes, the votes they survived, each broken promise and what it achieved, challenge results, idol gifts, alliances and betrayals), each juror questions one finalist of their choosing, and then votes. Most jury votes wins.",
+    FIRE_RULE,
+    "When three players remain the finale starts. Every eliminated player sits on the jury. Jurors receive each finalist's verified record (who first committed to each elimination, how often they voted with the result, how well they predicted votes, the votes they survived, each broken promise and what it achieved, challenge results, idol gifts, alliances and betrayals), each juror questions one finalist of their choosing, and then votes. Most jury votes wins. If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists; if that ties too, the most challenge wins decides, then the fewest votes received over the season.",
     # players and the narrator called puzzle solvers "physical threats", and
     # used he and she at random for players (2026-11-26)
     "Every challenge is mental (puzzles, number picks, points splits); nothing is physical, so a strong solver is a puzzle threat, not a physical one. Refer to every other player as they.",
@@ -212,6 +221,11 @@ AGENT_PUBLIC_KINDS = {
     "deadlock_result",
     "rock_draw",
     "tiebreak",
+    # rules v38: the fire (final four, or a tie nobody can draw rocks for) and a tied jury
+    "tie_duel",
+    "fire_choice",
+    "fire_duel",
+    "jury_runoff",
     "winner_declared",
 }
 # Host framing that carries no strategic fact; dropped from players' timeline (v3)
@@ -1134,6 +1148,14 @@ def _tonight(conn, actor_id: str, round_number: int, names: dict[str, str], acti
     """Tonight's council as this player faces it. Before the merge only the
     losing tribe votes, and only for its own members."""
     base = {"round": round_number, "players_left": len(active), "finale_when_players_left": 3}
+    if fire.is_fire_round(conn, round_number):
+        holder = [names[agent["agent_id"]] for agent in active if agent["has_immunity"]]
+        return {
+            **base,
+            "council": "Final four: nobody is voted out tonight. The player holding immunity takes one other player to "
+            "the final three, and the other two make fire (a duel on five puzzles); the loser goes home and joins the jury.",
+            "immune": holder,
+        }
     if tribes.phase(conn) == "tribes" and tribes.tribe_of(conn, actor_id):
         mine = tribes.tribe_of(conn, actor_id)
         loser = tribes.losing_tribe(conn, round_number)
