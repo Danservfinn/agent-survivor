@@ -70,8 +70,12 @@ from typing import Any
 from .reply_types import numbers_from_text
 from .tribes import EMBER, TIDE, TRIBES
 
-INDIVIDUAL_KINDS = ("lowest_unique", "two_thirds", "solo_battlefields", "share_or_steal")  # share or steal: rules v40
-TRIBE_KINDS = ("battlefields", "lowest_unique", "minority", "vault", "pair_up", "herd", "contact")  # the word games: rules v40 (backend/party_games.py)
+# rules v40: share or steal joined and two thirds of the average left (its standing barely repeated from one
+# season to the next, r = +0.06 over 10 games, and its predictions not at all); the code stays for replays
+INDIVIDUAL_KINDS = ("lowest_unique", "solo_battlefields", "share_or_steal")
+# rules v40: the word games joined (backend/party_games.py) and the minority game left (five calls a player
+# where every other game takes one, predictions that did not repeat, and the herd plays its mirror image)
+TRIBE_KINDS = ("battlefields", "lowest_unique", "vault", "pair_up", "herd", "contact")
 
 GUESS_TOP = 100
 TARGET_SHARE = 2 / 3
@@ -635,22 +639,20 @@ def rules_lines() -> list[str]:
         "Every challenge is a game against the other players, scored by code; there are no puzzles (only the final four uses them, for its immunity challenge and the fire). Every move is "
         "sealed, and every move is public once the result is read. You may talk a game over beforehand; nothing "
         "binds anyone to what was said.",
-        "Before the merge the tribes play one of seven games, in an order fixed by the season seed (the last three, "
+        "Before the merge the tribes play one of six games, in an order fixed by the season seed (the last three, "
         "the word games, are described below): three "
         f"battlefields (each member splits {POINTS} points over three fields; the tribe's move is the average; two "
         "fields win), lowest unique number (every player in both tribes picks a whole number from 1 to twice the "
         "number of players; the tribe of the player holding the lowest number nobody else picked wins, so tribemates "
-        f"who pick the same number knock each other out), the minority game ({MINORITY_ROUNDS} rounds of A or B; "
-        "the side fewer players pick scores, and a level round goes to a draw that picks the side that scores; the "
-        f"tribe with the higher share of points wins), and the vault (a secret code from 1 to {VAULT_TOP}; every player "
+        f"who pick the same number knock each other out), and the vault (a secret code from 1 to {VAULT_TOP}; every player "
         f"holds one true private clue, a range of up to {VAULT_WIDTH} numbers containing it, which it may share, hold "
         "back or lie about in the huddle; each player guesses, the tribe's guess is the median of its members' "
         "guesses, and the closer tribe wins; the code, every clue and every guess are public afterwards). The tribe "
         "that loses goes to council.",
-        "After the merge each player plays for individual immunity, in one of four games in an order fixed by the "
+        "After the merge each player plays for individual immunity, in one of three games in an order fixed by the "
         "season seed: lowest unique number (each player picks a whole number from 1 to twice the number of players, "
         "and the lowest number picked by exactly one player wins immunity; if none is unique, nobody is immune), "
-        "guess two thirds of the average (closest wins), and battlefields (your split of "
+        "battlefields (your split of "
         f"{POINTS} points is matched against every other player's; most matches won wins), and share or steal (below). Once a season, in the "
         f"merge round with at least {READ_MIN_PLAYERS} players, the game is read the room: each player picks a whole number "
         "from 1 to twice the number of players and predicts every other player's pick; the pick wins nothing, and "
@@ -658,8 +660,8 @@ def rules_lines() -> list[str]:
         "A tie that a game's own rule does not break goes to a draw fixed by the season seed. A move that breaks a "
         "game's rules does not play.",
         *party_rules(),
-        "With each sealed move you also predict what the table will do (the average pick, the winning number, the "
-        "average split or the other tribe's move, how many pick A). A prediction stays private for good and changes "
+        "With most sealed moves you also predict what the table will do (the winning number, the average split or "
+        "the other tribe's move, how many will share with you). A prediction stays private for good and changes "
         "nothing in the game; how close it comes is scored on your record.",
     ]
 

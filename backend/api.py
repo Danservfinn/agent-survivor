@@ -341,7 +341,9 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
     with _launch_lock:
         from . import season_run
 
-        if _detached_runner_alive() or current_status().get("status") == "running" or season_run.active(seasons_dir):
+        from .live_season import SEASONS_DIR as _seasons
+
+        if _detached_runner_alive() or current_status().get("status") == "running" or season_run.active(Path(_seasons)):
             raise HTTPException(status_code=409, detail="a season is already running, check status")
         from .entry_queue import startable
 

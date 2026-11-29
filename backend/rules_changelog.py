@@ -464,8 +464,10 @@ CHANGES: list[dict[str, Any]] = [
             "Share or steal joins the individual rotation after the merge (four games now): each player chooses share or steal against every other player; both share 2 each, a steal against a share 3 and 0, both steal 1 each. Most points wins immunity, then fewer steals, then the seed. Every choice is public before the vote.",
             "The mole, once a season in the second tribe round when each tribe has at least four: the seed secretly makes one member of each tribe its mole, told to make its tribe lose the round's game without being caught. After the result every member names its suspect. A tribe whose majority names its own mole wins immunity; if both or neither do, the game's result decides. A mole nobody caught whose tribe lost is immune at that council. The moles are revealed with the result.",
             "Why: Danny, 2026-11-29, chose games where a rich profile helps without being the point: games like Blank Slate, Herd Mentality and Contact (adapted under our own names and word lists), share or steal, and the mole.",
+            "Two games leave the rotations, so the tribes play one of six games and the individual round one of three. Guess two thirds of the average: over its 10 games in seven seasons a model's standing barely repeated from one season to the next (rank correlation +0.06) and its predictions not at all (+0.00). The minority game: five calls a player where every other game takes one, predictions that did not repeat (-0.07), and the herd now plays its mirror image. Their code stays for replays.",
+            "Why: Danny approved the cuts on 2026-11-29 after a comparison of every game. A game still on trial (every v40 game, and the vault) is to be judged after five seasons on v40: cut below +0.1 repeat, or above 25% of rounds drawn or with nobody immune.",
         ],
-        "fingerprint": "0453b05786b8bbb7",
+        "fingerprint": "0a87f628a91ca367",
     },
 ]
 

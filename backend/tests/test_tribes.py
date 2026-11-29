@@ -334,7 +334,7 @@ class SeasonTest(unittest.TestCase):
         self.assertEqual({self._players_in(rnd) for rnd in puzzle_rounds}, {4} if puzzle_rounds else set())
         # the minority game is three sealed rounds, each move public with the result
         minority = self.conn.execute("SELECT round, result_payload FROM ChallengeResults WHERE challenge_type = 'tribe_minority'").fetchone()
-        # a game may not be drawn in a season (seven tribe games since rules v40); test_strategy_games covers each
+        # a game may not be drawn in a season (six tribe games since rules v40; the minority game only in replays); test_strategy_games covers each
         if minority is not None:
             kinds_stored = {r[0] for r in self.conn.execute("SELECT DISTINCT kind FROM TribeMoves WHERE round = ?", (minority["round"],))}
             self.assertEqual(kinds_stored, {f"minority:{n}" for n in range(1, 6)})  # five rounds since rules v37
@@ -403,8 +403,11 @@ class SeasonTest(unittest.TestCase):
         self.assertEqual(sorted(report["weights"]), ["challenge_standing", "prediction", "social", "strategic_score"])
         for row in report["rows"]:
             self.assertTrue(0.0 <= row["components"]["prediction"] <= 1.0)
-            self.assertGreater(row["move_predictions"], 0)
-            self.assertIsNotNone(row["move_prediction_standing"])
+            # since rules v40 a player out before any game that asks for a prediction (the word games and
+            # the vault ask for none) is scored on its vote predictions alone
+            self.assertEqual(row["move_prediction_standing"] is None, row["move_predictions"] == 0)
+        self.assertGreater(sum(1 for row in report["rows"] if row["move_predictions"]), len(report["rows"]) // 2)
+        for row in report["rows"]:
             parts = row["components"]
             index = 100 * sum(report["weights"][key] * parts[key] for key in report["weights"])
             self.assertAlmostEqual(row["survivor_index"], index, delta=0.02)

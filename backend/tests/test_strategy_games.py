@@ -17,7 +17,7 @@ class ScheduleTest(unittest.TestCase):
             self.assertFalse(sg.puzzles_enabled())
             # rules v36: lowest unique number replaced tribe two thirds of the average; v37: the vault
             # rules v40: the word games
-            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "lowest_unique", "minority", "vault", "pair_up", "herd", "contact"))
+            self.assertEqual(tribe_challenge.kinds(), ("battlefields", "lowest_unique", "vault", "pair_up", "herd", "contact"))
         with patch.dict(os.environ, {"SURVIVOR_PUZZLES": "1"}, clear=True):
             self.assertTrue(sg.puzzles_enabled())
             self.assertEqual(tribe_challenge.kinds(), tribe_challenge.KINDS)
