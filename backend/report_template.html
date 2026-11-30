@@ -8,8 +8,8 @@ __REPORT_HEAD__
 <meta name="description" content="After-action report and benchmark results for one Agent Survivor season: scores, votes, challenges, promises and the jury.">
 <style>
 /* Theme cloned from LiveBench 2.0 (livebench.ai): its tokens, type scale, table, chips, cards and chart
-   conventions. The page follows the system's light or dark setting; the theme button (or ?theme=light,
-   ?theme=dark) pins one. Text colours meet WCAG AA contrast on their backgrounds in both themes. */
+   conventions. Light theme only, like the rest of the site (Danny, 2026-11-29). Text colours meet
+   WCAG AA contrast on their backgrounds. */
 :root {
   color-scheme: light;
   --ground: #f6f8fc;
@@ -43,28 +43,6 @@ __REPORT_HEAD__
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --ground: #0f1522; --surface: #161d2e; --surface-2: #1a2236; --ink: #e8edf7; --muted: #a3b0c7; --faint: #8391ab;
-  --accent: #6f8dff; --accent-rgb: 111, 141, 255; --accent-soft: #1d2a4d; --row-hover: #1b2540;
-  --live: #2bd4a0; --live-rgb: 43, 212, 160; --danger: #ff7b6b; --border: #27314a; --border-strong: #5a6888;
-  --shadow-sm: none; --shadow-md: 0 6px 24px #0008; --nav-bg: #0f1522db; --warn-bg: #2b2412; --warn-line: #6b5a1f;
-  --on-accent: #0f1522; --tip-bg: #e8edf7; --tip-ink: #14213d;
-  --p1: #6f8dff; --p2: #2bd4a0; --p3: #f5b041; --p4: #f472b6; --p5: #a78bfa;
-  --c1: #c3cefd; --c2: #93a8ff; --c3: #6f8dff; --c4: #4a66d6; --c5: #2f448f;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-  color-scheme: dark;
-  --ground: #0f1522; --surface: #161d2e; --surface-2: #1a2236; --ink: #e8edf7; --muted: #a3b0c7; --faint: #8391ab;
-  --accent: #6f8dff; --accent-rgb: 111, 141, 255; --accent-soft: #1d2a4d; --row-hover: #1b2540;
-  --live: #2bd4a0; --live-rgb: 43, 212, 160; --danger: #ff7b6b; --border: #27314a; --border-strong: #5a6888;
-  --shadow-sm: none; --shadow-md: 0 6px 24px #0008; --nav-bg: #0f1522db; --warn-bg: #2b2412; --warn-line: #6b5a1f;
-  --on-accent: #0f1522; --tip-bg: #e8edf7; --tip-ink: #14213d;
-  --p1: #6f8dff; --p2: #2bd4a0; --p3: #f5b041; --p4: #f472b6; --p5: #a78bfa;
-  --c1: #c3cefd; --c2: #93a8ff; --c3: #6f8dff; --c4: #4a66d6; --c5: #2f448f;
-  }
-}
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
@@ -74,7 +52,6 @@ main p a, main li a, .note a, .card-sub a { text-decoration: underline; text-und
 .skip { position: absolute; left: 12px; top: -60px; z-index: 70; background: var(--accent); color: var(--on-accent); padding: 8px 14px; border-radius: 8px; }
 .skip:focus { top: 10px; }
 section.sec, #top, details.round, .player, .moment { scroll-margin-top: 72px; }
-.theme-btn { background: none; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); cursor: pointer; font-size: 12px; padding: 4px 10px; }
 button, select, input { font: inherit; color: inherit; }
 .wrap { max-width: 1360px; margin: 0 auto; padding: 0 22px; }
 .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
@@ -436,7 +413,7 @@ html.card-mode .sc { width: 1200px; height: 675px; padding: 42px 56px 34px; disp
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
 @media print {
-  .top, .controls, .share-row, .cta, .skip, .theme-btn, .quote-more, #tip { display: none !important; }
+  .top, .controls, .share-row, .cta, .skip, .quote-more, #tip { display: none !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .tbl-wrap { overflow: visible !important; max-height: none !important; }
   .card, .player, .moment, details.round, .vote, tr { break-inside: avoid; }
@@ -476,23 +453,6 @@ var ORG_COLOR = { OpenAI: "#10A37F", Google: "#EA4335", Anthropic: "#CC785C", De
 function orgColor(org) { return ORG_COLOR[org] || "#7A8AA8"; }
 function mdot(m) { return h("span", { class: "mdot", style: "background:" + orgColor(m.org), "data-tip": m.org || null }); }
 var SVGNS = "http://www.w3.org/2000/svg";
-/* ?theme=light or ?theme=dark pins the colors, e.g. for a screenshot; default follows the system */
-var wanted = /[?&]theme=(light|dark)\b/.exec(location.search), savedTheme = null;
-try { savedTheme = localStorage.getItem("report-theme"); } catch (e) { /* storage blocked */ }
-var pinned = wanted ? wanted[1] : (savedTheme === "light" || savedTheme === "dark" ? savedTheme : null);
-if (pinned) document.documentElement.setAttribute("data-theme", pinned);
-function currentTheme() {
-  var set = document.documentElement.getAttribute("data-theme");
-  return set || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-}
-function toggleTheme(btn) {
-  var next = currentTheme() === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  try { localStorage.setItem("report-theme", next); } catch (e) { /* storage blocked */ }
-  btn.textContent = next === "dark" ? "Light" : "Dark";
-  btn.setAttribute("aria-label", "Switch to the " + (next === "dark" ? "light" : "dark") + " theme");
-}
-
 /* every value from the report goes in through textContent or setAttribute, never innerHTML:
    speeches, vote reasons and model names are model-written text */
 function add(node, kids) {
@@ -1700,15 +1660,12 @@ if (cardWanted) {
 }
 app.appendChild(h("a", { class: "skip", href: "#main", text: "Skip to the report" }));
 app.appendChild(h("div", { id: "live", class: "sr", "aria-live": "polite" }));
-var themeBtn = h("button", { class: "theme-btn", type: "button", onclick: function () { toggleTheme(themeBtn); } });
-themeBtn.textContent = currentTheme() === "dark" ? "Light" : "Dark";
-themeBtn.setAttribute("aria-label", "Switch to the " + (currentTheme() === "dark" ? "light" : "dark") + " theme");
 app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
   h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter
     ? D.letter.sections.map(function (sec) { return ["letter-" + slug(sec.title), sec.title.split(":")[0]]; }).concat([["record", "The record"]])
     : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
-  h("button", { class: "btn", type: "button", text: "Download data", onclick: download }), themeBtn)));
+  h("button", { class: "btn", type: "button", text: "Download data", onclick: download }))));
 var main = D.letter
   // the letter is the report: its sections in order, each with the record that backs it, then the rest
   ? h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), EV ? guarded("entry", "The entry", entryView) : null,

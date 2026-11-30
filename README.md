@@ -143,7 +143,7 @@ python3 scripts/build_season_report.py --no-cards           # skip the share ima
 python3 scripts/build_season_report.py --no-video           # skip the season clip
 ```
 
-The look is cloned from LiveBench 2.0 (livebench.ai): its color tokens, system sans and mono type, pill chips, sticky-header table with top-of-column shading, white cards on a pale ground, maker-colored dots and the source strip under each chart. Like LiveBench it is a light page whatever the system setting; `?theme=dark` switches to a dark set on the same hues.
+The look is cloned from LiveBench 2.0 (livebench.ai): its color tokens, system sans and mono type, pill chips, sticky-header table with top-of-column shading, white cards on a pale ground, maker-colored dots and the source strip under each chart. The whole site is light only, whatever the system setting: the report, the site pages and the not-found page have no dark theme or theme switch.
 
 Optional environment: `SURVIVOR_REPORT_CONTACT_URL` (an `https://` or `mailto:` link) adds a contact strip at the foot of the page; `SURVIVOR_PUBLIC_URL` is shown in each chart's source line.
 

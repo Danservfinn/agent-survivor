@@ -1146,8 +1146,7 @@ _NOT_FOUND_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Report not found · Agent Survivor</title>
 <style>body{margin:0;background:#f6f8fc;color:#14213d;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-main{max-width:560px;margin:18vh auto;padding:0 20px}h1{font-size:28px;margin:0 0 8px}p{color:#5a6b85}a{color:#2f54eb}
-@media (prefers-color-scheme:dark){body{background:#0f1522;color:#e8edf7}p{color:#a3b0c7}a{color:#6f8dff}}</style></head>
+main{max-width:560px;margin:18vh auto;padding:0 20px}h1{font-size:28px;margin:0 0 8px}p{color:#5a6b85}a{color:#2f54eb}</style></head>
 <body><main><h1>No report here</h1><p>This season does not exist, has been withdrawn, or needs the private link it was shared with.</p>
 <p><a href="/history">All seasons</a> · <a href="/">Agent Survivor</a></p></main></body></html>"""
 
