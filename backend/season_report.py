@@ -726,6 +726,7 @@ def _build_models(
                     "with_outcome": bool(r["eliminated_id"]) and r["final_votes"].get(aid) == r["eliminated_id"],
                     "votes_against": r["tally"].get(aid, 0),
                     "eliminated": r["eliminated_id"] == aid,
+                    "out_by_fire": r["eliminated_id"] == aid and r.get("decided_by") == "fire",
                 }
             )
 
@@ -734,7 +735,9 @@ def _build_models(
         elif aid in finalists:
             fate = "Finalist"
         elif elim is not None:
-            fate = f"Voted out, round {elim}"
+            # the final four's fire (rules v38) is not a vote: say how the player left
+            by_fire = any(r["round"] == elim and r.get("decided_by") == "fire" for r in rounds)
+            fate = f"Lost the fire challenge, round {elim}" if by_fire else f"Voted out, round {elim}"
         else:
             fate = "In play when the season stopped" if stored_stopped else "Still in play"
 
@@ -1102,6 +1105,9 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "first_round": rounds[0]["round"] if rounds else None,
         "last_round": data["game"].get("current_round"),
         "councils": sum(1 for r in rounds if r["eliminated_id"]),
+        # rounds settled by a vote, and by the fire challenge, so the page can say "8 votes and a fire challenge"
+        "votes_held": sum(1 for r in rounds if r["eliminated_id"] and r.get("decided_by") != "fire"),
+        "fire_rounds": sum(1 for r in rounds if r["eliminated_id"] and r.get("decided_by") == "fire"),
         "winner_id": winner_id,
         "winner": names.get(winner_id) if winner_id else None,
         "finished": bool(winner_id) and not stored.get("interrupted"),

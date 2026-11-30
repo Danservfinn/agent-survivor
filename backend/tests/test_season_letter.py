@@ -80,6 +80,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("quotation", problems[0])
 
+    def test_a_count_written_as_a_word_is_checked(self) -> None:
+        problems = self.check("Nineteen players were voted out.")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("nineteen (19)", problems[0])
+
     def test_single_words_and_fill_in_cues_are_not_quotations(self) -> None:
         self.assertEqual(self.check('The clue was "scale". The cue was "fire ___": most said truck.'), [])
 

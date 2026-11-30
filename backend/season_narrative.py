@@ -338,7 +338,8 @@ def season_narrative(season_id: str) -> dict[str, Any]:
             if had_revote:
                 summary_parts.append("deadlocked, went to a revote")
             if elimination:
-                summary_parts.append(f"{elimination} voted out")
+                by_fire = any(e["kind"] == "fire_duel" for e in events)
+                summary_parts.append(f"{elimination} lost the fire challenge" if by_fire else f"{elimination} voted out")
 
             # tribes: the draw before the round, a swap or the merge after its council
             tribe_changes = [

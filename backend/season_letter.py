@@ -140,6 +140,12 @@ def parse(markdown: str) -> dict[str, Any]:
     }
 
 
+NUMBER_WORDS = {w: n for n, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
+) if n >= 2}
+_NUMBER_WORD = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b")
+
+
 def allowed_numbers(facts: Any) -> set[str]:
     """Every figure in the facts, in each form a letter may write it."""
     out: set[str] = set()
@@ -220,6 +226,12 @@ def check(markdown: str, facts: dict[str, Any], season_dir: Path | str, names: l
     for token in sorted(set(_NUMBER.findall(text))):
         if token not in allowed and token.replace(",", "") not in allowed:
             problems.append(f"the number {token} is not a figure the season data produced")
+    # a count written as a word is a figure too ("eight votes"); "one" is left out, as it is
+    # mostly not a count ("one job", "one game")
+    # words inside a quotation are the record's own, checked word for word below
+    for word in sorted(set(_NUMBER_WORD.findall(_QUOTE.sub(" ", text).lower()))):
+        if str(NUMBER_WORDS[word]) not in allowed:
+            problems.append(f"the number {word} ({NUMBER_WORDS[word]}) is not a figure the season data produced")
     record = season_text(season_dir)
     for quote in _QUOTE.findall(text):
         if len(quote.split()) < 3 or "___" in quote:

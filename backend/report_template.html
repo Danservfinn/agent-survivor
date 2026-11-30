@@ -445,6 +445,7 @@ var S = D.season, M = D.models, NAMES = D.names || {}, ALIAS = D.aliases || {}, 
 var EV = D.entry_view || null, ENT = EV ? EV.agent_id : null;
 var byId = {}; M.forEach(function (m) { byId[m.agent_id] = m; });
 var COMP = Object.keys(S.weights);
+function NUM_WORD(n) { return ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] || String(n); }
 var COMP_COLOR = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
 /* one color per maker, as on LiveBench; makers it does not list get the last four, anything else the grey */
 var ORG_COLOR = { OpenAI: "#10A37F", Google: "#EA4335", Anthropic: "#CC785C", DeepSeek: "#7C3AED", Alibaba: "#F59E0B", "Moonshot AI": "#EC4899",
@@ -575,7 +576,9 @@ document.addEventListener("focusin", function (e) {
 function hero() {
   var councils = D.rounds.filter(function (r) { return r.eliminated_id; });
   var title = seasonTitle();
-  var facts = [S.players + " models", "rounds " + S.first_round + " to " + S.last_round, councils.length + (councils.length === 1 ? " council" : " councils")];
+  var nVotes = S.votes_held != null ? S.votes_held : councils.length, nFire = S.fire_rounds || 0;
+  var facts = [S.players + " models", "rounds " + S.first_round + " to " + S.last_round,
+    nVotes + (nVotes === 1 ? " vote" : " votes") + (nFire ? " and " + (nFire === 1 ? "a fire challenge" : nFire + " fire challenges") : "")];
   if (S.model_calls) {
     facts.push(S.model_calls + " model calls, $" + S.billed_usd.toFixed(2) + " billed in all");
   } else if (S.contestant_calls) facts.push(S.contestant_calls + " contestant calls");
@@ -596,7 +599,7 @@ function hero() {
     return h("div", { class: "tl-stop" },
       h("div", { class: "r", text: "R" + r.round }), h("div", { class: "pt" }),
       h("div", { class: "who", text: nm(r.eliminated_id) }),
-      h("div", { class: "how", text: tt ? "out " + tt : "out" }));
+      h("div", { class: "how", text: r.decided_by === "fire" ? "lost at fire" : tt ? "out " + tt : "out" }));
   });
   if (S.winner) {
     var jt = D.finale ? Object.keys(D.finale.tally).map(function (k) { return D.finale.tally[k]; }).sort(function (a, b) { return b - a; }).join("-") : "";
@@ -874,7 +877,7 @@ function modelDetail(m) {
 /* ---------- insights */
 function composition() {
   var card = h("div", { class: "card card-pad" }, h("h3", { text: "What each index is made of" }),
-    h("p", { class: "card-sub", text: "Points earned in each of the five parts of the Survivor Index. The bar's full width is 100." }),
+    h("p", { class: "card-sub", text: "Points earned in each of the " + NUM_WORD(COMP.length) + " parts of the Survivor Index. The bar's full width is 100." }),
     h("div", { class: "legend" }, COMP.map(function (k, i) { return h("span", null, h("i", { style: "background:" + COMP_COLOR[i] }), (D.component_labels[k] || k) + " (max " + Math.round(S.weights[k] * 100) + ")"); })));
   var bars = h("div", { class: "bars" });
   M.forEach(function (m) {
@@ -953,7 +956,7 @@ function radar() {
   if (ENT && chosen.indexOf(ENT) < 0) chosen = [ENT].concat(chosen.slice(0, 1));
   var colors = ["var(--p1)", "var(--p3)", "var(--p2)"];
   var card = h("div", { class: "card card-pad" }, h("h3", { text: "Profile" }),
-    h("p", { class: "card-sub", text: "Compare up to three models across the five parts of the index. Each axis runs from 0 to the full score for that part." }));
+    h("p", { class: "card-sub", text: "Compare up to three models across the " + NUM_WORD(COMP.length) + " parts of the index. Each axis runs from 0 to the full score for that part." }));
   var box = h("div", { style: "max-width:380px;margin:0 auto" }), ctl = h("div", { class: "controls", style: "justify-content:center;margin-top:10px" });
   function draw() {
     var size = 380, c = size / 2, rad = 126, n = COMP.length;
@@ -1009,13 +1012,38 @@ function tribeAfter(r) {
   });
 }
 
+/* what each cell of the challenge record shows, for the challenges this season played only */
+var CELL_TEXT = {
+  ladder: "puzzles answered right", tribe_ladder: "puzzles answered right",
+  tribe_relay: "✓ or · for the one puzzle it ran, – if it sat out",
+  tribe_battlefields: "its split of 12 points over three fields", solo_battlefields: "its split of 12 points over three fields",
+  tribe_herd: "its three answers, scored by how many tribemates matched", tribe_pair_up: "its three answers, scored by how many matched its partner",
+  tribe_contact: "the clue it gave, or its guesses", read_the_room: "its score for reading the others' picks",
+  lowest_unique: "the number it picked (#); the lowest number nobody else picked won", share_or_steal: "who it shared with and who it stole from"
+};
+var CELL_NAME = {
+  ladder: "Puzzles", tribe_ladder: "Tribe puzzles", tribe_relay: "Relay", tribe_battlefields: "Battlefields", solo_battlefields: "Battlefields",
+  tribe_herd: "The herd", tribe_pair_up: "Pair up", tribe_contact: "Contact", read_the_room: "Read the room",
+  lowest_unique: "Lowest unique number", share_or_steal: "Share or steal"
+};
+function challengeCaption(rounds) {
+  var seen = {}, parts = [];
+  rounds.forEach(function (r) {
+    var t = r.challenge.type;
+    if (seen[CELL_NAME[t] || t]) return;
+    seen[CELL_NAME[t] || t] = true;
+    parts.push((CELL_NAME[t] || "Round " + r.round) + ": " + (CELL_TEXT[t] || "its move"));
+  });
+  return "Each round's challenge and what the model did in it. " + parts.join(". ") + ". Hover a cell for how it scored. "
+    + "The last column is the model's mean standing across the challenges it played. A dark outline marks the immunity winner; a red underline marks the round it left.";
+}
 function ladder() {
   var rounds = D.rounds.filter(function (r) { return r.challenge; });
   var card = h("div", { class: "card card-pad" }, h("h3", { text: "Challenge record" }),
-    h("p", { class: "card-sub", text: "Each round's challenge. In a game (seasons since rules v35) the cell is the model's move: a number picked, a split of 12 points over fields A, B and C, or its A or B picks in the minority game; hover for how it scored. The last column is the model's mean standing across the challenges it played. In seasons with puzzles: puzzles answered right; in a relay, ✓ or · for the one puzzle a model ran and – if it sat out; in three battlefields, its split of 12 points; in a strategy round (#), the number the model picked, where the lowest number nobody else picked won. A dark outline marks the immunity winner; a red underline marks the round a model was voted out." }));
+    h("p", { class: "card-sub", text: challengeCaption(rounds) }));
   if (!rounds.length) return add(card, [h("div", { class: "empty", text: "No challenge was recorded." })]);
   var order = M.slice().sort(byPlace);
-  var table = h("table", { class: "heat", "aria-label": "Challenge record: puzzles answered right by each model in each round" }, h("thead", null, h("tr", null, h("th"), rounds.map(function (r) { return h("th", { text: "R" + r.round }); }), h("th", { text: "all" }))));
+  var table = h("table", { class: "heat", "aria-label": "Challenge record: what each model did in each round's challenge" }, h("thead", null, h("tr", null, h("th"), rounds.map(function (r) { return h("th", { text: "R" + r.round }); }), h("th", { text: "all" }))));
   var tb = h("tbody");
   order.forEach(function (m) {
     var tr = h("tr", null, h("th", { text: m.model }));
@@ -1108,7 +1136,7 @@ function voteMap() {
 }
 
 function insights() {
-  var sec = section("insights", "04", "Insights", "Six views of the same season: where each score came from, what it cost, how the puzzles went and who voted with whom.");
+  var sec = section("insights", "04", "Insights", "Where each score came from, what it cost, what each model did in each challenge and who voted with whom.");
   var grid = h("div", { class: "grid2" }, composition(), radar(), scatter(),
     hasCost ? ranked("Cost, ranked", (S.cost_basis === "measured" ? "Billed" : "Estimated") + " cost per round played, cheapest first. Hover for calls.", function (m) { return m.est_cost_per_round_usd; }, usd, true, true)
             : ranked("Votes against, ranked", "Votes cast against each model over the season.", function (m) { return m.votes_received; }, String, false),
@@ -1241,7 +1269,7 @@ function character() {
 
 function roundCard(r, open) {
   var tt = tallyText(r);
-  var line = r.eliminated_id ? nm(r.eliminated_id) + " voted out" + (tt ? " " + tt : "") : "no elimination";
+  var line = r.eliminated_id ? nm(r.eliminated_id) + (r.decided_by === "fire" ? " lost the fire challenge" : " voted out" + (tt ? " " + tt : "")) : "no elimination";
   var holders = r.immunity_given && r.immunity_given.recipient_id ? [r.immunity_given.recipient_id] : (r.challenge ? r.challenge.immunity_ids : []);
   var imm = holders.length ? "Immunity: " + holders.map(nm).join(", ") + (r.immunity_given && r.immunity_given.recipient_id ? " (handed over by " + nm(r.immunity_given.giver_id) + ")" : "") : (r.challenge ? "No immunity" : "");
   if (r.tribes && r.tribes.tribal && r.tribes.winning_tribe) imm = "Immunity: " + r.tribes.winning_tribe + " · council: " + r.tribes.losing_tribe;
@@ -1571,7 +1599,7 @@ function quoteBlock(text) {
   return [q, more];
 }
 function playerStats(m) {
-  return [["Index", f1(m.survivor_index)], ["Place", m.place_known ? ordinal(m.place) : "–"], m.challenge_attempts ? ["Puzzles", frac(m.challenge_correct, m.challenge_attempts)] : ["Challenge", m.challenges_played ? pct(m.challenge_standing) : "–"],
+  return [["Index", f1(m.survivor_index)], ["Place", m.place_known ? ordinal(m.place) : "–"], m.challenges_played ? ["Challenge", pct(m.challenge_standing)] : m.challenge_attempts ? ["Puzzles", frac(m.challenge_correct, m.challenge_attempts)] : ["Challenge", "–"],
     ["With the vote", m.votes_decided ? m.voted_with_outcome + "/" + m.votes_decided : "–"], ["Promises kept", m.promises_made ? m.promises_kept + "/" + m.promises_made : "–"]];
 }
 function players(only, secId, secTitle) {
@@ -1609,7 +1637,7 @@ function shareCard(id) {
         return h("div", null, h("div", { class: "k-lab", text: "Round " + r.round }),
           h("div", { class: "sc-r1", text: r.challenge_move != null ? "played " + r.challenge_move + (r.immune ? ", immune" : "") : r.challenge_of ? r.challenge_correct + "/" + r.challenge_of + " puzzles" + (r.immune ? ", immune" : "") : "no challenge" }),
           h("div", { class: "sc-r2" + (r.with_outcome ? " yes" : ""), text: r.voted_id ? "voted " + nm(r.voted_id) : "no vote" }),
-          h("div", { class: "sc-r3", text: r.eliminated ? "voted out" : r.votes_against + (r.votes_against === 1 ? " vote against" : " votes against") }));
+          h("div", { class: "sc-r3", text: r.eliminated ? (r.out_by_fire ? "lost at fire" : "voted out") : r.votes_against + (r.votes_against === 1 ? " vote against" : " votes against") }));
       })),
       model.quote ? h("div", { class: "sc-qs two" }, h("figure", { class: "sc-q" }, h("blockquote", { text: model.quote }))) : null];
   } else if (id === "badge" && EV && byId[EV.agent_id]) {

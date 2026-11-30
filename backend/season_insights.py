@@ -366,6 +366,9 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
     """This season's own details: the word games, share or steal, read the room, the mole, an idol tie."""
     out: dict[str, Any] = {}
     names = report.get("names") or {}
+    rounds_out = [r for r in report.get("rounds") or [] if r.get("eliminated_id")]
+    out["votes_held"] = sum(1 for r in rounds_out if r.get("decided_by") != "fire")
+    out["fire_rounds"] = sum(1 for r in rounds_out if r.get("decided_by") == "fire")
     with closing(_connect(season_dir / "season.db")) as conn:
         results = _rows(conn, "SELECT round, challenge_type, winning_agent_id, result_payload FROM ChallengeResults ORDER BY round")
     for row in results:

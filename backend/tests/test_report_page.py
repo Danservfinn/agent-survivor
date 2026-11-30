@@ -225,3 +225,51 @@ class RescoreTest(unittest.TestCase):
             self.assertEqual(report["season"]["rescored_at"], fresh["rescored_at"])
             html = render_report_html(report, site_url="https://example.test", share_base="/report/x/share/")
             self.assertIn(f"season.png?v={SURVIVOR_INDEX_VERSION}", html)
+
+
+class PageAgreesWithItselfTest(unittest.TestCase):
+    """The hero, cards, rounds and captions must state the same facts (the Season 1
+    review found "voted out" for a player who lost at fire, "9 councils" beside
+    "eight votes", and "five parts" for a four-part index)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.report = build_season_report(copy_season(Path(cls.tmp.name)))
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def test_fire_loser_is_not_called_voted_out(self) -> None:
+        fire_rounds = [r for r in self.report["rounds"] if r.get("decided_by") == "fire" and r["eliminated_id"]]
+        self.assertTrue(fire_rounds, "the scripted season should reach a fire round")
+        for r in fire_rounds:
+            model = next(m for m in self.report["models"] if m["agent_id"] == r["eliminated_id"])
+            self.assertEqual(model["fate"], f"Lost the fire challenge, round {r['round']}")
+            self.assertTrue(next(p for p in model["per_round"] if p["round"] == r["round"])["out_by_fire"])
+        voted = {r["eliminated_id"] for r in self.report["rounds"] if r["eliminated_id"] and r.get("decided_by") != "fire"}
+        for m in self.report["models"]:
+            if m["fate"].startswith("Voted out"):
+                self.assertIn(m["agent_id"], voted)
+
+    def test_vote_count_excludes_fire(self) -> None:
+        season = self.report["season"]
+        out = [r for r in self.report["rounds"] if r["eliminated_id"]]
+        self.assertEqual(season["votes_held"] + season["fire_rounds"], len(out))
+        self.assertEqual(season["fire_rounds"], sum(1 for r in out if r.get("decided_by") == "fire"))
+
+    def test_rendered_page_says_the_same(self) -> None:
+        dom = rendered_dom(render_report_html(self.report))
+        if dom is None:
+            self.skipTest("no Chrome")
+        season = self.report["season"]
+        self.assertIn(f"{season['votes_held']} votes and a fire challenge", dom)
+        self.assertNotIn("councils,", dom.split('id="letter"')[0] if 'id="letter"' in dom else dom[:20000])
+        parts = len(season["weights"])
+        words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+        self.assertIn(f"each of the {words[parts]} parts of the Survivor Index", dom)
+        self.assertNotIn("five parts" if parts != 5 else "four parts", dom)
+        self.assertIn("lost at fire", dom)
+        self.assertNotIn("seasons since rules v35", dom)  # the old caption, which explained games not played
+        self.assertIn("Hover a cell for how it scored", dom)

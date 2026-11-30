@@ -93,7 +93,8 @@ class SeasonReportTest(unittest.TestCase):
         self.assertEqual(by_place[2]["fate"], "Finalist")
         self.assertEqual(by_place[3]["fate"], "Finalist")
         for place in range(4, 13):
-            self.assertTrue(by_place[place]["fate"].startswith("Voted out"), by_place[place]["fate"])
+            # the final four's loser at fire (rules v38) left without a vote
+            self.assertTrue(by_place[place]["fate"].startswith(("Voted out", "Lost the fire challenge")), by_place[place]["fate"])
         # among the players voted out, a later exit is a better place
         exits = [by_place[p]["eliminated_round"] for p in range(4, 13)]
         self.assertEqual(exits, sorted(exits, reverse=True))
