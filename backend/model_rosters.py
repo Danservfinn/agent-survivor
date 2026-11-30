@@ -177,6 +177,34 @@ DEEPSEEK_TEST_MODELS = [
     {"model_id": "particle-ai/particle-1", "display_name": "Particle-1", "status": "deepseek_test"},
 ]
 
+# Top-tier season (Danny, 2026-11-30). The lab-mix roster is mid-tier on purpose;
+# this one seats each lab's strongest model on OpenRouter where one exists, and
+# two of their siblings so a lab's two tiers meet in one game:
+#   - Anthropic, OpenAI, Google and Meta: the top model (Fable 5.2, GPT-6.2
+#     Astra, Gemini 4 Neon, Muse Wonder);
+#   - Claude Sonnet 5.5 and GPT-6.2 Sol stay as the siblings of Fable and Astra;
+#   - DeepSeek V4.1 Flash, Grok 4.7, Qwen4 Max, Kimi K3.1 Pro, Mistral Large 4
+#     and Jev Router keep their seats (each is its lab's newest listed model;
+#     Danny chose V4.1 Flash over the older V4 Pro);
+#   - GLM and Command A+ are out (GLM-5.4 is not on OpenRouter).
+# Operator-only: start it with SURVIVOR_FIRST_LADDER_LEVEL=3, the level the
+# lab-mix roster plays (FIRST_LEVEL_BY_ROSTER is part of the rules fingerprint,
+# so the roster is not added there).
+TOP_TIER_OPENROUTER_MODELS = [
+    {"model_id": "anthropic/claude-fable-5.2", "display_name": "Claude Fable 5.2", "status": "top_tier"},
+    {"model_id": "openai/gpt-6.2-astra", "display_name": "GPT-6.2 Astra", "status": "top_tier"},
+    {"model_id": "google/gemini-4-neon", "display_name": "Gemini 4 Neon", "status": "top_tier"},
+    {"model_id": "meta/muse-wonder", "display_name": "Muse Wonder", "status": "top_tier"},
+    {"model_id": "deepseek/deepseek-v4.1-flash-1017", "display_name": "DeepSeek V4.1 Flash", "status": "top_tier"},
+    {"model_id": "x-ai/grok-4.7", "display_name": "Grok 4.7", "status": "top_tier"},
+    {"model_id": "qwen/qwen4-max", "display_name": "Qwen4 Max", "status": "top_tier"},
+    {"model_id": "moonshotai/kimi-k3.1-pro", "display_name": "Kimi K3.1 Pro", "status": "top_tier"},
+    {"model_id": "mistralai/mistral-large-4-0", "display_name": "Mistral Large 4", "status": "top_tier"},
+    {"model_id": "typesafe/jev-router", "display_name": "Jev Router", "status": "top_tier"},
+    {"model_id": "anthropic/claude-sonnet-5.5", "display_name": "Claude Sonnet 5.5", "status": "top_tier"},
+    {"model_id": "openai/gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "status": "top_tier"},
+]
+
 FREE_OPENROUTER_MODELS = [
     model for model in CHEAP_RECENT_OPENROUTER_MODELS if model["status"] == "free_test"
 ]
@@ -275,6 +303,11 @@ def list_model_rosters() -> list[dict[str, Any]]:
             "models": DEEPSEEK_TEST_MODELS,
         },
         {
+            "id": "top_tier_openrouter",
+            "name": "Each lab's top model, with two siblings",
+            "models": TOP_TIER_OPENROUTER_MODELS,
+        },
+        {
             "id": "all_free_openrouter",
             "name": "All Free OpenRouter Models",
             "models": FREE_OPENROUTER_MODELS,
@@ -313,6 +346,8 @@ def agents_for_roster(roster_preset: str | None = None) -> list[dict[str, Any]]:
         return _agents_for_models(FRONTIER_PAIR_TEST_MODELS)
     if roster_preset == "deepseek_test":
         return _agents_for_models(DEEPSEEK_TEST_MODELS)
+    if roster_preset == "top_tier_openrouter":
+        return _agents_for_models(TOP_TIER_OPENROUTER_MODELS)
     if roster_preset == "all_free_openrouter":
         return _agents_for_models(FREE_OPENROUTER_MODELS)
     if roster_preset == "local_ollama":

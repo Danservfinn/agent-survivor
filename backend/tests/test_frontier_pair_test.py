@@ -71,6 +71,33 @@ class DeepSeekTestCastTest(unittest.TestCase):
         self.assertIn("deepseek_test", [r["id"] for r in model_rosters.list_model_rosters()])
 
 
+class TopTierRosterTest(unittest.TestCase):
+    """Danny, 2026-11-30: each lab's top model where OpenRouter lists one, with two siblings."""
+
+    def test_twelve_seats_with_the_cast_danny_chose(self) -> None:
+        ids = [agent["model_id"] for agent in model_rosters.agents_for_roster("top_tier_openrouter")]
+        self.assertEqual(len(ids), 12)
+        self.assertEqual(len(set(ids)), 12)
+        for top in ("anthropic/claude-fable-5.2", "openai/gpt-6.2-astra", "google/gemini-4-neon", "meta/muse-wonder"):
+            self.assertIn(top, ids)
+        # the siblings of Fable and Astra, and the DeepSeek seat he kept
+        for kept in ("anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol", "deepseek/deepseek-v4.1-flash-1017"):
+            self.assertIn(kept, ids)
+        # out: GLM and Command A+
+        self.assertFalse([i for i in ids if i.startswith(("z-ai/", "cohere/"))])
+
+    def test_every_player_has_a_distinct_name(self) -> None:
+        names = [agent["pseudonym"] for agent in model_rosters.agents_for_roster("top_tier_openrouter")]
+        self.assertEqual(len(set(names)), 12)
+
+    def test_a_season_may_be_run_on_it_but_the_public_roster_is_unchanged(self) -> None:
+        from backend import live_season, public_gate
+
+        self.assertIn("top_tier_openrouter", live_season.ALLOWED_ROSTERS)
+        self.assertIn("top_tier_openrouter", [r["id"] for r in model_rosters.list_model_rosters()])
+        self.assertEqual(public_gate.PUBLIC_ROSTER, "lab_mix_openrouter")
+
+
 class OperatorRunFlagsTest(unittest.TestCase):
     def _runner(self):
         root = Path(__file__).resolve().parents[2]
