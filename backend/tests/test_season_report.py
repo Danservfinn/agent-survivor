@@ -598,3 +598,15 @@ class ReportHelpersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GameGuideTest(unittest.TestCase):
+    def test_two_tribe_seasons_get_the_guide_with_the_merge_size(self) -> None:
+        from backend import glossary
+
+        guide = glossary.game_guide("tribes", 12)
+        self.assertEqual(len(guide["summary"]), 5)
+        self.assertTrue(guide["summary"][0].startswith("Twelve AI models"))
+        self.assertIn("At 8 players", guide["summary"][2])
+        self.assertEqual([t["term"] for t in guide["terms"]][:3], ["Tribe", "Council", "Immunity"])
+        self.assertIsNone(glossary.game_guide("social-game", 12))

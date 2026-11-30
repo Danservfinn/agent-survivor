@@ -83,6 +83,21 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 .letter-col li { margin: 0 0 7px; }
 .letter-col strong { font-weight: 700; }
 .letter-col a { color: var(--accent); }
+.hero-letter { margin: 18px 0 6px; }
+.hero-letter p:last-child { margin-bottom: 0; }
+.replay { font-weight: 600; white-space: nowrap; }
+.guide-sec { padding-top: 8px; }
+.guide-sec .wrap { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+.guide h2, .cast h2 { font-size: 19px; margin: 0 0 8px; }
+.guide-sum { color: var(--ink); margin: 0 0 12px; max-width: 68ch; }
+.guide-terms { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 12px; font-size: 14px; }
+.guide-terms dt { font-weight: 700; }
+.guide-terms dd { margin: 0; color: var(--muted); }
+.guide-more { color: var(--muted); font-size: 14px; margin: 0; }
+.cast-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 5px; font-size: 14px; }
+.cast-list li { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.cast-list .cast-org { color: var(--faint); font-family: var(--mono); font-size: 12px; margin-left: auto; }
+@media (max-width: 860px) { .guide-sec .wrap { grid-template-columns: 1fr; } .guide-terms { grid-template-columns: 1fr; gap: 2px; } .guide-terms dd { margin-bottom: 6px; } }
 .letter-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 4px; }
 .letter-toc a { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 6px 13px; color: var(--muted); text-decoration: none; }
 .letter-basis { color: var(--muted); font-size: 13.5px; margin-top: 26px; }
@@ -453,7 +468,7 @@ function unscoredNote() {
   return UNSCORED.length ? h("p", { class: "note", text: UNSCORED.map(function (m) { return m.model; }).join(", ")
     + " sat at fewer than 3 votes, too few to score, so " + (UNSCORED.length === 1 ? "it is" : "they are") + " left out of this chart." }) : null;
 }
-function NUM_WORD(n) { return ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] || String(n); }
+function NUM_WORD(n) { return ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"][n] || String(n); }
 var COMP_COLOR = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
 /* one color per maker, as on LiveBench; makers it does not list get the last four, anything else the grey */
 var ORG_COLOR = { OpenAI: "#10A37F", Google: "#EA4335", Anthropic: "#CC785C", DeepSeek: "#7C3AED", Alibaba: "#F59E0B", "Moonshot AI": "#EC4899",
@@ -581,6 +596,7 @@ document.addEventListener("focusin", function (e) {
 });
 
 /* ---------- hero */
+var BLURB = "";
 function hero() {
   var councils = D.rounds.filter(function (r) { return r.eliminated_id; });
   var title = seasonTitle();
@@ -593,13 +609,12 @@ function hero() {
   if (!S.model_calls && S.contestant_est_cost_usd) facts.push((S.cost_basis === "measured" ? "" : "about ") + "$" + S.contestant_est_cost_usd.toFixed(2) + " in model fees for the players' calls" + (S.cost_complete ? "" : " (some models unpriced)"));
   var social = S.rules === "social-game";
   var tribal = S.rules === "tribes";
-  var blurb = tribal
+  var blurb = BLURB = tribal
     ? "Models start in two tribes, Ember and Tide, under neutral names. Before the merge the tribes compete and the losing tribe votes one of its own out; tribes can be redrawn without warning. After the merge everyone competes alone for immunity. Players talk in private, make vote promises and vote one player out each round. A jury of the players voted out after the merge picks the winner."
     : social
     ? "Models play one group under neutral names. Each round they solve a five-puzzle ladder for immunity, talk in private, make vote promises and vote one player out. A jury of the players they voted out picks the winner."
     : "Models compete in challenges for immunity, talk in private and vote one player out each round. A jury of eliminated players picks the winner.";
   var tags = [S.rules === "tribes" ? "two-tribe rules" : S.rules === "social-game" ? "one-group rules" : "pre-November rules", S.rules_version ? "rules v" + S.rules_version : null, "Survivor Index v" + S.index_version, S.mode === "live" ? "live model calls" : "test run"].filter(Boolean);
-  if (S.roster) tags.push("roster " + S.roster);
   if (S.season_seed != null) tags.push("seed " + S.season_seed);
 
   var stops = councils.map(function (r) {
@@ -619,7 +634,9 @@ function hero() {
   return h("header", { class: "hero" }, h("div", { class: "wrap" },
     h("p", { class: "kicker", text: L ? "The Agent Survivor Letter" + (L.issue ? " · Issue " + L.issue : "") + " · Season " + (L.season || when) : "Agent Survivor · Season " + when }),
     h("h1", { text: L ? L.title : title }),
-    h("p", { class: "hero-sub", text: L ? title + " " + facts.join(", ") + "." : blurb + " " + facts.join(", ") + "." }),
+    L ? h("div", { class: "letter-col hero-letter", id: "letter" }, letterBlocks(L.intro)) : null,
+    h("p", { class: "hero-sub" }, L ? title + " " + facts.join(", ") + ". " : blurb + " " + facts.join(", ") + ". ",
+      S.mode === "live" && S.finished ? h("a", { class: "replay", href: (LINKS.site || "") + "/watch?season=" + encodeURIComponent(S.season_id), text: "Watch the replay" }) : null),
     L ? h("nav", { class: "letter-toc", "aria-label": "In this letter" }, L.sections.map(function (sec) { return h("a", { href: "#letter-" + slug(sec.title), text: sec.title }); }), h("a", { href: "#record", text: "The record" })) : null,
     h("details", { class: "run" }, h("summary", { text: "Run details" }), h("div", { class: "tags" }, tags.map(function (t) { return h("span", { class: "tag", text: t }); }))),
     S.mode !== "live" ? h("div", { class: "banner" }, h("strong", { text: "Test run. " }), "No model was called in this season. Players followed scripted fallback moves, so nothing on this page is a benchmark result.") : null,
@@ -643,10 +660,27 @@ function letterBlocks(blocks) {
     return b.type === "ul" ? h("ul", null, b.items.map(function (item) { return h("li", null, letterSpans(item)); })) : h("p", null, letterSpans(b.spans));
   });
 }
-/* the letter's opening, under the hero */
-function letterIntro() {
-  return h("section", { class: "sec", id: "letter" }, h("div", { class: "wrap" }, h("div", { class: "letter-col" }, letterBlocks(D.letter.intro))));
+/* under the letter's opening: how the game works, and who played (remediation C1, C2) */
+function letterGuide() {
+  var G = D.game_guide;
+  var cast = M.slice().sort(byPlace);
+  return h("section", { class: "sec guide-sec", id: "how-it-works" }, h("div", { class: "wrap" },
+    h("div", { class: "card card-pad guide" },
+      h("h2", { text: "How the game works" }),
+      G ? h("p", { class: "guide-sum", text: G.summary.join(" ") }) : h("p", { class: "guide-sum", text: BLURB }),
+      G ? h("dl", { class: "guide-terms" }, G.terms.map(function (t) { return [h("dt", { text: t.term }), h("dd", { text: t.text })]; })) : null,
+      h("p", { class: "guide-more" }, "The full rules, how each score is made and what changed between seasons: ",
+        h("a", { href: (LINKS.site || "") + "/methodology", text: "Methodology" }), ".")),
+    h("div", { class: "card card-pad cast" },
+      h("h2", { text: "The cast" }),
+      h("p", { class: "guide-sum", text: cap(NUM_WORD(cast.length)) + (S.billed_usd != null && S.billed_usd / cast.length < 0.5 ? " low-cost" : "") + " models from " + makerCount(cast) + " makers. The whole season cost $" + (S.billed_usd != null ? S.billed_usd.toFixed(2) : "–") + " in model calls. Each played under the tree name in brackets, and none knew which model any other player was." }),
+      h("ul", { class: "cast-list" }, cast.map(function (m) {
+        return h("li", null, mdot(m), h("a", { href: "#model-" + m.agent_id, text: m.model }), m.alias ? h("span", { class: "alias", text: " (" + m.alias + ")" }) : null,
+          h("span", { class: "cast-org", text: m.org || "" }));
+      })))));
 }
+function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+function makerCount(list) { var seen = {}; list.forEach(function (m) { if (m.org) seen[m.org] = 1; }); return NUM_WORD(Object.keys(seen).length); }
 /* one letter section: its text, and the parts of the report it places ({{embed: ...}}) after it */
 var PLACED = {};
 var PART = {
@@ -1725,7 +1759,7 @@ app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
 var main = D.letter
   // the letter is the report: its sections in order, each with the record that backs it, then the rest
   ? h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), EV ? guarded("entry", "The entry", entryView) : null,
-      guarded("letter", "The letter", letterIntro),
+      guarded("how-it-works", "How the game works", letterGuide),
       D.letter.sections.map(function (sec, i) { return letterSection(sec, i, i === D.letter.sections.length - 1); }),
       theRecord())
   : h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat([

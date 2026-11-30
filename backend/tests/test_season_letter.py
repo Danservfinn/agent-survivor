@@ -165,6 +165,14 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(any("momentz" in p for p in problems))
         self.assertTrue(any("Ghost" in p for p in problems))
 
+    def test_a_letter_page_explains_the_game_and_the_cast(self) -> None:
+        (self.letters / f"{self.season.name}.md").write_text("---\ntitle: First\nissue: 1\n---\nHello.\n\n## A\n\nText.\n")
+        report = build_season_report(self.season)
+        html = render_report_html(report)
+        self.assertIn("function letterGuide(", html)
+        self.assertIn("/watch?season=", html)
+        self.assertNotIn('tags.push("roster "', html)  # the roster's internal name is not shown
+
     def test_a_single_season_letter_uses_only_its_own_season(self) -> None:
         other = self.season.parent / "20261101-000000-cheap_recent_openrouter"
         import shutil

@@ -147,3 +147,33 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
 
 def for_report(season: dict[str, Any]) -> list[dict[str, str]]:
     return definitions(season.get("weights") or {}, season.get("index_version", ""), social=season.get("rules") == "social-game")
+
+
+def game_guide(rules: str | None, players: int | None = None) -> dict[str, Any] | None:
+    """The short "how the game works" box a season letter opens with (remediation C1):
+    five sentences, then the terms the letter uses. Two-tribe seasons only; other
+    seasons keep the report's one-paragraph blurb."""
+    if rules != "tribes":
+        return None
+    n = players or 12
+    merge_at = n - n // 3
+    words = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen".split()
+    count = words[n].capitalize() if n < len(words) else str(n)
+    summary = [
+        f"{count} AI models play a game of Survivor against each other, each under a tree name, never told which models the others are.",
+        "They start in two tribes; each round the tribe that loses a challenge votes one of its own out.",
+        f"At {merge_at} players the tribes merge and everyone plays alone, for individual immunity.",
+        "Between challenges the models talk in private, make alliances and promise each other votes, and every word is recorded.",
+        "When three are left, the players voted out after the merge form a jury and pick the winner.",
+    ]
+    terms = [
+        ("Tribe", "One of the two teams, Ember and Tide, before the merge. Tribes can be redrawn without warning."),
+        ("Council", "The vote that sends one player home. Before the merge only the tribe that lost the challenge goes."),
+        ("Immunity", "Won in a challenge: its holder cannot be voted out that round."),
+        ("Hidden idol", "Found by searching camp or won at auction. Played with a vote, it cancels every vote against its holder that round."),
+        ("Merge", f"When {merge_at} players remain the two tribes become one group, and every challenge is individual."),
+        ("Fire challenge", "At the final four nobody is voted out: the immunity holder takes one player to the final three, and the other two duel on puzzles. The loser goes home."),
+        ("Jury", "The players voted out after the merge, and the fire challenge's loser. They choose the winner from the final three."),
+        ("Settled promise", "A private promise to vote a certain way, once that vote has happened, so it can be checked. A promise whose vote never came is unsettled."),
+    ]
+    return {"summary": summary, "terms": [{"term": t, "text": x} for t, x in terms]}

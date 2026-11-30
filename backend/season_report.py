@@ -1156,6 +1156,10 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "profiles": _build_profiles(data),
         # the season letter that leads the page, when one is written and passes its check
         "letter": None,
+        # remediation C1: the "how the game works" box under the letter's opening
+        "game_guide": glossary.game_guide(rules, len(data["agents"])),
+        # R2: a rescored season keeps the index it was first published with, in the download
+        "earlier_index": _earlier_index(season_dir),
         # every season stands alone: no figures pooled from other seasons (they live on /history)
         "entry_view": entry_view,
     }
@@ -1501,6 +1505,17 @@ def _json_for_script(value: Any) -> str:
 
 def _html_escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+
+def _earlier_index(season_dir: Path | str) -> list[dict[str, Any]]:
+    """Every earlier scorecard kept by rescore_scorecard, as {version, by_model: {agent_id: index}}."""
+    out = []
+    for path in sorted(Path(season_dir).glob("scorecard.v*.json")):
+        card = _json(_read_text(path), {})
+        rows = card.get("rows") or []
+        if rows:
+            out.append({"version": card.get("index_version"), "by_model": {r["agent_id"]: r.get("survivor_index") for r in rows if r.get("agent_id")}})
+    return out
 
 
 def rescore_scorecard(season_dir: Path | str) -> bool:
