@@ -165,6 +165,13 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(any("momentz" in p for p in problems))
         self.assertTrue(any("Ghost" in p for p in problems))
 
+    def test_a_letter_can_place_one_chart(self) -> None:
+        markdown = "---\ntitle: T\n---\nHi.\n\n## S\n\nText.\n\n{{embed: chart blocs}}\n"
+        self.assertEqual(season_letter.parse(markdown)["sections"][0]["blocks"][1], {"type": "embed", "name": "chart", "chart": "blocs", "models": []})
+        self.assertEqual(season_letter.check(markdown, {"this_season": {}}, self.season, []), [])
+        problems = season_letter.check(markdown.replace("blocs", "pie"), {"this_season": {}}, self.season, [])
+        self.assertTrue(any("no chart named 'pie'" in p for p in problems))
+
     def test_a_letter_page_explains_the_game_and_the_cast(self) -> None:
         (self.letters / f"{self.season.name}.md").write_text("---\ntitle: First\nissue: 1\n---\nHello.\n\n## A\n\nText.\n")
         report = build_season_report(self.season)

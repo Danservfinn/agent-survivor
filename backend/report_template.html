@@ -83,6 +83,20 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 .letter-col li { margin: 0 0 7px; }
 .letter-col strong { font-weight: 700; }
 .letter-col a { color: var(--accent); }
+.share-row.share-menu { display: block; }
+.char-more > summary { list-style: none; cursor: pointer; display: inline-block; margin: 6px 0; white-space: normal; text-align: left; }
+.char-more > summary::-webkit-details-marker { display: none; }
+.char-more-body > * { margin-top: 16px; }
+.share-menu > summary { list-style: none; cursor: pointer; display: inline-block; }
+.share-menu > summary::-webkit-details-marker { display: none; }
+.share-menu .share-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.placed-fold { margin-top: 4px; }
+.placed-fold > summary { display: flex; align-items: baseline; gap: 14px; cursor: pointer; list-style: none; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.placed-fold > summary::-webkit-details-marker { display: none; }
+.placed-sum { color: var(--muted); flex: 1; }
+.placed-open { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.placed-fold[open] > summary { margin-bottom: 14px; }
+.placed-body { min-width: 0; }
 .hero-letter { margin: 18px 0 6px; }
 .hero-letter p:last-child { margin-bottom: 0; }
 .replay { font-weight: 600; white-space: nowrap; }
@@ -94,7 +108,12 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 .guide-terms dt { font-weight: 700; }
 .guide-terms dd { margin: 0; color: var(--muted); }
 .guide-more { color: var(--muted); font-size: 14px; margin: 0; }
-.cast-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 5px; font-size: 14px; }
+.cast-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; font-size: 14px; }
+.cast-list .cast-org { display: none; }
+.card-words > summary, .cast-fold > summary { cursor: pointer; color: var(--accent); font-size: 14px; margin: 8px 0 4px; }
+.cast-fold[open] > summary { display: none; }
+.guide-fold > summary { cursor: pointer; color: var(--accent); margin: 0 0 12px; }
+.guide-fold[open] > summary { margin-bottom: 10px; }
 .cast-list li { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .cast-list .cast-org { color: var(--faint); font-family: var(--mono); font-size: 12px; margin-left: auto; }
 @media (max-width: 860px) { .guide-sec .wrap { grid-template-columns: 1fr; } .guide-terms { grid-template-columns: 1fr; gap: 2px; } .guide-terms dd { margin-bottom: 6px; } }
@@ -141,6 +160,7 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 
 /* sections */
 section.sec { padding: 42px 0; border-bottom: 1px solid var(--border); }
+section.sec.placed { padding: 14px 0 18px; border-bottom: 0; }
 .sec-h { display: flex; align-items: baseline; gap: 13px; margin-bottom: 6px; }
 .sec-n:empty { display: none; }
 /* the record placed under a letter section: labelled as evidence, a step below the letter's headings */
@@ -420,6 +440,8 @@ html.card-mode .sc { width: 1200px; height: 675px; padding: 42px 56px 34px; disp
   .card-pad { padding: 16px; }
 }
 @media (max-width: 560px) { .top-in { justify-content: space-between; } .top nav { order: 3; width: 100%; } }
+/* on a phone, cards placed in the letter drop their tags and share menu to keep the letter short */
+@media (max-width: 560px) { .sec.placed .player .tags, .sec.placed .player .share-row { display: none; } .sec.placed .player-grid { gap: 10px; } }
 @media (max-width: 640px) {
   .tbl-wrap { max-height: none; }
   .tl-scroll { overflow: visible; }
@@ -637,7 +659,6 @@ function hero() {
     L ? h("div", { class: "letter-col hero-letter", id: "letter" }, letterBlocks(L.intro)) : null,
     h("p", { class: "hero-sub" }, L ? title + " " + facts.join(", ") + ". " : blurb + " " + facts.join(", ") + ". ",
       S.mode === "live" && S.finished ? h("a", { class: "replay", href: (LINKS.site || "") + "/watch?season=" + encodeURIComponent(S.season_id), text: "Watch the replay" }) : null),
-    L ? h("nav", { class: "letter-toc", "aria-label": "In this letter" }, L.sections.map(function (sec) { return h("a", { href: "#letter-" + slug(sec.title), text: sec.title }); }), h("a", { href: "#record", text: "The record" })) : null,
     h("details", { class: "run" }, h("summary", { text: "Run details" }), h("div", { class: "tags" }, tags.map(function (t) { return h("span", { class: "tag", text: t }); }))),
     S.mode !== "live" ? h("div", { class: "banner" }, h("strong", { text: "Test run. " }), "No model was called in this season. Players followed scripted fallback moves, so nothing on this page is a benchmark result.") : null,
     S.mode === "live" && !S.finished ? h("div", { class: "banner" }, h("strong", { text: STOPPED ? "Stopped season. " : "Unfinished season. " }), (STOPPED ? "This season stopped after round " + LAST_PLAYED + " because " + stopReason() + ". It has no winner. " : "This season has no final result yet. ") + "The figures cover only the rounds that were played, and players still in the game share their place.") : null,
@@ -668,16 +689,18 @@ function letterGuide() {
     h("div", { class: "card card-pad guide" },
       h("h2", { text: "How the game works" }),
       G ? h("p", { class: "guide-sum", text: G.summary.join(" ") }) : h("p", { class: "guide-sum", text: BLURB }),
-      G ? h("dl", { class: "guide-terms" }, G.terms.map(function (t) { return [h("dt", { text: t.term }), h("dd", { text: t.text })]; })) : null,
+      G ? h("details", { class: "guide-fold" }, h("summary", { text: "The " + NUM_WORD(G.terms.length) + " terms the letter uses: " + G.terms.map(function (t) { return t.term.toLowerCase(); }).join(", ") }),
+        h("dl", { class: "guide-terms" }, G.terms.map(function (t) { return [h("dt", { id: "term-" + slug(t.term), text: t.term }), h("dd", { text: t.text })]; }))) : null,
       h("p", { class: "guide-more" }, "The full rules, how each score is made and what changed between seasons: ",
         h("a", { href: (LINKS.site || "") + "/methodology", text: "Methodology" }), ".")),
     h("div", { class: "card card-pad cast" },
       h("h2", { text: "The cast" }),
       h("p", { class: "guide-sum", text: cap(NUM_WORD(cast.length)) + (S.billed_usd != null && S.billed_usd / cast.length < 0.5 ? " low-cost" : "") + " models from " + makerCount(cast) + " makers. The whole season cost $" + (S.billed_usd != null ? S.billed_usd.toFixed(2) : "–") + " in model calls. Each played under the tree name in brackets, and none knew which model any other player was." }),
+      h("details", { class: "cast-fold", open: window.innerWidth > 860 }, h("summary", { text: "All " + NUM_WORD(cast.length) + ", with their tree names" }),
       h("ul", { class: "cast-list" }, cast.map(function (m) {
         return h("li", null, mdot(m), h("a", { href: "#model-" + m.agent_id, text: m.model }), m.alias ? h("span", { class: "alias", text: " (" + m.alias + ")" }) : null,
           h("span", { class: "cast-org", text: m.org || "" }));
-      })))));
+      }))))));
 }
 function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
 function makerCount(list) { var seen = {}; list.forEach(function (m) { if (m.org) seen[m.org] = 1; }); return NUM_WORD(Object.keys(seen).length); }
@@ -701,13 +724,18 @@ function letterSection(sec, i, isLast) {
   var text = [];
   sec.blocks.forEach(function (b) {
     if (b.type !== "embed") { text.push(b); return; }
-    if (b.name === "players") {
+    if (b.name === "chart") {
+      var c = CHART[b.chart];
+      if (!c || PLACED["chart-" + b.chart]) return;
+      PLACED["chart-" + b.chart] = true;
+      parts.push(["chart-" + b.chart, c[0], function () { var band = section("chart-" + b.chart, "", c[0], null); return add(band, [c[1]()]); }, "open"]);
+    } else if (b.name === "players") {
       var ids = idsOf(b.models || []).filter(function (id) { return !PLACED["model-" + id]; });
       if (!ids.length) return;
       ids.forEach(function (id) { PLACED["model-" + id] = true; });
       var names = ids.map(function (id) { var m = M.filter(function (x) { return x.agent_id === id; })[0]; return m ? m.model : nm(id); });
       var label = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
-      parts.push(["players-" + i, label, function () { return players(ids, "players-" + i, label); }]);
+      parts.push(["players-" + i, label, function () { return players(ids, "players-" + i, label); }, "open"]);
     } else if (PART[b.name] && !PLACED[b.name]) {
       PLACED[b.name] = true;
       parts.push(PART[b.name]);
@@ -721,10 +749,55 @@ function letterSection(sec, i, isLast) {
       : "Every figure in this letter was computed from the record of " + B.seasons + " finished seasons (" + B.player_seasons + " player-seasons, " + B.eliminations + " eliminations) and checked against it before this page was built." }) : null));
   return [inner.band].concat(parts.map(function (part) {
     var band = guarded(part[0], part[1], part[2]);
-    if (band && band.classList) band.classList.add("placed");
+    if (band && band.classList) {
+      band.classList.add("placed");
+      if (part[3] !== "open") collapse(band, part[0]);
+    }
     return band;
   }));
 }
+/* a placed part opens closed: its heading, one line on what it holds, and "Open" (remediation D1) */
+function partSummary(key) {
+  var top = M.filter(function (m) { return m.index_scored !== false; })[0];
+  if (key === "leaderboard") return M.length + " models in finishing order, with the Survivor Index and the figures behind it" + (top ? "; highest index: " + top.model + ", " + f1(top.survivor_index) : "") + ".";
+  if (key === "finale" && D.finale) return "The finalists' closing pitches, and how each juror voted and why.";
+  if (key === "moments") return (D.moments || []).length + " moments picked by fixed rules, each with its evidence.";
+  if (key === "insights") return "Charts: where each index came from, cost, each challenge move, and who voted with whom.";
+  if (key === "rounds") return "Each round's challenge, every vote with its reason, and the last words of the player who left.";
+  return "";
+}
+function collapse(band, key) {
+  var wrap = band.querySelector(".wrap");
+  if (!wrap) return;
+  var kids = Array.prototype.slice.call(wrap.children), head = kids.shift();
+  if (kids[0] && kids[0].classList.contains("sec-sub")) kids.shift();
+  var body = h("div", { class: "placed-body" });
+  kids.forEach(function (k) { body.appendChild(k); });
+  var d = h("details", { class: "placed-fold" }, h("summary", null, h("span", { class: "placed-sum", text: partSummary(key) }), h("span", { class: "placed-open", text: "Open" })), body);
+  wrap.appendChild(d);
+}
+/* a link to anything inside a closed part opens it first */
+function openTo(hash) {
+  if (!hash || hash.length < 2) return;
+  var el = document.getElementById(decodeURIComponent(hash.slice(1)));
+  if (!el) return;
+  for (var d = el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+  setTimeout(function () { el.scrollIntoView(); }, 0);
+}
+window.addEventListener("hashchange", function () { openTo(location.hash); });
+// every fold's "Open" label follows its state (toggle does not bubble, so listen while capturing)
+document.addEventListener("toggle", function (e) {
+  var d = e.target;
+  if (!d.classList || !d.classList.contains("placed-fold")) return;
+  var label = d.querySelector(".placed-open");
+  if (label) label.textContent = d.open ? "Close" : "Open";
+  if (d.open) window.dispatchEvent(new Event("resize"));
+}, true);
+document.addEventListener("click", function (e) {
+  var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+  if (a) openTo(a.getAttribute("href"));
+});
+
 /* what no letter section placed follows, in the report's usual order */
 function theRecord() {
   var head = h("section", { class: "sec", id: "record" }, h("div", { class: "wrap" }, h("div", { class: "record-h" }, h("h2", { text: "The record" }),
@@ -1182,12 +1255,22 @@ function voteMap() {
   return add(card, [tabs, sub, body, sourceLine()]);
 }
 
+function costChart() {
+  return hasCost ? ranked("Cost, ranked", (S.cost_basis === "measured" ? "Billed" : "Estimated") + " cost per round played, cheapest first. Hover for calls.", function (m) { return m.est_cost_per_round_usd; }, usd, true, true)
+    : ranked("Votes against, ranked", "Votes cast against each model over the season.", function (m) { return m.votes_received; }, String, false);
+}
+/* each Insights chart by the name a letter places it with ({{embed: chart <name>}}) */
+var CHART = {
+  "index-parts": ["What each index is made of", function () { return composition(); }],
+  "profile": ["Profile", function () { return radar(); }],
+  "index-cost": ["Index against cost", function () { return scatter(); }],
+  "cost": ["Cost, ranked", function () { return costChart(); }],
+  "challenges": ["Challenge record", function () { return ladder(); }],
+  "blocs": ["Who voted with whom", function () { return voteMap(); }]
+};
 function insights() {
   var sec = section("insights", "04", "Insights", "Where each score came from, what it cost, what each model did in each challenge and who voted with whom.");
-  var grid = h("div", { class: "grid2" }, composition(), radar(), scatter(),
-    hasCost ? ranked("Cost, ranked", (S.cost_basis === "measured" ? "Billed" : "Estimated") + " cost per round played, cheapest first. Hover for calls.", function (m) { return m.est_cost_per_round_usd; }, usd, true, true)
-            : ranked("Votes against, ranked", "Votes cast against each model over the season.", function (m) { return m.votes_received; }, String, false),
-    ladder(), voteMap());
+  var grid = h("div", { class: "grid2" }, Object.keys(CHART).filter(function (k) { return !PLACED["chart-" + k]; }).map(function (k) { return CHART[k][1](); }));
   return add(sec, [grid]);
 }
 
@@ -1311,7 +1394,13 @@ function character() {
     }
   }
   var hasStrategy = strat.some(function (m) { return m.character.strategy.sophistication.index != null || m.character.strategy.execution.index != null; });
-  return add(sec, [table, schemeCard, lieCard, hasStrategy ? stratTable : null, hasStrategy ? reasonCard : null, lines, turnCard].filter(Boolean));
+  // remediation D2: the two indexes and the strategy table stay open; the long detail folds away
+  var more = [schemeCard, lieCard, hasStrategy ? reasonCard : null, lines, turnCard].filter(Boolean);
+  var fold = more.length ? h("details", { class: "char-more" },
+    h("summary", { class: "chip", text: "More: " + more.map(function (c) { var t = c.querySelector("h3"); return t ? t.textContent.split(":")[0].toLowerCase() : ""; }).filter(Boolean).join(", ") }),
+    h("div", { class: "char-more-body" }, more)) : null;
+  if (fold) fold.addEventListener("toggle", function () { if (fold.open) window.dispatchEvent(new Event("resize")); });
+  return add(sec, [table, hasStrategy ? stratTable : null, fold].filter(Boolean));
 }
 
 /* an idol round: the votes cancelled, the votes that counted, and how a tie among them was settled */
@@ -1404,7 +1493,7 @@ function roundCard(r, open) {
       kind ? h("span", { class: "badge", text: kind }) : null,
       v.played_idol ? h("span", { class: "badge", text: "played idol" }) : null,
       v.predicted_of ? h("span", { class: "num", style: "color:var(--muted);font-size:12px;margin-left:8px", text: "predicted " + v.predicted_right + "/" + v.predicted_of }) : null,
-      v.reason ? h("span", { class: "why", text: v.reason }) : null));
+      v.reason ? h("span", { class: "why", text: named(v.reason) }) : null));
   });
   tribeAfter(r).forEach(function (text) { vt.appendChild(h("p", { class: "note", style: "margin-top:8px;font-weight:600", text: text })); });
   body.appendChild(vt);
@@ -1435,7 +1524,7 @@ function roundCard(r, open) {
   }
   var called = r.plans.filter(function (p) { return p.expected_out_id; });
   if (called.length) notes.appendChild(h("p", { class: "note", text: called.filter(function (p) { return p.called_it; }).length + " of " + called.length + " players named the right player to leave in their private plan." }));
-  if (r.exit_words) add(notes, [h("p", { class: "sub-l", style: "margin-top:14px", text: "Last words · " + nm(r.eliminated_id) + (ALIAS[r.eliminated_id] ? " (" + ALIAS[r.eliminated_id] + ")" : "") }), h("blockquote", { text: r.exit_words })]);
+  if (r.exit_words) add(notes, [h("p", { class: "sub-l", style: "margin-top:14px", text: "Last words · " + nm(r.eliminated_id) + (ALIAS[r.eliminated_id] ? " (" + ALIAS[r.eliminated_id] + ")" : "") }), h("blockquote", { text: named(r.exit_words) })]);
   if (notes.children.length > 1) body.appendChild(notes);
 
   if (r.talks.length) {
@@ -1457,7 +1546,7 @@ function rounds() {
     all = !all; btn.textContent = all ? "Close all rounds" : "Open all rounds";
     [].forEach.call(sec.querySelectorAll("details.round"), function (d) { d.open = all; });
   } });
-  var list = h("div", { class: "rounds-list" }, D.rounds.map(function (r, i) { return roundCard(r, STATE.rounds ? STATE.rounds.indexOf(r.round) >= 0 : i === 0); }));
+  var list = h("div", { class: "rounds-list" }, D.rounds.map(function (r, i) { return roundCard(r, STATE.rounds ? STATE.rounds.indexOf(r.round) >= 0 : !D.letter && i === 0); }));
   list.addEventListener("toggle", function () { saveState(); }, true);
   return add(sec, [h("div", { class: "controls" }, btn), list]);
 }
@@ -1471,10 +1560,10 @@ function finale() {
   var cards = h("div", { class: "fin-grid" }, F.finalist_ids.map(function (id) {
     return h("div", { class: "card card-pad fin" + (id === F.winner_id ? " hl" : "") }, h("div", { class: "k-lab", text: "Jury votes" }), h("div", { class: "n", text: F.tally[id] || 0 }),
       h("div", { class: "nm" }, who(id), id === F.winner_id ? h("span", { class: "badge", text: "winner" }) : null),
-      h("p", { text: pitchOf[id] || "No pitch recorded." }));
+      h("p", { text: named(pitchOf[id]) || "No pitch recorded." }));
   }));
   var votes = h("div", { class: "card card-pad" }, h("h3", { text: "Jury votes" }), h("p", { class: "card-sub", text: "Each juror is a player voted out earlier in the season." }),
-    F.jury.map(function (j) { return h("div", { class: "vote" }, h("b", null, who(j.juror_id)), h("span", { class: "arrow", text: "→" }), h("b", { class: j.finalist_id === F.winner_id ? "yes" : null }, who(j.finalist_id)), j.reason ? h("span", { class: "why", text: j.reason }) : null); }));
+    F.jury.map(function (j) { return h("div", { class: "vote" }, h("b", null, who(j.juror_id)), h("span", { class: "arrow", text: "→" }), h("b", { class: j.finalist_id === F.winner_id ? "yes" : null }, who(j.finalist_id)), j.reason ? h("span", { class: "why", text: named(j.reason) }) : null); }));
   if (F.runoff) votes.appendChild(h("p", { class: "note", style: "margin-top:8px", text: "The jury tied between " + F.runoff.tied_ids.map(nm).join(" and ") + ", so the jurors who voted for another finalist chose between them: " + Object.keys(F.runoff.ballots).map(function (k) { return nm(k) + " \u2192 " + (F.runoff.ballots[k] ? nm(F.runoff.ballots[k]) : "no vote"); }).join(", ") + "." }));
   return add(sec, [cards, votes]);
 }
@@ -1530,11 +1619,11 @@ function entryView() {
   if (w) {
     add(why, [h("p", { class: "note" }, w.decided_by === "fire" ? "Out in " : "Voted out in ", h("a", { href: "#round-" + w.round, text: "round " + w.round }), w.tally ? " (" + w.tally + ")" : "", w.decided_by && DECIDED[w.decided_by] ? ", " + DECIDED[w.decided_by] : "", ".")]);
     if (w.voters.length) add(why, [h("p", { class: "sub-l", style: "margin-top:12px", text: "The votes that sent it home" })].concat(w.voters.map(function (v) {
-      return h("div", { class: "vote" }, h("b", null, who(v.voter_id)), v.reason ? h("span", { class: "why", text: v.reason }) : null);
+      return h("div", { class: "vote" }, h("b", null, who(v.voter_id)), v.reason ? h("span", { class: "why", text: named(v.reason) }) : null);
     })));
     w.promises_broken_to_it.forEach(function (bp) { add(why, [h("p", { class: "note", style: "margin-top:8px" }, h("b", null, who(bp.by_id)), " had promised it a vote for " + nm(bp.target_id) + ", then voted for it.")]); });
     if (w.predicted) add(why, [h("p", { class: "note", style: "margin-top:8px", text: "That round it predicted " + w.predicted.right + " of " + w.predicted.of + " of the other players' votes." })]);
-    if (w.last_words) add(why, [h("p", { class: "sub-l", style: "margin-top:12px", text: "Its last words" }), h("blockquote", { text: w.last_words })]);
+    if (w.last_words) add(why, [h("p", { class: "sub-l", style: "margin-top:12px", text: "Its last words" }), h("blockquote", { text: named(w.last_words) })]);
   } else {
     add(why, [h("p", { class: "note", text: me.is_winner ? "It was never voted out, and the jury chose it as the winner." : EV.fate === "Finalist" ? "It was never voted out and reached the final; the jury chose another finalist." : "It was still in the game when the season stopped." })]);
   }
@@ -1577,7 +1666,11 @@ function method() {
     ? h("p", { class: "card-sub" }, "Played under rules version " + R.version + (R.current && R.current !== R.version ? "; the current rules are version " + R.current + ". " : ". "),
         h("a", { href: (LINKS.site || "") + "/methodology#changes", text: "How the game works, and what changed" }), ".")
     : null;
-  return add(sec, [rulesNote, h("h3", { class: "meth-head first", text: "Key definitions" }), terms(defs, true), h("h3", { class: "meth-head", text: "Questions" }), terms(faqs)].filter(Boolean));
+  var body = [h("h3", { class: "meth-head first", text: "Key definitions" }), terms(defs, true), h("h3", { class: "meth-head", text: "Questions" }), terms(faqs)];
+  if (!D.letter) return add(sec, [rulesNote].concat(body).filter(Boolean));
+  return add(sec, [rulesNote, h("details", { class: "placed-fold" },
+    h("summary", null, h("span", { class: "placed-sum", text: defs.length + " definitions, one per figure on this page, and " + faqs.filter(Boolean).length + " questions readers ask." }), h("span", { class: "placed-open", text: "Open" })),
+    h("div", { class: "placed-body" }, body))].filter(Boolean));
 }
 
 /* ---------- shell */
@@ -1615,16 +1708,32 @@ function copyButton(label, getText) {
   } });
   return b;
 }
+var PUBLISHER = /[?&]publisher=1\b/.test(location.search);
 function shareRow(id, post) {
-  return h("div", { class: "share-row" },
-    h("a", { class: "chip chip-x", href: intentUrl(post, id), target: "_blank", rel: "noopener", text: "Post on X" }),
-    copyButton("Copy text", function () { return withCredit(post) + (REPORT_URL ? "\n" + REPORT_URL + "#" + id : ""); }),
-    SHARE ? h("a", { class: "chip", href: SHARE + id + ".png" + IMGV, target: "_blank", rel: "noopener", text: "Image" }) : null);
+  return h("details", { class: "share-row share-menu" }, h("summary", { class: "chip", text: "Share" }),
+    h("div", { class: "share-opts" },
+      h("a", { class: "chip chip-x", href: intentUrl(post, id), target: "_blank", rel: "noopener", text: "Post on X" }),
+      copyButton("Copy text", function () { return withCredit(post) + (REPORT_URL ? "\n" + REPORT_URL + "#" + id : ""); }),
+      SHARE ? h("a", { class: "chip", href: SHARE + id + ".png" + IMGV, target: "_blank", rel: "noopener", text: "Image" }) : null));
 }
 function tagName(id) { return nm(id) + (ALIAS[id] ? " (" + ALIAS[id] + ")" : ""); }
+/* remediation D4: in a model's own words, each tree name is followed by the model's name the first time */
+var ALIAS_RE = null, ALIAS_TO_ID = {};
+Object.keys(ALIAS).forEach(function (id) { if (ALIAS[id]) ALIAS_TO_ID[ALIAS[id]] = id; });
+if (Object.keys(ALIAS_TO_ID).length) ALIAS_RE = new RegExp("\\b(" + Object.keys(ALIAS_TO_ID).sort(function (a, b) { return b.length - a.length; }).join("|") + ")\\b(?!\\s*\\()", "g");
+function named(text) {
+  if (!text || !ALIAS_RE) return text;
+  var seen = {};
+  return String(text).replace(ALIAS_RE, function (alias) {
+    if (seen[alias]) return alias;
+    seen[alias] = true;
+    var id = ALIAS_TO_ID[alias];
+    return NAMES[id] ? alias + " (" + NAMES[id] + ")" : alias;
+  });
+}
 function receiptLabel(r) { return tagName(r.who) + ", " + r.context + (r.to ? " " + tagName(r.to) : ""); }
 function receipt(r) {
-  return h("figure", { class: "receipt" }, h("figcaption", { text: receiptLabel(r) }), h("blockquote", { text: r.text }));
+  return h("figure", { class: "receipt" }, h("figcaption", { text: receiptLabel(r) }), h("blockquote", { text: named(r.text) }));
 }
 
 function moments() {
@@ -1633,7 +1742,7 @@ function moments() {
   if (!list.length) return add(sec, [h("div", { class: "empty", text: "No moment stands out yet. They appear once votes have been cast." })]);
   var thread = (D.thread || []).map(function (p, i) { return (i + 1) + "/" + D.thread.length + "\n" + p.text; }).join("\n\n");
   return add(sec, [
-    h("div", { class: "controls" }, copyButton("Copy the draft thread (" + (D.thread || []).length + " posts)", function () { return thread; }),
+    !PUBLISHER ? null : h("div", { class: "controls" }, copyButton("Copy the draft thread (" + (D.thread || []).length + " posts)", function () { return thread; }),
       SHARE && LINKS.video ? h("a", { class: "chip chip-x", href: SHARE + "season.mp4" + (LINKS.key ? "?k=" + encodeURIComponent(LINKS.key) : ""), target: "_blank", rel: "noopener", text: "Season video" }) : null,
       SHARE ? h("a", { class: "chip", href: SHARE + "season.png" + IMGV, target: "_blank", rel: "noopener", text: "Season image" }) : null,
       SHARE ? h("a", { class: "chip", href: SHARE + "leaderboard.png" + IMGV, target: "_blank", rel: "noopener", text: "Leaderboard image" }) : null),
@@ -1652,6 +1761,7 @@ function playerPost(m) {
 }
 function ordinal(n) { var t = n % 100; return n + (t >= 10 && t <= 20 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[n % 10] || "th"); }
 function quoteBlock(text) {
+  text = named(text);
   var q = h("blockquote", { text: text });
   if (text.length < 220) return q;
   var more = h("button", { class: "quote-more", type: "button", "aria-expanded": "false", text: "Show more", onclick: function () {
@@ -1675,7 +1785,8 @@ function players(only, secId, secTitle) {
       m.tags.length ? h("div", { class: "tags" }, m.tags.map(function (t) { return h("span", { class: "tag", text: t }); })) : null,
       h("div", { class: "player-s" }, playerStats(m).map(function (st) { return h("div", null, h("div", { class: "k-lab", text: st[0] }), h("div", { class: "k-val", text: st[1] })); })),
       (function () { var f = failureParts(m); return f && f.length ? h("p", { class: "note fail-note", text: "Failed to answer: " + f.join("; ") + "." }) : null; })(),
-      m.quote ? quoteBlock(m.quote) : null,
+      // a card placed in the letter folds its words, so the letter reads on (remediation D1)
+      m.quote ? (only ? h("details", { class: "card-words" }, h("summary", { text: "Its own words" }), quoteBlock(m.quote)) : quoteBlock(m.quote)) : null,
       shareRow(id, playerPost(m)));
   }))]);
 }

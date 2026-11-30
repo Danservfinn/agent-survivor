@@ -33,7 +33,9 @@ LETTERS_DIR = Path(__file__).resolve().parent / "letters"
 # A line `{{embed: <part>}}` (or `{{embed: players <model>, <model>}}`) places that part
 # of the report under the letter's text at that point: the letter is the report, and
 # each section carries the record that backs it. Parts not placed follow, as "The record".
-EMBEDS = ("leaderboard", "moments", "players", "finale", "rounds", "insights", "character", "profiles", "method")
+EMBEDS = ("leaderboard", "moments", "players", "finale", "rounds", "insights", "character", "profiles", "method", "chart")
+# `{{embed: chart <name>}}` places one chart of the Insights block (remediation D1)
+CHARTS = ("index-parts", "profile", "index-cost", "cost", "challenges", "blocs")
 _EMBED = re.compile(r"^\{\{\s*embed:\s*([a-z]+)\s*(.*?)\s*\}\}$")
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 _QUOTE = re.compile(r'"([^"\n]{3,400})"')
@@ -86,6 +88,9 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
         embed = _EMBED.match(stripped)
         if embed:
             flush()
+            if embed.group(1) == "chart":
+                blocks.append({"type": "embed", "name": "chart", "chart": embed.group(2).strip(), "models": []})
+                continue
             models = [m.strip() for m in embed.group(2).split(",") if m.strip()]
             blocks.append({"type": "embed", "name": embed.group(1), "models": models})
             continue
@@ -213,6 +218,10 @@ def check(markdown: str, facts: dict[str, Any], season_dir: Path | str, names: l
             continue
         if embed.group(1) not in EMBEDS:
             problems.append(f"the report has no part named {embed.group(1)!r} to place ({', '.join(EMBEDS)})")
+        if embed.group(1) == "chart":
+            if embed.group(2).strip() not in CHARTS:
+                problems.append(f"the report has no chart named {embed.group(2).strip()!r} ({', '.join(CHARTS)})")
+            continue
         for model in (m.strip() for m in embed.group(2).split(",") if m.strip()):
             if embed.group(1) != "players":
                 problems.append(f"only players takes model names ({line.strip()})")
