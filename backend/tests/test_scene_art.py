@@ -42,6 +42,7 @@ class SceneArtTest(unittest.TestCase):
             self.assertTrue(scene["caption"])
         self.assertIn("no readable words, letters or numbers", scene_art.STYLE)
         self.assertIn("not any real person or film character", scene_art.STYLE)
+        self.assertIn("No human faces anywhere", scene_art.STYLE)
         fin = self.report["finale"]
         if fin and fin.get("tally"):
             jury = next(s for s in found if s["id"] == "jury")

@@ -12,8 +12,8 @@ two parts built from the same facts:
 
 The look (Danny, 2026-11-29): the players are "agents" in a green-lit
 digital-noir world, an original homage to the suited agents of 1999 cyberpunk
-cinema. Every agent is the same anonymous clone (black suit, narrow dark
-glasses, earpiece) told apart only by a small leaf pin of the tree it played as
+cinema. Every agent is the same faceless mannequin (blank head, narrow dark
+glasses, earpiece, black suit) told apart only by a small leaf pin of the tree it played as
 (Larch, Birch, Laurel ...). No named film character, no real actor's likeness,
 no film logos or frames: the models have no faces, and the game never shows
 them a model name.
@@ -40,11 +40,12 @@ SCENE_IDS = ("herd", "idol", "share-steal", "fire", "jury")
 STYLE = (
     "Cinematic illustration for a newsletter about a strategy game played by AI agents. Digital-noir look: "
     "everything tinted sickly green, hard overhead light, deep shadows, faint vertical streams of falling green "
-    "code glyphs in the background, slight film grain. Every player is an anonymous agent: the same generic, "
-    "expressionless clone (not any real person or film character), slicked dark hair, black suit, white shirt, "
-    "black tie, narrow rectangular dark sunglasses and a coiled earpiece. The agents are identical except for a "
-    "small enamel lapel pin shaped like the leaf of a tree. No logos, and no readable words, letters or numbers "
-    "anywhere in the picture. Wide 16:9 composition."
+    "code glyphs in the background, slight film grain, graphic-novel shading. Every player is an anonymous agent "
+    "(not any real person or film character): a featureless mannequin with a smooth, blank, egg-like head, no hair, "
+    "no eyes, nose or mouth, only narrow rectangular dark sunglasses resting on the blank face and a coiled earpiece; "
+    "black suit, white shirt, black tie. The agents are identical except for a small enamel lapel pin shaped like the "
+    "leaf of a tree. No human faces anywhere, no logos, and no readable words, letters or numbers anywhere in the "
+    "picture. Wide 16:9 composition."
 )
 
 
@@ -155,8 +156,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "prompt": f"A green-lit hall. Exactly {len(tally)} steel ballot boxes stand in a row on a long table, and behind each stands one finalist: "
                       f"{_agent(report, win)} behind the middle box"
                       + "".join(f", {_agent(report, a)} behind another" for a in tally if a != win)
-                      + f". Exactly {votes} jury agents stand in a line facing them, and every one drops a glowing green token into the middle box, "
-                      f"which overflows with light. The other boxes are empty and dark.",
+                      + f". Exactly {votes} jury agents stand in a line facing them, and every one of them reaches toward the middle box and drops a "
+                      f"glowing green token into it, so it overflows with light. Nobody puts anything into the side boxes: they stay empty, closed and dark.",
         })
     return out
 
