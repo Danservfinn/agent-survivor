@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--sheet", default=None, help="paint a character model sheet to this file instead of the scenes")
     parser.add_argument("--sheet-player", default=None, help="model name of the player on the sheet (default: the winner)")
+    parser.add_argument("--host-sheet", default=None, help="paint the host's model sheet to this file instead of the scenes")
     args = parser.parse_args(argv)
 
     from backend import live_season, scene_art, season_insights
@@ -67,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
         with urllib.request.urlopen(request, timeout=180) as response:
             return json.loads(response.read().decode())
 
+    if args.host_sheet:
+        print(json.dumps(scene_art.paint_host_sheet(Path(args.host_sheet), post=post)))
+        return 0
     if args.sheet:
         models = report.get("models") or []
         pick = next((m for m in models if args.sheet_player and m["model"] == args.sheet_player), None) or next((m for m in models if m.get("is_winner")), models[0])

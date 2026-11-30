@@ -60,6 +60,17 @@ STYLE = (
     "stamps, badges with words or watermarks. Wide 16:9 composition."
 )
 
+# the host (Danny, 2026-11-30): the classic reality-competition host, as an original character. Not a likeness of
+# any real presenter: the face and hair are chosen to be unlike any real host; the role, outfit and props carry it.
+HOST = (
+    "the Host, an original character (not any real person or television presenter): a human man in his early fifties, "
+    "a shaved head and a neatly trimmed full dark-grey beard, deep-set eyes, sun-tanned, a broad warm grin when he "
+    "speaks and a serious, searching look at council; a faded blue linen button-up shirt with the sleeves rolled to "
+    "the elbow, open at the collar over a grey t-shirt, khaki cargo trousers and scuffed hiking boots; no sunglasses, "
+    "no earpiece and no suit, so he is plainly not one of the agents"
+)
+
+
 # each lab's colour, matching its dot on the report (report_template.html ORG_COLOR)
 LAB_COLOR = {
     "openai": "emerald green", "google": "bright red", "anthropic": "terracotta", "deepseek": "violet", "alibaba": "amber",
@@ -375,6 +386,22 @@ def _payload(text: str, images: list[bytes], aspect: str = "16:9") -> dict[str, 
     content += [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}} for png in images]
     return {"model": MODEL, "messages": [{"role": "user", "content": content}], "modalities": ["image", "text"],
             "image_config": {"aspect_ratio": aspect}, "usage": {"include": True}}
+
+
+def paint_host_sheet(out: Path, *, post) -> dict[str, Any]:
+    """A character model sheet of the host, for approving the look before he appears in scenes."""
+    text = (STYLE.split("Every player is a clone")[0] + "\n\nCharacter model sheet of " + HOST + ". Plain warm sand-coloured "
+            "background, beach light: a full-body front view holding a long bamboo torch snuffer, a full-body three-quarter view "
+            "gesturing toward an unseen tribe, and a large head-and-shoulders close-up, side by side, all the same man. No logos, "
+            "and no readable words, letters or numbers anywhere in the picture.")
+    body = post(_payload(text, []))
+    got = _image_from_reply(body)
+    if not got:
+        raise RuntimeError("the image model returned no picture for the host sheet")
+    out = Path(out)
+    out.write_bytes(got[0])
+    final = _compress(out)
+    return {"file": str(final), "cost_usd": round(float(((body.get("usage") or {}).get("cost")) or 0), 5)}
 
 
 def paint_sheet(out: Path, report: dict[str, Any], aid: str, *, post) -> dict[str, Any]:
