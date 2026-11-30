@@ -56,7 +56,9 @@ class SceneArtTest(unittest.TestCase):
             self.assertIn(self.report["names"][fin["winner_id"]], jury["caption"])
 
     def test_painting_writes_files_once_and_the_report_shows_them(self) -> None:
-        with patch.object(scene_art, "_compress", side_effect=lambda p: p):
+        looks = tempfile.TemporaryDirectory()
+        self.addCleanup(looks.cleanup)
+        with patch.object(scene_art, "_compress", side_effect=lambda p: p), patch.object(scene_art, "AGENT_LOOKS", Path(looks.name)):
             first = scene_art.paint(self.season, self.report, self.facts, post=fake_post)
             again = scene_art.paint(self.season, self.report, self.facts, post=lambda p: self.fail("repainted an unchanged scene"))
         self.assertEqual(first["painted"], first["scenes"])
@@ -110,3 +112,14 @@ class RoundScenesTest(unittest.TestCase):
         self.assertEqual([s["round"] for s in found if s.get("round")], rounds)
         for s in found:
             self.assertTrue(s["caption"] and s["prompt"])
+
+
+class ConsistentLookTest(unittest.TestCase):
+    """Danny, 2026-11-30: the same model looks the same in every picture of every season."""
+
+    def test_look_follows_the_model_not_the_seat(self) -> None:
+        a = {"models": [{"agent_id": "agent-01", "model_id": "openai/gpt-x", "org": "OpenAI"}]}
+        b = {"models": [{"agent_id": "agent-09", "model_id": "openai/gpt-x", "org": "OpenAI"},
+                        {"agent_id": "agent-01", "model_id": "other/model", "org": "Meta"}]}
+        self.assertEqual(scene_art._agent(a, "agent-01"), scene_art._agent(b, "agent-09"))
+        self.assertEqual(scene_art.portrait_path(a, "agent-01"), scene_art.portrait_path(b, "agent-09"))

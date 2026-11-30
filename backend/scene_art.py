@@ -108,7 +108,8 @@ VARIANTS = (
     "a boyish, round face", "a slightly heavier build", "a narrower, longer face",
     "a little shorter than the others", "a faint scatter of freckles", "a slightly darker complexion",
     "a paler complexion", "slightly broader shoulders", "a longer, sharper nose", "a slightly fuller face",
-    "a higher hairline than the others", "a faint, boyish stubble",
+    "a higher hairline than the others", "a faint, boyish stubble", "a cleft chin", "a slightly crooked nose",
+    "thick dark eyebrows", "a dimple in one cheek",
 )
 
 
@@ -117,18 +118,28 @@ FLAIR = (
     "a flower lei round the neck", "a straw fedora", "a red hibiscus flower in the lapel buttonhole",
     "a woven palm-frond bracelet", "flip-flops worn with the suit", "a white frangipani tucked behind one ear",
     "a straw boater hat", "trouser cuffs rolled up over bare feet", "a puka-shell bracelet", "a wide woven palm-leaf hat",
-    "a coconut-shell cup always in one hand", "a sun-faded panama hat",
+    "a coconut-shell cup always in one hand", "a sun-faded panama hat", "a bright orchid pinned to the jacket",
+    "a shark-tooth pendant on a cord", "a rolled beach towel over one shoulder", "a pair of fins tucked under one arm",
 )
 
 
+def _model_id(report: dict[str, Any], aid: str | None) -> str:
+    return next((m.get("model_id") or m.get("model") or "" for m in report.get("models") or [] if m["agent_id"] == aid), aid or "")
+
+
+def _pick(options: tuple[str, ...], report: dict[str, Any], aid: str | None, salt: str) -> str:
+    """The same choice for the same model in every picture of every season (Danny, 2026-11-30):
+    keyed by the model id, never by seat or season."""
+    digest = hashlib.sha256(f"{salt}:{_model_id(report, aid)}".encode()).hexdigest()
+    return options[int(digest[:8], 16) % len(options)]
+
+
 def _flair(report: dict[str, Any], aid: str | None) -> str:
-    ids = sorted(m["agent_id"] for m in report.get("models") or [])
-    return FLAIR[(ids.index(aid) if aid in ids else 0) % len(FLAIR)]
+    return _pick(FLAIR, report, aid, "flair")
 
 
 def _variant(report: dict[str, Any], aid: str | None) -> str:
-    ids = sorted(m["agent_id"] for m in report.get("models") or [])
-    return VARIANTS[(ids.index(aid) if aid in ids else 0) % len(VARIANTS)]
+    return _pick(VARIANTS, report, aid, "variant")
 
 
 def _agent(report: dict[str, Any], aid: str | None) -> str:
@@ -558,8 +569,42 @@ def season_scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[st
     return out
 
 
+# ---------------------------------------------------------------- one portrait per model, kept across seasons
+AGENT_LOOKS = Path(os.environ.get("SURVIVOR_AGENT_LOOKS") or (Path(__file__).resolve().parent.parent / "artifacts" / "agent_looks"))
+
+
+def portrait_path(report: dict[str, Any], aid: str | None) -> Path:
+    import re
+
+    return AGENT_LOOKS / (re.sub(r"[^a-z0-9.-]+", "_", _model_id(report, aid).lower()) + ".jpg")
+
+
+def ensure_portrait(report: dict[str, Any], aid: str | None, post) -> bytes | None:
+    """The model's reference portrait, painted once (about $0.07) and reused in every scene of every season,
+    so the same model always looks the same."""
+    path = portrait_path(report, aid)
+    if path.exists():
+        return path.read_bytes()
+    if post is None:
+        return None
+    images, refs = _references(report, [aid])
+    text = (STYLE.replace("Wide 16:9 composition.", "") + "\n\nA single full-length reference portrait, standing, facing the viewer, on a "
+            f"plain warm sand-coloured background: {_agent(report, aid)}. " + refs)
+    body = post(_payload(text, images, aspect="3:4"))
+    got = _image_from_reply(body)
+    if not got:
+        return None
+    AGENT_LOOKS.mkdir(parents=True, exist_ok=True)
+    raw = path.with_suffix("." + got[1])
+    raw.write_bytes(got[0])
+    final = _compress(raw)
+    if final != path:
+        final.replace(path)
+    return path.read_bytes()
+
+
 def prompt_key(scene: dict[str, Any]) -> str:
-    extra = "\n".join(scene.get("logo_prefixes") or [])
+    extra = "\n".join((scene.get("logo_prefixes") or []) + (scene.get("portraits") or []))
     return hashlib.sha256((MODEL + "\n" + STYLE + "\n" + scene["prompt"] + "\n" + extra).encode()).hexdigest()[:16]
 
 
@@ -657,6 +702,18 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
         images, refs = _references(report, logo_ids)
         scene = {**scene, "prompt": _bind_logos(report, scene["prompt"], scene.get("agents") or [], logo_ids)}
         scene = {**scene, "logo_prefixes": sorted({_prefix(report, a) for a in logo_ids if logo_png(_prefix(report, a))})}
+        # the scene's main agents: their kept portraits go along, so each looks the same in every picture
+        looks = []
+        for aid in dict.fromkeys(a for a in logo_ids if a):
+            png = ensure_portrait(report, aid, post)
+            if png:
+                images.append(png)
+                looks.append(f"reference image {len(images)} shows exactly how the agent in the {_color(report, aid)} tie looks: "
+                             "copy his face, hair, build, flair and badge")
+        if looks:
+            refs = (refs + "\n" if refs else "") + "Agents: " + "; ".join(looks) + "."
+        scene = {**scene, "portraits": [hashlib.sha256(portrait_path(report, a).read_bytes()).hexdigest()[:12]
+                                        for a in dict.fromkeys(x for x in logo_ids if x) if portrait_path(report, a).exists()]}
         key = prompt_key(scene)
         old = kept.get(scene["id"])
         if old and old.get("key") == key:

@@ -41,3 +41,4 @@ artifacts/public_live_ledger.json
 # Season clip (Remotion)
 video/node_modules/
 video/out/
+artifacts/agent_looks/
