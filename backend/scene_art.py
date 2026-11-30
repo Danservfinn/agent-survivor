@@ -168,7 +168,9 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "colours": _key(report, everyone),
             "agents": [champ] + rest,
             "logo_agents": [champ],
-            "prompt": f"A group portrait of the whole cast on a white-sand beach at golden hour, palm trees and the sea behind, tiki torches "
+            "prompt": f"Every agent in this picture, the winner included, wears the same full black suit (black jacket and black "
+                      f"trousers, white shirt), solid black sunglasses and an earpiece; only the tie colours differ. "
+                      f"A group portrait of the whole cast on a white-sand beach at golden hour, palm trees and the sea behind, tiki torches "
                       f"in the sand. Front and centre, one step ahead of everyone and slightly larger in the frame, stands the winner, "
                       f"{_agent(report, champ)}, chin raised, the clear focus of the picture. Behind him in two loose rows stand the other "
                       f"{len(rest)} agents: {'; '.join(_agent(report, a) for a in rest)}. At one side stands {HOST}, one arm out, presenting "
