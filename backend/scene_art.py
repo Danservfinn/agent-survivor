@@ -208,6 +208,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                        f"{thief['shared_with_it']} of them had chosen to share with it. It won immunity with {thief['points']} points.",
             "colours": _key(report, [tm.get("agent_id")]),
             "agents": [a for a in [tm.get("agent_id")] + table if a],
+            # with four or more logos in one picture the model swaps them: only the scene's subject carries one
+            "logo_agents": [tm.get("agent_id")],
             "prompt": f"A rough bamboo table on the beach at sunset. {_agent(report, tm.get('agent_id')).capitalize()} sweeps a pile of glowing "
                       f"seashell tokens toward itself, while the other agents sit with open, empty hands held out across the table"
                       + (f": {'; '.join(_agent(report, a) for a in table)}." if table else "."),
@@ -225,6 +227,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                        f"{_name(report, f.get('taken_id'))} to the final three. {_name(report, winner)} beat {_name(report, f['loser_id'])} at fire.",
             "colours": _key(report, [f.get("chooser_id"), f.get("taken_id"), winner, f["loser_id"]]),
             "agents": [a for a in [f.get("chooser_id"), f.get("taken_id"), winner, f["loser_id"]] if a],
+            "logo_agents": [a for a in [winner, f["loser_id"]] if a],
             "prompt": f"A beach at night lit by tiki torches. {_agent(report, f.get('chooser_id')).capitalize()}, a carved immunity necklace over its "
                       f"tie, stands to one side beside {_agent(report, f.get('taken_id'))}. In front of them {_agent(report, winner)} and "
                       f"{_agent(report, f['loser_id'])} kneel in the sand at two small fires; the first fire roars high, the second gutters out in smoke.",
@@ -244,7 +247,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "caption": f"The final vote: the jury chose {_name(report, win)}, {score}.",
             "colours": _key(report, [win] + others + jurors),
             "agents": [a for a in [win] + others + jurors if a],
-            "prompt": f"Final tribal council by torchlight. {len(tally)} finalist agents stand side by side, {_agent(report, win)} in the middle"
+            "logo_agents": [a for a in [win] + others if a],
+            "prompt": f"Final tribal council by torchlight. {len(tally)} finalist agents, in black suits and black sunglasses like every agent, stand side by side, {_agent(report, win)} in the middle"
                       + "".join(f", {_agent(report, a)}" for a in others)
                       + f". A line of {votes} jury agents files past a single wooden voting urn in front of them, each dropping in one folded "
                       f"parchment, while the agent in the middle raises its chin."
@@ -332,11 +336,12 @@ def _references(report: dict[str, Any], ids: list[str | None]) -> tuple[list[byt
     return images, text
 
 
-def _bind_logos(report: dict[str, Any], prompt: str, ids: list[str | None]) -> str:
+def _bind_logos(report: dict[str, Any], prompt: str, ids: list[str | None], logo_ids: list[str | None] | None = None) -> str:
     """Name each agent's logo where the agent is described, so the model cannot swap two agents' logos
     (the first painting put Z.AI's logo on DeepSeek's agent and the reverse)."""
     n, seen = 0, {}
-    for aid in ids:
+    logo_ids = ids if logo_ids is None else logo_ids
+    for aid in logo_ids:
         prefix = _prefix(report, aid)
         if not aid or prefix in seen:
             continue
@@ -348,10 +353,12 @@ def _bind_logos(report: dict[str, Any], prompt: str, ids: list[str | None]) -> s
         else:
             seen[prefix] = "a plain badge in its tie colour"
     for aid in dict.fromkeys(a for a in ids if a):
+        badge = seen.get(_prefix(report, aid)) if aid in logo_ids else None
+        badge = badge or "a plain badge in its tie colour, no logo"
         tag = f"the agent in the {_color(report, aid)} tie ("
-        prompt = prompt.replace(tag, tag + seen.get(_prefix(report, aid), "") + ", ")
+        prompt = prompt.replace(tag, tag + badge + ", ")
         cap = tag[0].upper() + tag[1:]
-        prompt = prompt.replace(cap, cap + seen.get(_prefix(report, aid), "") + ", ")
+        prompt = prompt.replace(cap, cap + badge + ", ")
     return prompt
 
 
@@ -434,9 +441,10 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
             if scene["id"] in kept:
                 out.append(kept[scene["id"]])
             continue
-        images, refs = _references(report, scene.get("agents") or [])
-        scene = {**scene, "prompt": _bind_logos(report, scene["prompt"], scene.get("agents") or [])}
-        scene = {**scene, "logo_prefixes": sorted({_prefix(report, a) for a in scene.get("agents") or [] if logo_png(_prefix(report, a))})}
+        logo_ids = scene.get("logo_agents") or scene.get("agents") or []
+        images, refs = _references(report, logo_ids)
+        scene = {**scene, "prompt": _bind_logos(report, scene["prompt"], scene.get("agents") or [], logo_ids)}
+        scene = {**scene, "logo_prefixes": sorted({_prefix(report, a) for a in logo_ids if logo_png(_prefix(report, a))})}
         key = prompt_key(scene)
         old = kept.get(scene["id"])
         if old and old.get("key") == key:
