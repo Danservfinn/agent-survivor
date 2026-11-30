@@ -43,7 +43,7 @@ class SceneArtTest(unittest.TestCase):
         self.assertIn("no readable words, letters or numbers", scene_art.STYLE)
         self.assertIn("not any real person or film character", scene_art.STYLE)
         self.assertIn("tropical", scene_art.STYLE)
-        self.assertIn("No logos", scene_art.STYLE)
+        self.assertIn("No other logos", scene_art.STYLE)  # only the lab's own logo, on its pin
         self.assertIn("crew cut (not slicked back)", scene_art.STYLE)  # slicked hair pulled the model toward a real actor
         for scene in found:
             self.assertTrue(scene["colours"].startswith("Ties: "))
@@ -69,3 +69,24 @@ class SceneArtTest(unittest.TestCase):
         self.assertEqual(season_letter.check(markdown, {"this_season": {}}, self.season, []), [])
         problems = season_letter.check(markdown.replace("idol", "volcano"), {"this_season": {}}, self.season, [])
         self.assertTrue(any("no scene named 'volcano'" in p for p in problems))
+
+
+class LogoReferenceTest(unittest.TestCase):
+    def test_each_lab_logo_goes_to_the_model_once_and_is_named_by_tie_colour(self) -> None:
+        report = {"models": [
+            {"agent_id": "a", "model": "A", "org": "OpenAI", "model_id": "openai/x"},
+            {"agent_id": "b", "model": "B", "org": "OpenAI", "model_id": "openai/y"},
+            {"agent_id": "c", "model": "C", "org": "Xiaomi", "model_id": "xiaomi/z"},
+        ]}
+        with patch.object(scene_art, "logo_png", side_effect=lambda prefix: b"png" if prefix == "openai" else None):
+            images, text = scene_art._references(report, ["a", "b", "c"])
+        self.assertEqual(images, [b"png"])
+        self.assertIn("reference image 1 is the logo for the agent in the emerald green tie", text)
+        self.assertIn("plain pin", text)
+        payload = scene_art._payload("hi", images)
+        self.assertEqual(payload["messages"][0]["content"][1]["type"], "image_url")
+
+    def test_the_site_logos_are_readable(self) -> None:
+        marks = scene_art._lab_marks()
+        self.assertIn("openai", marks)
+        self.assertTrue(marks["openai"]["markup"].startswith("<path"))
