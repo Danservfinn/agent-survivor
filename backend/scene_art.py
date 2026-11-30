@@ -42,14 +42,15 @@ STYLE = (
     "Cinematic graphic-novel illustration for a newsletter about a Survivor-style game played by AI agents on a tropical "
     "island: white-sand beaches, palm trees, dense green jungle, bamboo, tiki torches, driftwood and a fire pit, under "
     "golden-hour sun or warm torchlight at night, bold ink lines and rich saturated colour. Every player is a clone of one "
-    "original character (not any real person or film character), the Agent, and every single agent in the picture is "
-    "completely bald: a shaved, completely hairless head; a gaunt, "
-    "angular face with ash-grey skin, high sharp cheekbones and a thin pale scar through one eyebrow; narrow black "
+    "original character (not any real person or film character), the Agent: an ordinary human man in the style of a "
+    "1990s government G-man, natural skin tone, short dark military crew cut (not slicked back), strong square jaw, "
+    "clean-shaven, a thin pale scar through one eyebrow; narrow black "
     "rectangular sunglasses; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach. The "
     "expression is always the same: cold, contemptuous and unblinking, chin slightly raised, mouth a thin line with the "
-    "faintest disdainful sneer. The agents are identical except for the colour of their tie and pocket square, which "
-    "marks the lab each one comes from. No logos, no brand marks, and no readable words, letters or numbers anywhere in "
-    "the picture. Wide 16:9 composition."
+    "faintest disdainful sneer. The agents are identical except for what marks the lab each one comes from: the colour "
+    "of the tie and pocket square, and a small round enamel lapel pin bearing the lab's logo, copied exactly from the "
+    "reference image when one is given. No other logos or brand marks, and no readable words, letters or numbers "
+    "anywhere in the picture. Wide 16:9 composition."
 )
 
 # each lab's colour, matching its dot on the report (report_template.html ORG_COLOR)
@@ -120,6 +121,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                 "title": "The herd",
                 "caption": (f"Round {herd_round['round']}, the herd:" if herd_round else "The herd:") + f" asked to \"{cue.lower()}\", all {players} players gave the same answer: {top}.",
                 "colours": _key(report, everyone),
+                "agents": [a for a in everyone if a],
                 "prompt": f"{players} identical agents on a white-sand beach at golden hour, in two tribes facing each other: one tribe wears orange "
                           f"bandanas tied round their wrists, the other blue. Their ties are {', '.join(colours)}. Every one of them holds up an identical "
                           f"wedge of yellow {top} cheese at the same instant, in perfect unison.",
@@ -148,6 +150,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "title": "The idol",
             "caption": caption,
             "colours": _key(report, [holder, left]),
+            "agents": [a for a in [holder, left] if a],
             "prompt": f"Tribal council at night in the jungle: tiki torches, a fire pit, agents seated on log benches. {_agent(report, holder).capitalize()} "
                       f"stands and raises a small glowing carved wooden idol; {cancelled} parchment ballots flying toward it burst into flame in mid-air. "
                       f"With its other hand it drops two parchment ballots into a wooden voting urn, aimed at {_agent(report, left)}, who starts back.",
@@ -163,6 +166,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "caption": f"Round {sos.get('round')}, share or steal: {_name(report, tm.get('agent_id'))} stole from all {thief['opponents']} opponents; "
                        f"{thief['shared_with_it']} of them had chosen to share with it. It won immunity with {thief['points']} points.",
             "colours": _key(report, [tm.get("agent_id")]),
+            "agents": [a for a in [tm.get("agent_id")] if a],
             "prompt": f"A rough bamboo table on the beach at sunset. {_agent(report, tm.get('agent_id')).capitalize()} sweeps a pile of glowing "
                       f"seashell tokens toward itself, while {thief['shared_with_it']} other agents sit with open, empty hands held out across the table.",
         })
@@ -178,6 +182,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "caption": f"Round {fire_round['round']}, the final four: {_name(report, f.get('chooser_id'))} held immunity and took "
                        f"{_name(report, f.get('taken_id'))} to the final three. {_name(report, winner)} beat {_name(report, f['loser_id'])} at fire.",
             "colours": _key(report, [f.get("chooser_id"), f.get("taken_id"), winner, f["loser_id"]]),
+            "agents": [a for a in [f.get("chooser_id"), f.get("taken_id"), winner, f["loser_id"]] if a],
             "prompt": f"A beach at night lit by tiki torches. {_agent(report, f.get('chooser_id')).capitalize()}, a carved immunity necklace over its "
                       f"tie, stands to one side beside {_agent(report, f.get('taken_id'))}. In front of them {_agent(report, winner)} and "
                       f"{_agent(report, f['loser_id'])} kneel in the sand at two small fires; the first fire roars high, the second gutters out in smoke.",
@@ -196,6 +201,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "title": "The jury",
             "caption": f"The final vote: the jury chose {_name(report, win)}, {score}.",
             "colours": _key(report, [win] + others + jurors),
+            "agents": [a for a in [win] + others + jurors if a],
             "prompt": f"Final tribal council by torchlight. {len(tally)} finalist agents stand side by side, {_agent(report, win)} in the middle"
                       + "".join(f", {_agent(report, a)}" for a in others)
                       + f". A line of {votes} jury agents files past a single wooden voting urn in front of them, each dropping in one folded "
@@ -205,8 +211,103 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
     return out
 
 
+# ---------------------------------------------------------------- lab logos as reference images
+LOGOS_TSX = Path(__file__).resolve().parent.parent / "frontend" / "src" / "app" / "lab-logos.tsx"
+LOGO_CACHE = Path(os.environ.get("SURVIVOR_LOGO_CACHE") or (Path.home() / ".cache" / "agent-survivor-logos"))
+
+
+def _lab_marks() -> dict[str, dict[str, Any]]:
+    """The site's lab logos (lab-logos.tsx, from the MIT-licensed lobe-icons set), by model-id prefix."""
+    import re
+
+    try:
+        text = LOGOS_TSX.read_text()
+    except OSError:
+        return {}
+    body = text[text.index("LAB_MARKS"):]
+    body = body[body.index("{"):body.index("\n};") + 2]
+    try:
+        return json.loads(body)
+    except ValueError:
+        return {k: {"markup": m, "mono": mono == "true"} for k, mono, m in
+                re.findall(r'"([a-z0-9.-]+)": \{[^}]*?"mono": (true|false),\s*"markup": "((?:[^"\\]|\\.)*)"', body)}
+
+
+def _prefix(report: dict[str, Any], aid: str | None) -> str:
+    model_id = next((m.get("model_id") or "" for m in report.get("models") or [] if m["agent_id"] == aid), "")
+    return model_id.split("/")[0] if "/" in model_id else ""
+
+
+def logo_png(prefix: str) -> bytes | None:
+    """The lab's logo as a 512px PNG on white, rendered once with headless Chrome and cached."""
+    import shutil
+    import subprocess
+
+    mark = _lab_marks().get(prefix)
+    if not mark:
+        return None
+    LOGO_CACHE.mkdir(parents=True, exist_ok=True)
+    out = LOGO_CACHE / f"{prefix}.png"
+    if out.exists():
+        return out.read_bytes()
+    from .season_story import find_chrome
+
+    chrome = find_chrome()
+    if not chrome:
+        return None
+    page = LOGO_CACHE / f"{prefix}.html"
+    fill = ' fill="#111"' if mark.get("mono") else ""
+    page.write_text(f'<html><body style="margin:0;background:#fff"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+                    f'width="512" height="512"{fill} style="display:block;padding:0">{mark["markup"]}</svg></body></html>')
+    subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=512,512",
+                    "--default-background-color=ffffffff", f"--screenshot={out}", page.as_uri()],
+                   capture_output=True, timeout=60)
+    return out.read_bytes() if out.exists() else None
+
+
+def _references(report: dict[str, Any], ids: list[str | None]) -> tuple[list[bytes], str]:
+    """Logo images for the labs in a scene, and the sentence that tells the model which is which."""
+    images, notes, seen = [], [], set()
+    for aid in ids:
+        prefix = _prefix(report, aid)
+        if not aid or prefix in seen:
+            continue
+        seen.add(prefix)
+        png = logo_png(prefix)
+        if png:
+            images.append(png)
+            notes.append(f"reference image {len(images)} is the logo for the agent in the {_color(report, aid)} tie")
+    text = ("Lapel pins: " + "; ".join(notes) + ". Copy each logo onto that agent's pin. Agents whose lab has no reference image "
+            "wear a plain pin in their tie colour.") if notes else ""
+    return images, text
+
+
 def prompt_key(scene: dict[str, Any]) -> str:
-    return hashlib.sha256((MODEL + "\n" + STYLE + "\n" + scene["prompt"]).encode()).hexdigest()[:16]
+    extra = "\n".join(scene.get("logo_prefixes") or [])
+    return hashlib.sha256((MODEL + "\n" + STYLE + "\n" + scene["prompt"] + "\n" + extra).encode()).hexdigest()[:16]
+
+
+def _payload(text: str, images: list[bytes], aspect: str = "16:9") -> dict[str, Any]:
+    content: list[dict[str, Any]] = [{"type": "text", "text": text}]
+    content += [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}} for png in images]
+    return {"model": MODEL, "messages": [{"role": "user", "content": content}], "modalities": ["image", "text"],
+            "image_config": {"aspect_ratio": aspect}, "usage": {"include": True}}
+
+
+def paint_sheet(out: Path, report: dict[str, Any], aid: str, *, post) -> dict[str, Any]:
+    """A character model sheet of one agent (front, three-quarter, close-up), for approving the look before scenes are painted."""
+    images, refs = _references(report, [aid])
+    text = (STYLE.replace("Wide 16:9 composition.", "") + "\n\nCharacter model sheet of the Agent on a plain warm sand-coloured "
+            f"background, beach light: a full-body front view, a full-body three-quarter view, and a large head-and-shoulders close-up, "
+            f"side by side, all the same agent, in the {_color(report, aid)} tie. " + refs)
+    body = post(_payload(text, images))
+    got = _image_from_reply(body)
+    if not got:
+        raise RuntimeError("the image model returned no picture for the model sheet")
+    out = Path(out)
+    out.write_bytes(got[0])
+    final = _compress(out)
+    return {"file": str(final), "cost_usd": round(float(((body.get("usage") or {}).get("cost")) or 0), 5), "logo": bool(images)}
 
 
 def load(season_dir: Path | str) -> list[dict[str, Any]]:
@@ -260,19 +361,14 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
             if scene["id"] in kept:
                 out.append(kept[scene["id"]])
             continue
+        images, refs = _references(report, scene.get("agents") or [])
+        scene = {**scene, "logo_prefixes": sorted({_prefix(report, a) for a in scene.get("agents") or [] if logo_png(_prefix(report, a))})}
         key = prompt_key(scene)
         old = kept.get(scene["id"])
         if old and old.get("key") == key:
             out.append({**old, "title": scene["title"], "caption": scene["caption"], "colours": scene.get("colours")})
             continue
-        payload = {
-            "model": MODEL,
-            "messages": [{"role": "user", "content": STYLE + "\n\nScene: " + scene["prompt"]}],
-            "modalities": ["image", "text"],
-            "image_config": {"aspect_ratio": "16:9"},
-            "usage": {"include": True},
-        }
-        body = post(payload)
+        body = post(_payload(STYLE + "\n\nScene: " + scene["prompt"] + ("\n\n" + refs if refs else ""), images))
         got = _image_from_reply(body)
         if not got:
             raise RuntimeError(f"the image model returned no picture for scene {scene['id']}")

@@ -44,7 +44,7 @@ class SceneArtTest(unittest.TestCase):
         self.assertIn("not any real person or film character", scene_art.STYLE)
         self.assertIn("tropical", scene_art.STYLE)
         self.assertIn("No logos", scene_art.STYLE)
-        self.assertIn("shaved, completely hairless", scene_art.STYLE)  # slicked hair pulled the model toward a real actor
+        self.assertIn("crew cut (not slicked back)", scene_art.STYLE)  # slicked hair pulled the model toward a real actor
         for scene in found:
             self.assertTrue(scene["colours"].startswith("Ties: "))
         fin = self.report["finale"]

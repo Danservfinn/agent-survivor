@@ -1,6 +1,7 @@
 """Paint a season's key scenes with an image model (backend/scene_art.py).
 
     python3 scripts/build_scene_art.py --season <folder> [--seasons-dir DIR] [--only idol,fire] [--dry-run]
+    python3 scripts/build_scene_art.py --season <folder> --sheet agent.jpg [--sheet-player "GPT-6 Luna"]
 
 Costs money (one image-model call per scene not already painted from the same
 prompt), so it runs only when an operator asks. Reads the OpenRouter key from
@@ -36,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seasons-dir", default=None)
     parser.add_argument("--only", default="", help="comma-separated scene ids to paint (others are kept as they are)")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--sheet", default=None, help="paint a character model sheet to this file instead of the scenes")
+    parser.add_argument("--sheet-player", default=None, help="model name of the player on the sheet (default: the winner)")
     args = parser.parse_args(argv)
 
     from backend import live_season, scene_art, season_insights
@@ -64,6 +67,11 @@ def main(argv: list[str] | None = None) -> int:
         with urllib.request.urlopen(request, timeout=180) as response:
             return json.loads(response.read().decode())
 
+    if args.sheet:
+        models = report.get("models") or []
+        pick = next((m for m in models if args.sheet_player and m["model"] == args.sheet_player), None) or next((m for m in models if m.get("is_winner")), models[0])
+        print(json.dumps(scene_art.paint_sheet(Path(args.sheet), report, pick["agent_id"], post=post)))
+        return 0
     result = scene_art.paint(season_dir, report, facts, only=only, post=post)
     print(json.dumps(result))
     return 0
