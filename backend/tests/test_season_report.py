@@ -659,3 +659,19 @@ class AlliancesTest(unittest.TestCase):
         for pact in report["alliances"]:
             self.assertTrue(pact["members"])
             self.assertTrue(all(m["agent_id"] in ids for m in pact["members"]))
+
+
+class LiveModeTest(unittest.TestCase):
+    def test_a_season_with_logged_model_calls_is_live_before_any_puzzle(self) -> None:
+        # an in-progress frontier season once showed "Test run. No model was called"
+        import tempfile
+        from unittest.mock import patch
+        from backend import prompt_log
+        from backend.tests.report_fixtures import copy_season
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        season = copy_season(Path(tmp.name))
+        self.assertEqual(build_season_report(season)["season"]["mode"], "deterministic")
+        with patch.object(prompt_log, "totals", return_value={"calls": 19, "billed_usd": 0.4}):
+            self.assertEqual(build_season_report(season)["season"]["mode"], "live")

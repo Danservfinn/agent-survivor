@@ -97,6 +97,10 @@ def pool(seasons_dir: Path, season_dir: Path, report: dict[str, Any]) -> list[tu
         card = _scorecard(folder)
         if not card.get("finished") or card.get("roster") != roster or (folder / "entry.json").exists():
             continue
+        from . import season_visibility
+
+        if not season_visibility.listed(folder):
+            continue  # a hidden season feeds no letter
         try:
             out.append((folder, json.loads((folder / "report.json").read_text())))
         except (OSError, ValueError):

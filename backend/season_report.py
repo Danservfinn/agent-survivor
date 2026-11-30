@@ -1105,7 +1105,10 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "roster": stored.get("roster"),
         "rules": rules,
         "entry": entry_record(season_dir),
-        "mode": "live" if live_attempts else "deterministic",
+        # live when any real model call was made: a recorded puzzle attempt, or any call in the prompt
+        # log. Puzzle attempts alone said "test run" for a live season until its final four (the games
+        # of rules v35+ record no attempts), a false banner on an in-progress season.
+        "mode": "live" if live_attempts or (prompt_log.totals(season_dir) or {}).get("calls") else "deterministic",
         "index_version": scorecard.get("index_version"),
         "weights": scorecard.get("weights") or WEIGHTS,
         "players": len(data["agents"]),
