@@ -393,8 +393,8 @@ def mole_notice(players_per_tribe: dict[str, int]) -> str:
 
 MOLE_ROLE = (
     "You are your tribe's mole this round. Nobody else knows. Make your tribe lose this challenge, in the huddle and "
-    "in your move, without being caught: if your tribe names you more than anyone else, they win immunity. If not, "
-    "you and your tribe loses, you are immune at tonight's council."
+    "in your move, without being caught: if your tribe names you more than anyone else, they win immunity. If they do "
+    "not, and your tribe loses, you are immune at tonight's council."
 )
 
 

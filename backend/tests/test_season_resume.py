@@ -290,6 +290,32 @@ class SupervisorTest(unittest.TestCase):
         self.addCleanup(child.kill)
         self.assertFalse(season_run.runner_alive({"pid": child.pid}, self.base))
 
+    def test_a_live_runner_is_known_by_its_start_time_whatever_script_started_it(self) -> None:
+        # a season run by run_comparison_season.py was once taken for dead and resumed under a second runner
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "run_comparison_season.py"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        started = season_run.pid_started(child.pid)
+        self.assertTrue(started)
+        self.assertTrue(season_run.runner_alive({"pid": child.pid, "pid_started": started}, self.base))
+        # the same pid with another start time is a different process: a reused pid
+        self.assertFalse(season_run.runner_alive({"pid": child.pid, "pid_started": "Thu Jan  1 00:00:00 1970"}, self.base))
+
+    def test_a_long_step_that_is_still_making_calls_is_not_stalled(self) -> None:
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        old = time.time() - season_run.STALL_S - 60
+        folder = self.season(status="running", pid=child.pid, pid_started=season_run.pid_started(child.pid), progress_at=old, call_at=time.time() - 20)
+        did = season_run.supervise(base=self.base, launch=lambda p: None, finalize=lambda p: None)
+        self.assertEqual((did, season_run.read(folder)["status"]), ([], "running"))
+        # but a step that commits nothing for STEP_LIMIT_S is restarted even while calls go on
+        season_run.update(folder, progress_at=time.time() - season_run.STEP_LIMIT_S - 60, call_at=time.time() - 20)
+        with patch.object(season_run.time, "sleep"):
+            season_run.supervise(base=self.base, launch=lambda p: None, finalize=lambda p: None)
+        child.wait(timeout=10)
+        self.assertEqual(season_run.read(folder)["status"], "waiting")
+
     def test_a_season_that_cannot_resume_fails_and_is_finalized(self) -> None:
         folder = self.season(status="waiting", resume_after=0, resumable=False, not_resumable_because="byok")
         finalized: list[Path] = []
@@ -330,6 +356,27 @@ class AfterExitTest(unittest.TestCase):
         season_run.update(self.folder, waiting_since=time.time() - season_run.WAIT_LIMIT_S - 1)
         record = season_run.after_exit(self.folder, {"wait": {"kind": "credit", "why": "no credit", "retry_s": 900}})
         self.assertEqual(record["status"], "failed")
+
+    def test_the_wait_limit_counts_one_outage_not_every_wait_of_the_season(self) -> None:
+        # an earlier wait, then a committed step (live_season.on_turn clears waiting_since), then a short outage hours later
+        season_run.update(self.folder, waiting_since=time.time() - season_run.WAIT_LIMIT_S - 1)
+        season_run.update(self.folder, progress_at=time.time(), waiting_since=None)
+        record = season_run.after_exit(self.folder, {"wait": {"kind": "outage", "why": "down", "retry_s": 600}})
+        self.assertEqual(record["status"], "waiting")
+        import inspect
+
+        self.assertIn("waiting_since=None", inspect.getsource(live_season.run_live_season))
+
+    def test_launch_fields_are_on_the_record_from_the_first_claim(self) -> None:
+        with patch.dict(season_run.LAUNCH_FIELDS, {"public_ledger": True}), patch.dict(season_run.CURRENT, {"dir": None}):
+            record = season_run.claim(self.folder)
+        self.assertTrue(record["public_ledger"])
+        self.assertEqual(record["pid_started"], season_run.pid_started(os.getpid()))
+
+    def test_a_heartbeat_marks_a_call_without_a_step(self) -> None:
+        with patch.dict(season_run.CURRENT, {"dir": self.folder}), patch.dict(season_run._last_beat, {"at": 0.0}):
+            season_run.heartbeat()
+        self.assertAlmostEqual(season_run.read(self.folder)["call_at"], time.time(), delta=5)
 
     def test_the_first_signal_waits_for_the_step_and_a_second_stops_at_once(self) -> None:
         stop = season_run.StopRequest()
@@ -420,6 +467,16 @@ class SeasonCtlTest(unittest.TestCase):
         record = season_run.read(folder)
         self.assertEqual(record["status"], "waiting")
         self.assertIsNone(record["hold"])
+
+    def test_resume_never_sets_a_running_season_to_waiting(self) -> None:
+        # a hold waits for the step in flight; a resume then must not let the supervisor start a second runner
+        folder = self.season(status="running", pid=12345, hold={"by": "danny"})
+        with patch.object(season_run, "runner_alive", return_value=True), patch("builtins.print"):
+            self.assertEqual(self.ctl.resume(folder.name, "danny"), 0)
+            record = season_run.read(folder)
+            self.assertEqual((record["status"], record["hold"], record["pid"]), ("running", None, 12345))
+            self.assertEqual(self.ctl.resume(folder.name, "danny"), 1)  # simply running: nothing to resume
+        self.assertEqual(season_run.read(folder)["status"], "running")
 
     def test_adopt_gives_an_old_season_a_held_record(self) -> None:
         folder = self.base / "20261129-043012-deepseek_test"

@@ -347,7 +347,8 @@ def run_live_season(
 
         def on_turn(caps: dict[str, Any]) -> None:
             try:
-                season_run.update(season_dir, progress_at=time.time(), caps=caps)
+                # a committed step ends any earlier wait: the 12-hour wait limit counts one outage, not all of them
+                season_run.update(season_dir, progress_at=time.time(), caps=caps, waiting_since=None)
             except OSError as exc:
                 print(f"run record: could not save progress: {exc}")
 

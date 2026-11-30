@@ -120,6 +120,13 @@ class CouncilTest(_Drawn):
         at_council = build_agent_episode_context(self.conn, actor_id=self.tide[0], round_number=1, current_step="x")["situation_brief"]["tonight"]
         self.assertEqual(at_council["voters"], len(self.tide))
         self.assertEqual(sorted(at_council["can_be_voted_out"]), sorted(self.names[a] for a in self.tide))
+        self.assertNotIn("immune", at_council)
+        # an uncaught mole is immune at its tribe's council: the brief must not list it as a target
+        mole = self.tide[1]
+        self.conn.execute("UPDATE Agents SET has_immunity = 1 WHERE agent_id = ?", (mole,))
+        with_mole = build_agent_episode_context(self.conn, actor_id=self.tide[0], round_number=1, current_step="x")["situation_brief"]["tonight"]
+        self.assertEqual(with_mole["immune"], [self.names[mole]])
+        self.assertNotIn(self.names[mole], with_mole["can_be_voted_out"])
 
 
 class TribeLadderTest(_Drawn):

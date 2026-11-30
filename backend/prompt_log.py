@@ -166,6 +166,12 @@ def wrap(post: Callable[..., dict[str, Any]], path: Path) -> Callable[..., dict[
             finally:
                 raise
         try:
+            from . import season_run
+
+            season_run.heartbeat()  # the supervisor sees a long step is still working
+        except Exception:  # noqa: BLE001 - never stops a season
+            pass
+        try:
             _write(path, _entry(payload, response, None))
         except Exception as exc:  # noqa: BLE001 - recording must never stop a season
             print(f"prompt log: could not record a call: {type(exc).__name__}")

@@ -196,3 +196,37 @@ class TalkBeforeChallengesTest(SeasonTest):
         self.assertTrue(sent)
         choices = [c for c in run["calls"] if '"choices"' in c and "share or steal" in c]
         self.assertTrue(any("A private message before share or steal" in c or "Share or Steal |" in c for c in choices))
+
+
+class ReviewFixesTest(unittest.TestCase):
+    """Code review, 2026-11-30."""
+
+    def test_a_tribe_puzzle_round_has_a_result_line(self) -> None:
+        # the spotlight step once crashed here with KeyError: 'moves'
+        payload = {"challenge": "tribe_ladder", "winning_tribe": EMBER, "losing_tribe": TIDE, "decided_by": "average correct",
+                   "tribe_scores": {EMBER: {"average_correct": 3.5}, TIDE: {"average_correct": 2.0}}}
+        line = tc._tribe_result_line_base(None, {"result_payload": payload})
+        self.assertIn("Ember wins immunity, 3.5 to 2.0 puzzles right on average", line)
+
+    def test_mole_naming_sees_the_moves_of_a_battlefields_round(self) -> None:
+        payload = {"challenge": "battlefields", "winning_tribe": EMBER, "losing_tribe": TIDE, "fields_won": {EMBER: 2, TIDE: 1},
+                   "moves": {EMBER: [6.0, 6.0, 0.0], TIDE: [4.0, 4.0, 4.0]},
+                   "member_splits": {EMBER: {"a": [6, 6, 0]}, TIDE: {"b": [4, 4, 4], "c": None}}}
+        with patch.object(tc, "_agent_name", side_effect=lambda conn, aid: aid.upper()):
+            text = tc._mole_board_text(None, payload)
+        self.assertIn("A 6-6-0", text)
+        self.assertIn("B 4-4-4", text)
+        self.assertIn("C no move", text)
+        self.assertIn("Ember won 2 fields to 1", text)
+
+    def test_the_moles_instruction_states_its_reward_plainly(self) -> None:
+        self.assertIn("If they do not, and your tribe loses, you are immune", pg.MOLE_ROLE)
+        self.assertNotIn("you and your tribe loses", pg.MOLE_ROLE)
+
+    def test_a_re_asked_reply_carries_the_bill_of_both_requests(self) -> None:
+        from backend import openrouter_client as oc
+
+        total = oc._sum_usage({"cost": 0.002, "prompt_tokens": 100, "completion_tokens": 40}, {"cost": 0.003, "prompt_tokens": 90, "completion_tokens": 60})
+        self.assertAlmostEqual(total["cost"], 0.005)
+        self.assertEqual((total["prompt_tokens"], total["completion_tokens"], total["requests"]), (190, 100, 2))
+        self.assertEqual(oc._sum_usage({"cost": 0.002}, None), {"cost": 0.002})

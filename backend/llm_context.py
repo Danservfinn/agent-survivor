@@ -1189,9 +1189,12 @@ def _tonight(conn, actor_id: str, round_number: int, names: dict[str, str], acti
                     "your_tribe_size": len(camp), "votes_for_a_majority_if_your_tribe_loses": len(camp) // 2 + 1}
         if loser != mine:
             return {**base, "council": f"Your tribe won immunity. {loser} goes to council; nobody on your tribe can be voted out tonight."}
+        # an uncaught mole is immune at this council (rules v40): it is not on the ballot
+        safe = [names[agent["agent_id"]] for agent in camp if agent["has_immunity"]]
         return {**base, "council": "Your tribe lost the challenge and votes one of its own out tonight.",
                 "voters": len(camp), "votes_for_a_majority": len(camp) // 2 + 1,
-                "can_be_voted_out": [names[agent["agent_id"]] for agent in camp]}
+                **({"immune": safe} if safe else {}),
+                "can_be_voted_out": [names[agent["agent_id"]] for agent in camp if not agent["has_immunity"]]}
     return {
         **base,
         "voters": voters,

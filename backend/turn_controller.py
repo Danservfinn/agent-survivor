@@ -4012,10 +4012,32 @@ def _is_mole_round(conn, round_number: int) -> bool:
     return party_games.is_mole_round(conn, round_number)
 
 
+def _mole_board_text(conn, payload: dict[str, Any]) -> str:
+    """What every player sees of the round before naming its mole: each member's move, whatever
+    the game. Battlefields and the relay keep their moves under other keys than the word games."""
+    rows = payload.get("board") or []
+    if rows:
+        board = "; ".join(f"{_agent_name(conn, row['agent_id'])} ({row.get('tribe')}): {row['move']}, {row['result']}" for row in rows)
+        return f"{payload.get('headline') or ''}. Moves: {board}."
+    if payload.get("member_splits"):
+        parts = []
+        for tribe in tribes.TRIBES:
+            splits = (payload["member_splits"].get(tribe) or {})
+            members = "; ".join(f"{_agent_name(conn, aid)} {'-'.join(str(n) for n in split) if split else 'no move'}" for aid, split in splits.items())
+            parts.append(f"{tribe} put {(payload.get('moves') or {}).get(tribe)} on fields A, B, C on average ({members})")
+        won = payload.get("winning_tribe")
+        fields = payload.get("fields_won") or {}
+        return ". ".join(parts) + (f". {won} won {fields.get(won)} fields to {fields.get(payload.get('losing_tribe'))}." if won else ".")
+    if payload.get("relay"):
+        parts = [f"{tribe}: " + ", ".join(f"{_agent_name(conn, run['agent_id'])} {'solved' if run.get('correct') else 'missed'}" for run in payload["relay"].get(tribe) or [])
+                 for tribe in tribes.TRIBES]
+        return "Relay. " + "; ".join(parts) + "."
+    return str(payload.get("headline") or "")
+
+
 def _mole_namings(conn, round_number: int, payload: dict[str, Any]) -> dict[str, dict[str, str | None]]:
     """Every tribe member names its suspect after the result (rules v40): {tribe: {agent_id: named id}}."""
-    board = "; ".join(f"{_agent_name(conn, row['agent_id'])} ({row.get('tribe')}): {row['move']}, {row['result']}" for row in payload.get("board") or [])
-    board = f"{payload.get('headline') or ''}. Moves: {board}." if board else str(payload.get("headline") or "")
+    board = _mole_board_text(conn, payload)
     players = [agent for agent in _active_agent_rows(conn) if tribes.tribe_of(conn, agent["agent_id"])]
     mates = {agent["agent_id"]: [m for m in tribes.members(conn, tribes.tribe_of(conn, agent["agent_id"])) if m != agent["agent_id"]] for agent in players}
     named = _sealed_moves(
@@ -5027,6 +5049,12 @@ def _tribe_result_line_base(conn, result: dict[str, Any]) -> str:
             for tribe in tribes.TRIBES
         )
         score = f"{payload['solved'][won]} to {payload['solved'][lost]} puzzles solved"
+    elif payload.get("challenge") == "tribe_ladder" or "moves" not in payload:
+        # the everyone-solves puzzle round: tribe averages, no moves (this line once crashed the spotlight step)
+        scores = payload.get("tribe_scores") or {}
+        detail = "; ".join(f"{tribe} averaged {scores[tribe]['average_correct']} right" for tribe in tribes.TRIBES if tribe in scores) or "no scores recorded"
+        score = (f"{scores[won]['average_correct']} to {scores[lost]['average_correct']} puzzles right on average"
+                 if won in scores and lost in scores else "on the puzzles")
     else:
         moves = payload["moves"]
         detail = "; ".join(f"{tribe} put {moves[tribe]} on fields A, B, C" if moves[tribe] else f"{tribe} made no move" for tribe in tribes.TRIBES)

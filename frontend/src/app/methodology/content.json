@@ -381,8 +381,8 @@
       "Rules change often and each change is logged below. The Survivor Index has its own version; when its formula changes, older seasons are rescored with it."
     ],
     [
-      "Costs are estimates.",
-      "The cost shown for a season is recorded calls times a token budget times list price, not a billed amount."
+      "Costs are the providers' bills where they were recorded.",
+      "The History page shows what the providers billed for a season's model calls, a re-asked reply counted twice. A season from before usage was recorded shows an estimate: recorded calls times a token budget times list price. Season reports show no cost."
     ],
     [
       "Some models hit their own limits.",

@@ -2062,7 +2062,24 @@ def _post_chat_completion(payload: dict[str, Any], api_key: str | None) -> dict[
         fallbacks.append("still invalid after retry: " + "; ".join(still[:4]))
     chosen["_fallbacks"] = fallbacks
     chosen["_model_ms"] = int(response.get("_model_ms") or 0) + int(second.get("_model_ms") or 0)
+    # both requests were billed: the kept response carries the cost and tokens of both, so the
+    # prompt log's billed total (the report's and the spend cap's source) is not short
+    chosen["usage"] = _sum_usage(chosen.get("usage"), (response if chosen is second else second).get("usage"))
     return chosen
+
+
+def _sum_usage(kept: Any, dropped: Any) -> Any:
+    if not isinstance(dropped, dict):
+        return kept
+    if not isinstance(kept, dict):
+        return dict(dropped)
+    out = dict(kept)
+    for key in ("cost", "prompt_tokens", "completion_tokens", "total_tokens"):
+        a, b = kept.get(key), dropped.get(key)
+        if isinstance(a, (int, float)) or isinstance(b, (int, float)):
+            out[key] = (a or 0) + (b or 0)
+    out["requests"] = int(kept.get("requests") or 1) + int(dropped.get("requests") or 1)
+    return out
 
 
 def _post_once(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:

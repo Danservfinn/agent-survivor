@@ -44,7 +44,8 @@ RUN_NAME = "run.json"
 FINAL = ("finished", "ended", "stopped", "failed")
 ACTIVE = ("running", "waiting", "held")
 
-STALL_S = float(os.environ.get("SURVIVOR_STALL_SECONDS", str(45 * 60)))  # no step committed for this long: restart the runner
+STALL_S = float(os.environ.get("SURVIVOR_STALL_SECONDS", str(45 * 60)))  # no model call finished for this long: restart the runner
+STEP_LIMIT_S = float(os.environ.get("SURVIVOR_STEP_LIMIT_SECONDS", str(3 * 3600)))  # no step committed for this long, calls or not: restart
 WAIT_LIMIT_S = float(os.environ.get("SURVIVOR_WAIT_LIMIT_SECONDS", str(12 * 3600)))  # outage or empty account: give up after this
 CRASH_LIMIT = 3  # resumes that die on the same step before the season fails
 OUTAGE_RETRY_S = 600  # a provider outage: try again in 10 minutes
@@ -219,11 +220,42 @@ STOP = StopRequest()
 CURRENT: dict[str, Path | None] = {"dir": None}  # the season this process is running
 
 
+# fields the launching script wants on the record from the first claim (e.g. public_ledger), so a
+# hard kill before the script's own bookkeeping cannot lose them
+LAUNCH_FIELDS: dict[str, Any] = {}
+HEARTBEAT_EVERY_S = 30.0
+_last_beat = {"at": 0.0}
+
+
+def pid_started(pid: int) -> str | None:
+    """When the process started, as `ps` prints it: with the pid, the identity of one process."""
+    try:
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:  # noqa: BLE001
+        return None
+    return out or None
+
+
 def claim(season_dir: Path, **fields: Any) -> dict[str, Any]:
     """The runner owns the season now."""
     now = time.time()
     CURRENT["dir"] = Path(season_dir)
-    return update(season_dir, status="running", pid=os.getpid(), host=os.uname().nodename, claimed_at=now, progress_at=now, resume_after=None, launching=False, **fields)
+    return update(season_dir, status="running", pid=os.getpid(), pid_started=pid_started(os.getpid()), host=os.uname().nodename,
+                  claimed_at=now, progress_at=now, call_at=now, resume_after=None, launching=False, **LAUNCH_FIELDS, **fields)
+
+
+def heartbeat() -> None:
+    """Called after every model call: the runner is alive and working, even inside one long step
+    (a council of twelve speakers is one step). At most one write every HEARTBEAT_EVERY_S."""
+    season_dir = CURRENT["dir"]
+    now = time.time()
+    if season_dir is None or now - _last_beat["at"] < HEARTBEAT_EVERY_S:
+        return
+    _last_beat["at"] = now
+    try:
+        update(season_dir, call_at=now)
+    except OSError:
+        pass
 
 
 def after_exit(season_dir: Path, outcome: dict[str, Any]) -> dict[str, Any]:
@@ -298,6 +330,11 @@ def runner_alive(record: dict[str, Any], season_dir: Path) -> bool:
         os.kill(int(pid), 0)
     except (OSError, ValueError):
         return False
+    if record.get("pid_started"):
+        # the same process that claimed the season, whatever script started it (a season run by
+        # run_comparison_season.py was once taken for dead and resumed under a second runner)
+        started = pid_started(int(pid))
+        return started is None or started == record["pid_started"]
     try:
         command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout
     except Exception:  # noqa: BLE001 - cannot tell: assume it is ours
@@ -361,10 +398,14 @@ def supervise(
                 continue
             if runner_alive(record, folder):
                 live_runner = True
-                if now - float(record.get("progress_at") or record.get("claimed_at") or now) > STALL_S:
+                stepped = float(record.get("progress_at") or record.get("claimed_at") or now)
+                called = max(stepped, float(record.get("call_at") or 0))
+                if now - called > STALL_S or now - stepped > STEP_LIMIT_S:
+                    why = (f"no model call finished for {STALL_S / 60:.0f} minutes" if now - called > STALL_S
+                           else f"no step finished for {STEP_LIMIT_S / 3600:.0f} hours")
                     did.append(f"{folder.name}: stalled, stopping its runner")
                     _terminate(int(record["pid"]))
-                    died(folder, f"no step finished for {STALL_S / 60:.0f} minutes")
+                    died(folder, why)
                 continue
             died(folder, "the runner process is gone")
             did.append(f"{folder.name}: runner gone, resume scheduled")

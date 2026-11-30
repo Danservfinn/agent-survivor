@@ -118,6 +118,10 @@ def main() -> int:
     # operator-keyed runs hit the public ledger; visitor-keyed runs
     # spend the visitor's own OpenRouter credits and stay off it.
     on_ledger = not entry and not operator and os.environ.get("SURVIVOR_BYOK") != "1"
+    if on_ledger:
+        # on the record from the first claim: a hard kill (reboot, OOM) must not lose it, or the
+        # resumed season's cost would never reach the public ledger
+        season_run.LAUNCH_FIELDS["public_ledger"] = True
     try:
         if entry:
             # a paid entry: its own cap, set from what was paid; the seat is chosen by the seed

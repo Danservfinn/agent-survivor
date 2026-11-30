@@ -154,6 +154,16 @@ def resume(name: str, by: str) -> int:
     if record.get("status") in season_run.FINAL:
         print(f"{name} is {record['status']}; a finished, stopped or failed season does not resume")
         return 1
+    if record.get("status") == "running" and season_run.runner_alive(record, folder):
+        # its runner is still working (a hold waits for the step in flight): never set it to
+        # waiting, or the supervisor would start a second runner on the same season
+        if record.get("hold"):
+            season_run.event(folder, "hold_cancelled", by=by)
+            season_run.update(folder, hold=None)
+            print(f"{name}: hold cancelled; its runner keeps going")
+            return 0
+        print(f"{name} is running; nothing to resume")
+        return 1
     season_run.event(folder, "resume_requested", by=by)
     season_run.update(folder, hold=None, status="waiting", resume_after=time.time(), wait_kind="operator", wait_why=f"resumed by {by}")
     print(f"{name}: the supervisor resumes it within a minute")

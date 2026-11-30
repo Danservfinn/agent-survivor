@@ -515,6 +515,19 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "602790cd7eb69255",
     },
+    {
+        "version": 45,
+        "since": "2026-11-30T03:00",
+        "title": "Code review fixes to the mole round",
+        "changes": [
+            "The mole's secret instruction now states its reward plainly: \"If they do not, and your tribe loses, you are immune at tonight's council.\" The old sentence (\"If not, you and your tribe loses, you are immune\") could be read as the mole losing.",
+            "In a mole round played on battlefields or the relay, players now see every member's move before naming their mole. They were shown nothing: those games keep their moves under other keys than the word games.",
+            "Before the merge, the brief of a tribe at council no longer lists an immune (uncaught) mole among the players who can be voted out.",
+            "A tribe puzzle round no longer crashes the spotlight step (it has no battlefield moves to describe).",
+            "Why: a code review on 2026-11-30 before taking paid entries. No season was played under v44.",
+        ],
+        "fingerprint": "ad565fcbd8b5ab9d",
+    },
 ]
 
 
