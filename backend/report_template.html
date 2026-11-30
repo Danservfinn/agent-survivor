@@ -135,6 +135,14 @@ figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
 .agent-list { display: grid; gap: 18px; margin-top: 18px; }
 .agent-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin-top: 8px; }
 .agent-cols .player-s { margin-top: 6px; }
+/* each agent's story (backend/agent_stories.py): the card's lead, read before the numbers */
+.agent-story { max-width: 68ch; font-size: 16px; line-height: 1.62; color: var(--ink); margin: 4px 0 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.agent-story p { margin: 0 0 12px; }
+.agent-story ul { margin: 0 0 12px; padding-left: 20px; }
+.agent-story li { margin: 0 0 6px; }
+.agent-story .story-h { font-size: 15px; letter-spacing: .01em; margin: 18px 0 8px; }
+.agent-story .story-note { font-size: 12.5px; color: var(--faint); margin: 10px 0 0; }
+@media (max-width: 640px) { .agent-story { font-size: 15.5px; } }
 .nb-entry { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .nb-h { margin: 0 0 4px; font-size: 14px; }
 .nb-line { margin: 2px 0; font-size: 13.5px; color: var(--muted); }
@@ -542,6 +550,7 @@ D.rounds.forEach(function (r) {
 });
 D.models.forEach(function (m) { m.tags = m.tags || []; m.per_round = m.per_round || []; m.receipts = m.receipts || []; });
 var S = D.season, M = D.models, NAMES = D.names || {}, ALIAS = D.aliases || {}, LINKS = D.links || {};
+var HAS_STORIES = !!(D.stories && Object.keys(D.stories).length);
 /* a paid entry's season is about one player: its view, its highlight */
 var EV = D.entry_view || null, ENT = EV ? EV.agent_id : null;
 var byId = {}; M.forEach(function (m) { byId[m.agent_id] = m; });
@@ -1081,6 +1090,36 @@ function feelingsBlock(m) {
     turns.length ? h("p", { class: "note" }, h("b", { text: "Changes of heart: " }), turns.slice(0, 4).map(function (t) { return "R" + t.round + " " + t.direction + " " + nm(t.about) + " (" + t.from + " to " + t.to + ")"; }).join("; ") + (turns.length > 4 ? "; and " + (turns.length - 4) + " more" : "") + ".") : null
   ];
 }
+/* the agent's story: drafted by a writer model from its record, every quotation and figure
+   checked against the season's record before it is shown (backend/agent_stories.py). Tree names
+   in quotations get the model name beside them once per story. */
+function storyBlock(m) {
+  var st = (D.stories || {})[m.agent_id];
+  if (!st) return null;
+  var seen = {};
+  function once(text) {
+    if (!text || !ALIAS_RE) return text;
+    return String(text).replace(ALIAS_RE, function (alias) {
+      if (seen[alias]) return alias;
+      seen[alias] = true;
+      var id = ALIAS_TO_ID[alias];
+      return NAMES[id] ? alias + " (" + NAMES[id] + ")" : alias;
+    });
+  }
+  function spans(list) {
+    return list.map(function (x) { return x.href ? h("a", { href: x.href, text: x.text }) : x.bold ? h("strong", { text: once(x.text) }) : once(x.text); });
+  }
+  function blocks(list) {
+    return (list || []).map(function (b) {
+      return b.type === "ul" ? h("ul", null, b.items.map(function (item) { return h("li", null, spans(item)); }))
+        : b.type === "p" ? h("p", null, spans(b.spans)) : null;
+    });
+  }
+  return h("div", { class: "agent-story" },
+    blocks(st.intro),
+    st.sections.map(function (sec) { return [h("h3", { class: "story-h", text: sec.title }), blocks(sec.blocks)]; }),
+    h("p", { class: "story-note", text: "Written by " + (st.writer ? st.writer.split("/").pop() : "a writer model") + " from this agent's record. Every quotation is the record's own words and every figure is from the record; both are checked before the story is shown." }));
+}
 function agentCard(m) {
   var ch = m.character || {}, st = ch.strategy || {}, sc = ch.schemes || {}, soph = st.sophistication || {}, ex = st.execution || {};
   var pacts = (D.alliances || []).filter(function (a) { return a.members.some(function (x) { return x.agent_id === m.agent_id; }); });
@@ -1089,6 +1128,7 @@ function agentCard(m) {
   return h("article", { class: "card card-pad agent-card", id: "agent-" + m.agent_id },
     h("div", { class: "player-h" }, mdot(m), h("span", { class: "player-n" }, m.model, m.alias ? h("span", { class: "alias", text: " (" + m.alias + ")" }) : null)),
     h("p", { class: "player-f", text: (m.org ? m.org + " · " : "") + m.fate }),
+    storyBlock(m),
     h("div", { class: "agent-cols" },
       h("div", null, h("p", { class: "sub-l", text: "Performance" }),
         factRow([["Place", m.place_known ? ordinal(m.place) : "–"], ["Index", idxText(m)], ["Challenge", m.challenges_played ? pct(m.challenge_standing) : "–"],
@@ -1111,7 +1151,7 @@ function agentCard(m) {
 }
 function theAgents() {
   var sec = section("the-agents", "", "The Agents",
-    "One breakdown per agent, in finishing order: how it played and how it did, how it felt about the others, and the private notebook it kept on each of them. Every line is from the record: the agents' own plans, notes and feelings, two judge models' reads of their strategy, and the counts.");
+    (D.stories && Object.keys(D.stories).length ? "One breakdown per agent, in finishing order. Each opens with its story: how it played and how its game ended, written from its record. Then how it did, how it felt about the others, and the private notebook it kept on each of them. " : "One breakdown per agent, in finishing order: how it played and how it did, how it felt about the others, and the private notebook it kept on each of them. ") + "Every line is from the record: the agents' own plans, notes and feelings, two judge models' reads of their strategy, and the counts.");
   var order = M.slice().sort(byPlace);
   return add(sec, [alliancesCard(), h("div", { class: "agent-list" }, order.map(agentCard))]);
 }
@@ -2276,7 +2316,7 @@ app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
   h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter
     ? [["tab-season", "The Season"], ["tab-agents", "The Agents"], ["tab-analysis", "The Analysis"]]
-    : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
+    : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"]].concat(HAS_STORIES ? [["the-agents", "Stories"]] : []).concat([["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]])).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
   h("button", { class: "btn btn-dl", type: "button", text: "Download data", onclick: download }))));
 var main = D.letter
   // the letter is the report, in two tabs (Danny, 2026-11-30): the story of the season, and the analysis.
@@ -2291,10 +2331,12 @@ var main = D.letter
       tabPanel("analysis", D.letter.sections.slice(1).map(function (sec, i) { return letterSection(sec, i + 1, i + 2 === D.letter.sections.length); })
         .reduce(function (a, b) { return a.concat(b); }, []).concat(theRecord(["character", "profiles"]))))
   : h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat([
-  ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", function () { return players(); }], ["insights", "Insights", insights],
+  ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", function () { return players(); }]].concat(
+  // a season without a letter still shows each agent's story, when it has them
+  HAS_STORIES ? [["the-agents", "The Agents", theAgents]] : []).concat([["insights", "Insights", insights],
   ["machiavelli", "How Machiavellian", function () { var sec = machSection(); if (sec) { var cons = bestCons(); if (cons) sec.appendChild(cons.querySelector(".con-grid")); M.forEach(function (m) { var l = ledgerBlock(m); if (l) sec.appendChild(h("div", { class: "card card-pad", style: "margin-top:12px" }, h("div", { class: "player-h" }, mdot(m), h("span", { class: "player-n", text: m.model })), l)); }); } return sec; }],
   ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["profiles", "Player profiles", profiles], ["method", "Method", method]
-]).map(function (sec) { return guarded(sec[0], sec[1], sec[2]); }));
+])).map(function (sec) { return guarded(sec[0], sec[1], sec[2]); }));
 app.appendChild(main);
 // at the foot of every page: the data, for readers on a phone, whose header has no room for the button
 app.appendChild(h("footer", { class: "page-foot" }, h("div", { class: "wrap" },

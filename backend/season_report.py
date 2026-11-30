@@ -1206,6 +1206,14 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         # every season stands alone: no figures pooled from other seasons (they live on /history)
         "entry_view": entry_view,
     }
+    if season["finished"]:
+        # each agent's story, when an operator has had them written (scripts/write_agent_stories.py)
+        from . import agent_stories
+
+        try:
+            report["stories"] = agent_stories.for_report(season_dir, report)
+        except Exception as exc:  # noqa: BLE001 - a story never stops a report
+            print(f"agent stories failed for {season_dir.name}: {type(exc).__name__}: {exc}")
     if season["finished"] and not season.get("entry"):
         from . import season_letter
 
