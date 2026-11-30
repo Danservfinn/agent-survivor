@@ -13,7 +13,8 @@ two parts built from the same facts:
 The look (Danny, 2026-11-29): suited "agents" on a tropical Survivor island.
 Every player is a clone of one original character, the Agent (shaved head,
 gaunt grey face, a scar through one eyebrow, narrow black glasses, a cold,
-contemptuous stare, black suit on the beach), and its tie and pocket square
+blank stare and small mouth, black suit on the beach, each with one small fixed
+difference (VARIANTS)), and its tie and pocket square
 are in its lab's colour, matching the lab's dot on the report (LAB_COLOR); no
 logos. Slicked hair is left out on purpose: with it, the image model drew a
 real actor's likeness every time. Each picture carries a key of the tie
@@ -47,8 +48,9 @@ STYLE = (
     "1990s government G-man, natural skin tone, short mid-brown military crew cut (not slicked back) with a strongly "
     "receding hairline (a high, bare forehead and deep bald temples, the remaining hair cropped short), a soft, rounded jaw and a small, rounded, receding chin that slopes back toward the neck, clean-shaven, a thin pale scar through one eyebrow that is always visible; narrow, fully opaque black "
     "rectangular sunglasses that hide the eyes completely; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach. The "
-    "expression is always the same: cold, contemptuous and unblinking, chin slightly raised, mouth a thin line with the "
-    "faintest disdainful sneer. The agents are identical except for what marks the lab each one comes from: the colour "
+    "expression is always the same: cold, blank and unblinking, with a small, narrow mouth held in a flat neutral line: "
+    "no smile, no smirk and no sneer. The agents share this look but each varies slightly, as if cast from the same mould "
+    "with small differences (build, age, face shape, complexion), and what marks the lab each one comes from is the colour "
     "of the tie and pocket square, and the lab's logo, worn prominently: a large round enamel badge on the left lapel, as big as a coin and clearly "
     "readable, plus the same logo embroidered large on the pocket square, both copied exactly from the reference image "
     "when one is given. No other logos or brand marks, and no readable words, letters or numbers "
@@ -78,9 +80,23 @@ def _tree(report: dict[str, Any], aid: str | None) -> str:
     return ((report.get("aliases") or {}).get(aid or "") or "tree").lower()
 
 
+# one small, fixed difference per player, so each agent is recognisable from scene to scene
+VARIANTS = (
+    "a little older, with grey at the temples", "a slightly heavier build", "a narrower, longer face",
+    "a little shorter than the others", "a faint scatter of freckles", "a slightly darker complexion",
+    "a paler complexion", "slightly broader shoulders", "a longer, sharper nose", "a slightly fuller face",
+    "a higher hairline than the others", "a younger face",
+)
+
+
+def _variant(report: dict[str, Any], aid: str | None) -> str:
+    ids = sorted(m["agent_id"] for m in report.get("models") or [])
+    return VARIANTS[(ids.index(aid) if aid in ids else 0) % len(VARIANTS)]
+
+
 def _agent(report: dict[str, Any], aid: str | None) -> str:
-    """How a prompt names one player: the agent in its lab's colour."""
-    return f"the agent in the {_color(report, aid)} tie"
+    """How a prompt names one player: the agent in its lab's colour, with its own small difference."""
+    return f"the agent in the {_color(report, aid)} tie ({_variant(report, aid)})"
 
 
 def _name(report: dict[str, Any], aid: str | None) -> str:
