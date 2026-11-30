@@ -272,4 +272,4 @@ class PageAgreesWithItselfTest(unittest.TestCase):
         self.assertNotIn("five parts" if parts != 5 else "four parts", dom)
         self.assertIn("lost at fire", dom)
         self.assertNotIn("seasons since rules v35", dom)  # the old caption, which explained games not played
-        self.assertIn("Hover a cell for how it scored", dom)
+        self.assertIn("Tap or hover a cell for how it scored", dom)
