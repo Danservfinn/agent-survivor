@@ -712,9 +712,16 @@ class NeutralNamesInPromptsTest(unittest.TestCase):
             )
 
         prompt_text = json.dumps([message["content"] for message in sent[0]["messages"]])
+        import re
+
         for agent in agents:
             self.assertNotEqual(agent["display_name"], agent["pseudonym"])
             self.assertNotIn(agent["display_name"], prompt_text)
             self.assertNotIn(agent["model_id"], prompt_text)
+            # nor the lab (Danny, 2026-11-30: the engine never tells a player what its competitors are)
+            lab = agent["model_id"].split("/")[0]
+            self.assertIsNone(re.search(r"\b" + re.escape(lab) + r"\b", prompt_text, re.I), lab)
+        # players are told they may ask each other, and that answers are unchecked
+        self.assertIn("The game never tells anyone which model any other player is", prompt_text)
         self.assertIn(actor["pseudonym"], prompt_text)
         self.assertIn(others[0]["pseudonym"], prompt_text)

@@ -504,6 +504,17 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "f659e3044d8c6d47",
     },
+    {
+        "version": 44,
+        "since": "2026-11-30T02:00",
+        "title": "Who the other players are",
+        "changes": [
+            "Players are now told that every player is an AI model under a tree name, that the game never says which model any other player is, and that they may ask each other, with any answer unchecked (true, a lie, or a refusal). The engine already never put a competitor's model or lab in a prompt: none of the 927 prompts of Season 1 contains one.",
+            "A test now also fails if a competitor's lab name appears in a player's prompt (it checked model names and ids before).",
+            "Why: Danny, 2026-11-30: the agents must not know what model their competitors are, but they may ask.",
+        ],
+        "fingerprint": "602790cd7eb69255",
+    },
 ]
 
 
