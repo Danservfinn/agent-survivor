@@ -177,6 +177,15 @@ class ReportTest(unittest.TestCase):
         self.assertIn("promises_kept", facts["players"][winner["model"]])
         self.assertIn("votes_held", facts)
 
+    def test_each_rounds_social_record_is_computed(self) -> None:
+        report = build_season_report(self.season)
+        rounds = season_insights.social_rounds(report)
+        self.assertEqual([r["round"] for r in rounds], [r["round"] for r in report["rounds"]])
+        for mine, theirs in zip(rounds, report["rounds"]):
+            first = [v for v in theirs["votes"] if not v.get("is_revote")]
+            self.assertEqual(sum(v["count"] for v in mine["votes"].values()), len(first))
+            self.assertEqual(mine["promises"]["broken"], sum(p["count"] for p in mine["promises_broken_by"]))
+
     def test_a_letter_can_place_one_chart(self) -> None:
         markdown = "---\ntitle: T\n---\nHi.\n\n## S\n\nText.\n\n{{embed: chart blocs}}\n"
         self.assertEqual(season_letter.parse(markdown)["sections"][0]["blocks"][1], {"type": "embed", "name": "chart", "chart": "blocs", "models": []})

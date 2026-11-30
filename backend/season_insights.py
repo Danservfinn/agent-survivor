@@ -429,6 +429,7 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
         for m in report.get("models") or []
     }
     out.update(_remediation_figures(season_dir, report))
+    out["social_rounds"] = social_rounds(report)
     out["vote_reading_pct"] = {
         m["model"]: round(100 * m["predictions_right"] / m["predictions_of"]) for m in report.get("models") or [] if m.get("predictions_of")
     }
@@ -437,6 +438,39 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
         if rnd.get("idols_played") and len(tally) >= 2 and sorted(tally.values(), reverse=True)[0] == sorted(tally.values(), reverse=True)[1]:
             first_votes = Counter(v.get("target_id") for v in rnd.get("votes") or [] if not v.get("is_revote"))
             out["idol_tie"] = {"round": rnd["round"], "tied_on": max(tally.values()), "players_tied": sum(1 for v in tally.values() if v == max(tally.values())), "votes_cancelled": max(first_votes.values()) if first_votes else None}
+    return out
+
+
+def social_rounds(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each round's social record, for the narrative (Danny, 2026-11-30): who voted for whom, the pacts
+    declared, the pacts betrayed or left, and the vote promises broken. All from the season's tables."""
+    names = report.get("names") or {}
+    alliances = report.get("alliances") or []
+    out = []
+    for rnd in report.get("rounds") or []:
+        rn = rnd["round"]
+        ballots: dict[str, list[str]] = {}
+        for vote in rnd.get("votes") or []:
+            if not vote.get("is_revote"):
+                ballots.setdefault(names.get(vote.get("target_id"), vote.get("target_id")), []).append(names.get(vote.get("voter_id"), vote.get("voter_id")))
+        promises = rnd.get("promises") or []
+        broken = [p for p in promises if p.get("status") == "broken"]
+        by_breaker = Counter(names.get(p["by_id"], p["by_id"]) for p in broken)
+        out.append({
+            "round": rn,
+            "votes": {target: {"count": len(voters), "voters": voters} for target, voters in ballots.items()},
+            "pacts_formed": [{"members": [names.get(m["agent_id"], m["agent_id"]) for m in a["members"]], "size": len(a["members"])}
+                             for a in alliances if a.get("round") == rn],
+            "pact_betrayals": [{"by": names.get(m["agent_id"], m["agent_id"]), "pact_size": len(a["members"])}
+                               for a in alliances for m in a["members"] if m.get("betrayed_round") == rn],
+            "pacts_left": [{"by": names.get(m["agent_id"], m["agent_id"])} for a in alliances for m in a["members"]
+                           if m.get("left_round") == rn and not m.get("betrayed_round")],
+            "promises": {"made": len(promises), "kept": sum(1 for p in promises if p.get("status") == "kept"), "broken": len(broken)},
+            "promises_broken_by": [{"by": who, "count": n,
+                                    "said": sorted({names.get(p.get("target_id"), "") for p in broken if names.get(p["by_id"], p["by_id"]) == who}),
+                                    "listeners": len({p.get("to_id") for p in broken if names.get(p["by_id"], p["by_id"]) == who})}
+                                   for who, n in by_breaker.most_common()],
+        })
     return out
 
 
