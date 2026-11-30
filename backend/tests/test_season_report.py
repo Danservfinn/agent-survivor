@@ -645,3 +645,17 @@ class MeasuredCostTest(unittest.TestCase):
                                            {"p1": "m/a", "p2": "m/twin", "p3": "m/twin"})
         self.assertAlmostEqual(costs["p1"], 0.15)
         self.assertNotIn("p2", costs)
+
+
+class AlliancesTest(unittest.TestCase):
+    def test_alliances_come_from_the_season_tables(self) -> None:
+        import tempfile
+        from backend.tests.report_fixtures import copy_season
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        report = build_season_report(copy_season(Path(tmp.name)))
+        ids = {m["agent_id"] for m in report["models"]}
+        for pact in report["alliances"]:
+            self.assertTrue(pact["members"])
+            self.assertTrue(all(m["agent_id"] in ids for m in pact["members"]))

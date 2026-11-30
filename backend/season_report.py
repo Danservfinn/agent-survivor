@@ -1163,6 +1163,8 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "finale": finale,
         "vote_matrices": _vote_matrices(rounds, models),
         "profiles": profiles,
+        # the pacts players declared, who joined, left or betrayed them (the Social Game tab)
+        "alliances": _alliances(db),
         # the season letter that leads the page, when one is written and passes its check
         "letter": None,
         # remediation C1: the "how the game works" box under the letter's opening
@@ -1521,6 +1523,23 @@ def _json_for_script(value: Any) -> str:
 
 def _html_escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+
+def _alliances(db: Path) -> list[dict[str, Any]]:
+    """Every declared pact and its members, from the season's own tables; [] for seasons before them."""
+    try:
+        with closing(_connect(db)) as conn:
+            pacts = [dict(r) for r in conn.execute("SELECT alliance_id, name, round_created, status FROM Alliances ORDER BY round_created, alliance_id")]
+            members = [dict(r) for r in conn.execute(
+                "SELECT alliance_id, agent_id, status, joined_round, left_round, betrayed_round FROM AllianceMemberships ORDER BY joined_round, id")]
+    except sqlite3.Error:
+        return []
+    out = []
+    for pact in pacts:
+        mine = [m for m in members if m["alliance_id"] == pact["alliance_id"]]
+        out.append({"name": pact["name"], "round": pact["round_created"], "status": pact["status"],
+                    "members": [{k: m[k] for k in ("agent_id", "status", "joined_round", "left_round", "betrayed_round")} for m in mine]})
+    return out
 
 
 def _seen_by(profiles: dict[str, list[dict[str, Any]]], about: str) -> dict[str, Any] | None:

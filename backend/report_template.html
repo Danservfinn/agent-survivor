@@ -119,6 +119,12 @@ figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
 .cast-list .cast-org { display: none; }
 .card-words > summary, .cast-fold > summary { cursor: pointer; color: var(--accent); font-size: 14px; margin: 8px 0 4px; }
 .cast-fold[open] > summary { display: none; }
+.pact-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.pact-r { font-family: var(--mono); font-size: 12px; color: var(--faint); margin-right: 8px; }
+.pact-b { color: var(--danger); }
+.pact-l { color: var(--muted); }
+.dossiers { margin-top: 18px; }
+.dossier .nb { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
 .roster-tribe { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; margin: 12px 0 6px; color: var(--muted); }
 .roster-tribe.ember { color: #c2410c; }
 .roster-tribe.tide { color: #0369a1; }
@@ -865,9 +871,65 @@ function collapse(band, key) {
   var d = h("details", { class: "placed-fold" }, h("summary", null, h("span", { class: "placed-sum", text: partSummary(key) }), h("span", { class: "placed-open", text: "Open" })), body);
   wrap.appendChild(d);
 }
-/* the two tabs: the season's story, and the analysis */
-var TABS = [["season", "The Season"], ["analysis", "The Analysis"]];
-var TAB = /[?&]tab=analysis\b/.test(location.search) ? "analysis" : "season";
+/* ---------- the Social Game tab: alliances, and one dossier per player (Danny, 2026-11-30).
+   Every line comes from the record: the player's own plans and notes, the judges' reads, and the counts. */
+function lastEntries(author) {
+  return ((D.profiles || {})[author] || []).map(function (sub) { return { about: sub.about_id, e: sub.rounds[sub.rounds.length - 1] }; })
+    .filter(function (x) { return x.e; });
+}
+function clip(t, n) { t = String(t || ""); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; }
+function alliancesCard() {
+  var A = D.alliances || [];
+  var card = h("div", { class: "card card-pad" }, h("h3", { text: "The alliances" }),
+    h("p", { class: "card-sub", text: A.length + (A.length === 1 ? " pact was" : " pacts were") + " declared this season. A pact forms when players end a private talk declaring it; voting against a partner while it stands is a betrayal." }));
+  if (!A.length) return add(card, [h("div", { class: "empty", text: "No pact was declared this season." })]);
+  return add(card, [h("ul", { class: "pact-list" }, A.map(function (a) {
+    var betrayed = a.members.filter(function (m) { return m.betrayed_round; });
+    var left = a.members.filter(function (m) { return m.left_round && !m.betrayed_round; });
+    return h("li", null, h("span", { class: "pact-r", text: "R" + a.round }),
+      h("span", { class: "pact-m" }, a.members.map(function (m, i) { return [i ? ", " : "", nm(m.agent_id)]; })),
+      betrayed.length ? h("span", { class: "pact-b", text: " · betrayed by " + betrayed.map(function (m) { return nm(m.agent_id) + " (R" + m.betrayed_round + ")"; }).join(", ") }) : null,
+      left.length ? h("span", { class: "pact-l", text: " · left by " + left.map(function (m) { return nm(m.agent_id); }).join(", ") }) : null);
+  }))]);
+}
+function dossier(m) {
+  var ch = m.character || {}, st = ch.strategy || {}, sc = ch.schemes || {}, soph = st.sophistication || {}, ev = ch.evil || {};
+  var notes = lastEntries(m.agent_id);
+  var trusted = notes.filter(function (x) { return String(x.e.trust || "").toLowerCase() === "high"; }).map(function (x) { return nm(x.about); });
+  var feared = notes.filter(function (x) { return String(x.e.threat || "").toLowerCase() === "high"; });
+  var top = feared[0];
+  var pacts = (D.alliances || []).filter(function (a) { return a.members.some(function (x) { return x.agent_id === m.agent_id; }); });
+  var betrayals = pacts.filter(function (a) { return a.members.some(function (x) { return x.agent_id === m.agent_id && x.betrayed_round; }); }).length;
+  var reason = (soph.reasons || [])[0];
+  var facts = [
+    ["Promises kept", m.promises_made ? m.promises_kept + " of " + (m.promises_kept + m.promises_broken) : "–"],
+    ["Pacts joined", String(pacts.length) + (betrayals ? ", betrayed " + betrayals : "")],
+    ["Lies told", sc.lies_told != null ? String(sc.lies_told) + (sc.lies_with_a_vote_goal ? ", " + sc.lies_landed + " of " + sc.lies_with_a_vote_goal + " followed" : "") : "–"],
+    ["Strategy (judges)", soph.index != null ? f1(soph.index) : "–"]
+  ];
+  return h("article", { class: "card card-pad dossier", id: "dossier-" + m.agent_id },
+    h("div", { class: "player-h" }, mdot(m), h("span", { class: "player-n" }, m.model, m.alias ? h("span", { class: "alias", text: " (" + m.alias + ")" }) : null)),
+    h("p", { class: "player-f", text: (m.org ? m.org + " · " : "") + m.fate }),
+    st.identity ? [h("p", { class: "sub-l", text: "Its plan going in" }), h("blockquote", { text: named(clip(st.identity, 320)) })] : null,
+    st.latest_strategy ? h("details", { class: "card-words" }, h("summary", { text: "Its last strategy, in its own words" }), h("blockquote", { text: named(st.latest_strategy) })) : null,
+    reason ? h("p", { class: "note", text: "The judges' read: " + named(reason.reason) }) : null,
+    h("div", { class: "player-s" }, facts.map(function (f) { return h("div", null, h("div", { class: "k-lab", text: f[0] }), h("div", { class: "k-val", text: f[1] })); })),
+    notes.length ? h("div", { class: "nb" },
+      h("p", { class: "sub-l", text: "Its notebook, last entries" }),
+      h("p", { class: "note" }, h("b", { text: "Trusted: " }), trusted.length ? trusted.join(", ") : "nobody highly"),
+      h("p", { class: "note" }, h("b", { text: "Feared most: " }), feared.length ? feared.map(function (x) { return nm(x.about); }).join(", ") : "nobody highly"),
+      top && top.e.read ? h("blockquote", { text: "On " + nm(top.about) + ": " + named(clip(top.e.read, 260)) }) : null) : null);
+}
+function socialGame() {
+  var sec = section("social-game", "", "The Social Game",
+    "How each player meant to win, what it did, and what it privately wrote about the others. Every line is from the record: the players' own plans and notebooks, two judge models' reads of their strategy, and the counts.");
+  var order = M.slice().sort(byPlace);
+  return add(sec, [alliancesCard(), h("div", { class: "player-grid dossiers" }, order.map(dossier))]);
+}
+
+/* the tabs: the season's story, the social game, and the analysis */
+var TABS = [["season", "The Season"], ["social", "The Social Game"], ["analysis", "The Analysis"]];
+var TAB = (function () { var m = /[?&]tab=(social|analysis)\b/.exec(location.search); return m ? m[1] : "season"; })();
 function tabBar() {
   return h("div", { class: "tabs" }, h("div", { class: "wrap", role: "tablist", "aria-label": "Report" }, TABS.map(function (t, k) {
     return h("button", { class: "tab-btn", type: "button", role: "tab", id: "tabbtn-" + t[0], "aria-controls": "tab-" + t[0],
@@ -894,7 +956,7 @@ function showTab(id, scroll) {
   });
   try {
     var q = new URLSearchParams(location.search);
-    if (id === "analysis") q.set("tab", "analysis"); else q.delete("tab");
+    if (id !== "season") q.set("tab", id); else q.delete("tab");
     history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q.toString() : "") + location.hash);
   } catch (e) { /* the tab still switches */ }
   window.dispatchEvent(new Event("resize"));  // charts measure their width when shown
@@ -925,7 +987,8 @@ document.addEventListener("click", function (e) {
 });
 
 /* what no letter section placed follows, in the report's usual order */
-function theRecord() {
+function theRecord(skip) {
+  skip = skip || [];
   var head = h("section", { class: "sec", id: "record" }, h("div", { class: "wrap" }, h("div", { class: "record-h" }, h("h2", { text: "The record" }),
     h("p", { text: "Everything else behind the letter: every model's numbers and card, each round's votes with the reasons given, the private notes and how the scores are made." }))));
   var rest = M.filter(function (m) { return !PLACED["model-" + m.agent_id]; }).map(function (m) { return m.agent_id; });
@@ -935,7 +998,7 @@ function theRecord() {
     var key = o[0];
     if (key === "players") {
       if (rest.length) out.push(guarded("players", "Players", function () { return players(rest.length === M.length ? null : rest, "players", rest.length === M.length ? "Players" : "The other players"); }));
-    } else if (!PLACED[key]) {
+    } else if (!PLACED[key] && skip.indexOf(key) < 0) {
       var band = guarded(PART[key][0], PART[key][1], PART[key][2]);
       if (band && band.classList && (key === "insights" || key === "character" || key === "profiles")) collapse(band, key);
       out.push(band);
@@ -2004,7 +2067,7 @@ app.appendChild(h("div", { id: "live", class: "sr", "aria-live": "polite" }));
 app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
   h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter
-    ? [["tab-season", "The Season"], ["tab-analysis", "The Analysis"], ["record", "The record"]]
+    ? [["tab-season", "The Season"], ["tab-social", "The Social Game"], ["tab-analysis", "The Analysis"]]
     : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
   h("button", { class: "btn", type: "button", text: "Download data", onclick: download }))));
 var main = D.letter
@@ -2014,8 +2077,9 @@ var main = D.letter
       tabBar(),
       tabPanel("season", [guarded("how-it-works", "How the game works", letterGuide)].concat(
         letterSection(D.letter.sections[0], 0, D.letter.sections.length === 1))),
+      tabPanel("social", [guarded("social-game", "The Social Game", socialGame), guarded("character", "Character", character), guarded("profiles", "Player profiles", profiles)]),
       tabPanel("analysis", D.letter.sections.slice(1).map(function (sec, i) { return letterSection(sec, i + 1, i + 2 === D.letter.sections.length); })
-        .reduce(function (a, b) { return a.concat(b); }, []).concat(theRecord())))
+        .reduce(function (a, b) { return a.concat(b); }, []).concat(theRecord(["character", "profiles"]))))
   : h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat([
   ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", function () { return players(); }], ["insights", "Insights", insights],
   ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["profiles", "Player profiles", profiles], ["method", "Method", method]
