@@ -72,18 +72,21 @@ class DeepSeekTestCastTest(unittest.TestCase):
 
 
 class TopTierRosterTest(unittest.TestCase):
-    """Danny, 2026-11-30: each lab's top model where OpenRouter lists one, two siblings, and Claude Opus 5.5."""
+    """Danny, 2026-11-30: each lab's top model where OpenRouter lists one, and three cheaper labs' top models."""
 
     def test_twelve_seats_with_the_cast_danny_chose(self) -> None:
         ids = [agent["model_id"] for agent in model_rosters.agents_for_roster("top_tier_openrouter")]
         self.assertEqual(len(ids), 12)
         self.assertEqual(len(set(ids)), 12)
-        for top in ("anthropic/claude-fable-5.2", "openai/gpt-6.2-astra-pro", "google/gemini-4-neon", "meta/muse-wonder", "anthropic/claude-opus-5.5"):
+        for top in ("anthropic/claude-fable-5.2", "openai/gpt-6.2-astra-pro", "google/gemini-4-neon", "meta/muse-wonder"):
             self.assertIn(top, ids)
-        # the siblings of Astra Pro and Neon, and the DeepSeek seat he kept
-        for kept in ("google/gemini-4-carbon", "openai/gpt-6.2-sol", "deepseek/deepseek-v4.1-flash-1017"):
+        # the cheaper seats that cut cost, and the DeepSeek seat he kept
+        for kept in ("xiaomi/mimo-v2.6-pro", "nvidia/nemotron-3-ultra-550b-a55b", "reflection/beam-1.0-501b-a23b", "deepseek/deepseek-v4.1-flash-1017"):
             self.assertIn(kept, ids)
-        self.assertNotIn("anthropic/claude-sonnet-5.5", ids)
+        for out in ("anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5", "openai/gpt-6.2-sol", "google/gemini-4-carbon"):
+            self.assertNotIn(out, ids)
+        # twelve labs, one seat each
+        self.assertEqual(len({i.split("/")[0] for i in ids}), 12)
         # out: GLM, Command A+ and Jev Router (Danny, 2026-11-30)
         self.assertFalse([i for i in ids if i.startswith(("z-ai/", "cohere/", "typesafe/"))])
 

@@ -562,11 +562,11 @@ CHANGES: list[dict[str, Any]] = [
             "In a player's profile of another, the record is now written for the round only (new_record) and the game keeps every round's entry in record_log. It was one record rewritten in 50 words each round.",
             "After the merge the rules about the tribe phase are replaced by one line, and challenges before last round are listed by result only. The tribe rules were a quarter of the rules sent on every call.",
             "Claude and Gemini calls now mark the start of each prompt (the preamble and the rules, the same in every call a player makes) for the provider to cache; those providers cache only when asked, and cached nothing in the first frontier season. The words sent are unchanged.",
-            "The entry check no longer applies its rule that a reasoning model must reason on three calls in four to the model's own lab's servers: the newest Claude and GPT models reason only when a call needs it (Claude Sonnet 5.5 reasoned on 8% of calls in the first frontier season). Claude Fable 5.2, Claude Opus 5.5, GPT-6.2 Astra Pro, Gemini 4 Neon and Gemini 4 Carbon passed it and are served only by the providers it tested; Fable answers in JSON mode, as it returned empty replies under the strict reply schema.",
+            "The entry check no longer applies its rule that a reasoning model must reason on three calls in four to the model's own lab's servers: the newest Claude and GPT models reason only when a call needs it (Claude Sonnet 5.5 reasoned on 8% of calls in the first frontier season). Claude Fable 5.2, GPT-6.2 Astra Pro, Gemini 4 Neon, MiMo V2.6 Pro, Nemotron 3 Ultra and Beam 1.0 passed it and are served only by the providers it tested; Fable answers in JSON mode, as it returned empty replies under the strict reply schema.",
             "In the record kept of each finalist, \"first to commit\" now credits everyone who promised the decisive vote in the first talk where anyone did; whichever promise was stored first took sole credit. No player is shown that record now.",
             "Why: Danny, 2026-11-30: the jurors should have access to the same information as jurors on the real Survivor, with sealed jury votes and talk between councils, after a review of the first frontier season's jury vote; and better recording of what players observe.",
         ],
-        "fingerprint": "de1e3778d3109b08",
+        "fingerprint": "1a01118c25764852",
     },
 ]
 

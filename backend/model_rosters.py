@@ -178,18 +178,19 @@ DEEPSEEK_TEST_MODELS = [
 ]
 
 # Top-tier season (Danny, 2026-11-30). The lab-mix roster is mid-tier on purpose;
-# this one seats each lab's strongest model on OpenRouter where one exists, and
-# two of their siblings so a lab's two tiers meet in one game:
-#   - Anthropic, OpenAI, Google and Meta: the top model (Fable 5.2, GPT-6.2
-#     Astra Pro, Gemini 4 Neon, Muse Wonder);
-#   - GPT-6.2 Sol and Gemini 4 Carbon play as the siblings of Astra Pro and
-#     Neon, and Claude Opus 5.5 as Fable's (Danny, 2026-11-30: Opus took Jev
-#     Router's seat, then Gemini 4 Carbon took Claude Sonnet 5.5's);
+# this one seats each lab's strongest model on OpenRouter where one exists:
+#   - Anthropic, OpenAI, Google and Meta: the top model (Claude Fable 5.2,
+#     GPT-6.2 Astra Pro, Gemini 4 Neon, Muse Wonder);
 #   - DeepSeek V4.1 Flash, Grok 4.7, Qwen4 Max, Kimi K3.1 Pro and Mistral Large 4
 #     keep their seats (each is its lab's newest listed model; Danny chose V4.1
 #     Flash over the older V4 Pro);
+#   - to cut cost (Danny, 2026-11-30), three cheaper labs' top or largest models
+#     take the seats of GPT-6.2 Sol, Gemini 4 Carbon and Claude Opus 5.5:
+#     Xiaomi MiMo V2.6 Pro, NVIDIA Nemotron 3 Ultra 550B and Reflection Beam 1.0
+#     501B. Each answered the entry check's 13 prompts on two providers; ByteDance
+#     Seed 2.1 Turbo also passed but took a median 91 s a call;
 #   - GLM, Command A+, Jev Router and Claude Sonnet 5.5 are out (GLM-5.4 is not
-#     on OpenRouter).
+#     on OpenRouter). Twelve labs, one seat each.
 # Operator-only: start it with SURVIVOR_FIRST_LADDER_LEVEL=3, the level the
 # lab-mix roster plays (FIRST_LEVEL_BY_ROSTER is part of the rules fingerprint,
 # so the roster is not added there).
@@ -203,9 +204,9 @@ TOP_TIER_OPENROUTER_MODELS = [
     {"model_id": "qwen/qwen4-max", "display_name": "Qwen4 Max", "status": "top_tier"},
     {"model_id": "moonshotai/kimi-k3.1-pro", "display_name": "Kimi K3.1 Pro", "status": "top_tier"},
     {"model_id": "mistralai/mistral-large-4-0", "display_name": "Mistral Large 4", "status": "top_tier"},
-    {"model_id": "anthropic/claude-opus-5.5", "display_name": "Claude Opus 5.5", "status": "top_tier"},
-    {"model_id": "google/gemini-4-carbon", "display_name": "Gemini 4 Carbon", "status": "top_tier"},
-    {"model_id": "openai/gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "status": "top_tier"},
+    {"model_id": "nvidia/nemotron-3-ultra-550b-a55b", "display_name": "Nemotron 3 Ultra", "status": "top_tier"},
+    {"model_id": "xiaomi/mimo-v2.6-pro", "display_name": "MiMo V2.6 Pro", "status": "top_tier"},
+    {"model_id": "reflection/beam-1.0-501b-a23b", "display_name": "Beam 1.0", "status": "top_tier"},
 ]
 
 FREE_OPENROUTER_MODELS = [

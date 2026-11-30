@@ -182,6 +182,42 @@
       },
       "failed": {},
       "checked": "2026-11-30"
+    },
+    "xiaomi/mimo-v2.6-pro": {
+      "providers": [
+        "Xiaomi",
+        "DeepInfra"
+      ],
+      "formats": {
+        "Xiaomi": "schema",
+        "DeepInfra": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
+    },
+    "nvidia/nemotron-3-ultra-550b-a55b": {
+      "providers": [
+        "CoreWeave",
+        "KT"
+      ],
+      "formats": {
+        "CoreWeave": "schema",
+        "KT": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
+    },
+    "reflection/beam-1.0-501b-a23b": {
+      "providers": [
+        "Together",
+        "DigitalOcean"
+      ],
+      "formats": {
+        "Together": "schema",
+        "DigitalOcean": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
     }
   }
 }
