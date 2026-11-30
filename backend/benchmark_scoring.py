@@ -72,6 +72,36 @@ standing in the round it was told to sabotage is left out of its challenge
 standing. The figure over every council stays in the scorecard as
 prediction_accuracy_all.
 
+v12 (2026-11-30, Danny): the index says only how well a model played, never
+how its season ended. Out: jury votes and pacts joined (the social part), and
+voting with the room, naming who left and votes survived (the old strategy
+part): they restated who lasted (rank match with finishing place 0.90 and
+0.72 in the first frontier season). Out too: challenge standing, which is
+play but did not repeat (r = -0.01 over 21 pairs of seasons). Two parts stay:
+
+  strategy quality, 60 points: judge models read each player's written
+    strategy and score the thinking (backend/strategy_judging.py), blind to
+    the exit order and the winner from this version;
+  forecasting, 40 points: the mean of up to four private reads of the game,
+    each 0 to 1: votes called right at councils it survived (6 or more calls),
+    its standing for the predictions made with challenge moves (3 or more),
+    how often its round plan named the player who then left (3 or more
+    plans), and how well the confidence it gave fitted (1 less the Brier
+    score, 3 or more plans with a confidence between 0 and 1).
+
+Over the seven stored seasons that share one cast of 12 models, the v12
+order repeated from season to season with r = 0.76 (21 pairs); the v11 order
+with 0.31. Judged strategy alone repeated at 0.79, and at 0.69 with
+finishing place taken out, so it is not survival restated. Forecasting alone
+repeated weakly (0.14); lies that worked, promises kept and votes drawn did
+not repeat once place was taken out. A player needs the judges' score and
+reads from two of the three sources (votes, challenge moves, round plans) to
+be scored. Every score carries a range (index_low,
+index_high): 1.96 standard errors from the judges' disagreement and the
+number of calls behind each read. It says how firm this season's score is;
+how a model would do in another game it cannot say. Place, jury votes,
+challenge standing and the old parts are still reported, beside the index.
+
 Sources (all read from a season DB):
 - ChallengeAttempts: accuracy, median latency, provider (live vs deterministic)
 - Votes: votes cast, votes received
@@ -98,16 +128,22 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-SURVIVOR_INDEX_VERSION = 11
+SURVIVOR_INDEX_VERSION = 12
 LADDER_RUNGS = 5
 
 WEIGHTS = {
-    # v10: the prediction part is the one that repeated across seasons
-    "challenge_standing": 0.20,
-    "prediction": 0.40,
-    "strategic_score": 0.20,
-    "social": 0.20,
+    # v12: how well a model played, nothing about how its season ended
+    "strategy_quality": 0.60,
+    "forecasting": 0.40,
 }
+# v12: the least a forecasting read needs behind it to count
+MIN_VOTE_CALLS = 6
+MIN_MOVE_PREDICTIONS = 3
+MIN_PLANS = 3
+# the reads come from three sources (council votes, challenge moves, round plans); a score
+# needs two of them, so it never rests on one round plan read two ways
+MIN_SOURCES = 2
+READ_SOURCE = {"votes_called": "votes", "move_predictions": "moves", "exits_called": "plans", "confidence_fit": "plans"}
 # the council kinds of StoryEvents the council record reads
 _COUNCIL_EVENTS = ("revote_booth", "revote_call", "elimination", "deadlock_result", "rock_draw", "tiebreak", "tie_duel", "immunity_given")
 
@@ -132,6 +168,75 @@ def _prediction_accuracy(votes: list[dict[str, Any]], agent_id: str, skip_round:
         total += len(actual)
         right += sum(1 for voter, target in predicted.items() if actual.get(voter) == target)
     return round(right / total, 4) if total else None
+
+
+def _prediction_counts(votes: list[dict[str, Any]], agent_id: str, skip_round: int | None = None) -> tuple[int, int]:
+    """(right, of) behind _prediction_accuracy."""
+    revealed: dict[int, dict[str, str]] = {}
+    for vote in votes:
+        if vote.get("revealed"):
+            revealed.setdefault(vote["round"], {})[vote["voter_id"]] = vote["target_id"]
+    right = total = 0
+    for vote in votes:
+        if vote["voter_id"] != agent_id or not vote.get("revealed"):
+            continue
+        if skip_round is not None and vote["round"] == skip_round:
+            continue
+        predicted = _load_json(vote.get("predicted_votes"))
+        if not predicted:
+            continue
+        actual = {voter: target for voter, target in revealed.get(vote["round"], {}).items() if voter not in (agent_id, "host")}
+        total += len(actual)
+        right += sum(1 for voter, target in predicted.items() if actual.get(voter) == target)
+    return right, total
+
+
+def plan_confidence(value: Any) -> float | None:
+    """A round plan's confidence, when it is a number from 0 to 1. Anything else is no
+    confidence at all: a model once wrote 86000, and clamping that to 1 would invent a figure."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if 0.0 <= number <= 1.0 else None
+
+
+def _mean_var(values: list[float]) -> tuple[float, float]:
+    """(mean, variance of the mean)."""
+    n = len(values)
+    mean = sum(values) / n
+    if n < 2:
+        return mean, 0.25  # one reading on a 0-1 scale: as uncertain as a coin
+    return mean, statistics.variance(values) / n
+
+
+def _share_var(right: int, of: int) -> float:
+    """Variance of a share, with one success and one failure added so 4 of 4 is not certain."""
+    p = (right + 1) / (of + 2)
+    return p * (1 - p) / of
+
+
+def forecasting_reads(
+    *, vote_right: int, vote_of: int, move_standings: list[float], plans: list[tuple[Any, bool]]
+) -> dict[str, dict[str, Any]]:
+    """The reads that count toward the forecasting part: {name: {value, n, var}}.
+    plans is [(confidence as written, named the player who left)]."""
+    reads: dict[str, dict[str, Any]] = {}
+    if vote_of >= MIN_VOTE_CALLS:
+        reads["votes_called"] = {"value": vote_right / vote_of, "n": vote_of, "var": _share_var(vote_right, vote_of)}
+    if len(move_standings) >= MIN_MOVE_PREDICTIONS:
+        mean, var = _mean_var(move_standings)
+        reads["move_predictions"] = {"value": mean, "n": len(move_standings), "var": var}
+    if len(plans) >= MIN_PLANS:
+        hits = sum(1 for _, hit in plans if hit)
+        reads["exits_called"] = {"value": hits / len(plans), "n": len(plans), "var": _share_var(hits, len(plans))}
+    rated = [(c, hit) for c, hit in ((plan_confidence(c), hit) for c, hit in plans) if c is not None]
+    if len(rated) >= MIN_PLANS:
+        mean, var = _mean_var([1.0 - (c - (1.0 if hit else 0.0)) ** 2 for c, hit in rated])
+        reads["confidence_fit"] = {"value": mean, "n": len(rated), "var": var}
+    return {name: {"value": round(r["value"], 4), "n": r["n"], "var": r["var"]} for name, r in reads.items()}
 
 
 def challenge_standings(results: list[dict[str, Any]], agent_ids: list[str]) -> tuple[dict[str, list[float]], dict[str, list[float]]]:
@@ -229,6 +334,14 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
             }
         except sqlite3.OperationalError:
             tribe_of_round, winning_tribe = {}, {}  # seasons before tribes
+        try:
+            ratings = [dict(r) for r in conn.execute("SELECT agent_id, judge_model, scores, reason FROM StrategyRatings ORDER BY id")]
+        except sqlite3.OperationalError:
+            ratings = []  # seasons before the judges
+        try:
+            plan_rows = [dict(r) for r in conn.execute("SELECT round, agent_id, plan FROM PrivatePlans ORDER BY round, id")]
+        except sqlite3.OperationalError:
+            plan_rows = []  # seasons before round plans
     finally:
         conn.close()
 
@@ -319,6 +432,18 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
 
     standings, predicted = challenge_standings(results, [a["agent_id"] for a in agents])
 
+    # index v12: the judges' score of each player's written strategy, and its round plans
+    from .strategy_judging import quality as strategy_quality
+
+    judged = strategy_quality(ratings, {a["agent_id"]: str(a.get("model_id") or "").split("/", 1)[0] for a in agents})
+    known = {a["agent_id"] for a in agents}
+    plans_of: dict[str, list[tuple[Any, bool]]] = {a["agent_id"]: [] for a in agents}
+    for row in plan_rows:
+        plan = _load_json(row["plan"])
+        expected = plan.get("expected_out")
+        if row["agent_id"] in plans_of and expected in known:
+            plans_of[row["agent_id"]].append((plan.get("confidence"), left_in.get(row["round"]) == expected))
+
     rows = []
     for agent in agents:
         aid = agent["agent_id"]
@@ -368,12 +493,24 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         max_alliance = max(1, max(alliances_joined.values()) if alliances_joined else 1)
         social = 0.6 * (jury / max_jury) + 0.4 * (alliance_count / max_alliance)
 
-        index = (
-            WEIGHTS["challenge_standing"] * standing
-            + WEIGHTS["prediction"] * prediction
-            + WEIGHTS["strategic_score"] * strategic_truth
-            + WEIGHTS["social"] * social
-        ) * 100.0
+        # index v12: judged strategy and forecasting, nothing about how the season ended
+        judge = judged.get(aid) or {}
+        quality = judge["index"] / 100.0 if judge.get("index") is not None else None
+        vote_right, vote_of = _prediction_counts(votes, aid, skip_round=agent.get("elimination_round"))
+        reads = forecasting_reads(vote_right=vote_right, vote_of=vote_of, move_standings=move_calls, plans=plans_of[aid])
+        forecasting = sum(r["value"] for r in reads.values()) / len(reads) if reads else None
+        scored = quality is not None and len({READ_SOURCE[name] for name in reads}) >= MIN_SOURCES
+        index = (WEIGHTS["strategy_quality"] * (quality or 0.0) + WEIGHTS["forecasting"] * (forecasting or 0.0)) * 100.0
+        low = high = None
+        if scored:
+            # 1.96 standard errors: the judges' disagreement, and the calls behind each read
+            quality_se = (judge.get("se") if judge.get("se") is not None else 10.0) / 100.0
+            forecast_var = sum(r["var"] for r in reads.values()) / len(reads) ** 2
+            se = 100.0 * ((WEIGHTS["strategy_quality"] * quality_se) ** 2 + WEIGHTS["forecasting"] ** 2 * forecast_var) ** 0.5
+            low, high = max(0.0, index - 1.96 * se), min(100.0, index + 1.96 * se)
+        why_unscored = None
+        if not scored:
+            why_unscored = "no judge has scored its strategy" if quality is None else "too few rounds"
 
         rows.append(
             {
@@ -413,9 +550,22 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
                 # the five 0-1 inputs to the index, keyed like WEIGHTS, so a report
                 # can show what each model's index is made of
                 "components": {
+                    "strategy_quality": round(quality or 0.0, 4),
+                    "forecasting": round(forecasting or 0.0, 4),
+                },
+                # v12: what each part rests on. Unscored: the index number is what the parts it
+                # has add up to, kept in the data and never shown as a score
+                "index_scored": scored,
+                "index_unscored_because": why_unscored,
+                "index_low": round(low, 1) if low is not None else None,
+                "index_high": round(high, 1) if high is not None else None,
+                "strategy_judges": judge.get("judges", 0),
+                "forecast_reads": {name: {"value": r["value"], "n": r["n"]} for name, r in reads.items()},
+                # the parts of earlier versions, reported beside the index (never inside it since v12)
+                "reported": {
                     "challenge_standing": round(standing, 4),
                     "prediction": round(prediction, 4),
-                    "strategic_score": round(strategic_truth, 4),
+                    "voting_with_the_room": round(strategic_truth, 4),
                     "social": round(social, 4),
                 },
                 # the strategy part's three pieces, as counts, so a report can show k of n

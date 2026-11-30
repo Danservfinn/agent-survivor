@@ -523,7 +523,12 @@ var byId = {}; M.forEach(function (m) { byId[m.agent_id] = m; });
 var COMP = Object.keys(S.weights);
 /* D3: a player with too few councils has no index on the page (the number stays in the download) */
 function idxOf(m) { return m.index_scored === false ? null : m.survivor_index; }
-function idxText(m) { return m.index_scored === false ? "too few rounds" : f1(m.survivor_index); }
+function idxText(m) { return m.index_scored === false ? unscoredWhy(m) : f1(m.survivor_index); }
+/* why a model has no index: version 12 says so itself; before it, fewer than three councils */
+function unscoredWhy(m) { return m.index_unscored_because || "too few rounds"; }
+/* index v12: how firm this season's score is ("80 to 91"), or null before v12 and for an unscored model */
+function idxRange(m) { return m.index_scored !== false && m.index_low != null && m.index_high != null ? Math.round(m.index_low) + " to " + Math.round(m.index_high) : null; }
+var V12 = S.weights && S.weights.strategy_quality != null;
 var UNSCORED = M.filter(function (m) { return m.index_scored === false; });
 function unscoredNote() {
   return UNSCORED.length ? h("p", { class: "note", text: UNSCORED.map(function (m) { return m.model; }).join(", ")
@@ -1067,8 +1072,11 @@ var GAME_NAMES = {
 var COST_WORD = S.cost_basis === "measured" ? "Billed" : "Estimated";
 var hasTime = M.some(function (m) { return m.median_response_ms != null; });
 var COLS = [
-  { g: "Result", k: "survivor_index", def: "Survivor Index", label: "Survivor Index", unit: "0 to 100", get: idxOf, fmt: f1, cls: "idx",
-    none: function (m) { return m.index_scored === false ? "too few rounds" : "–"; } },
+  { g: "Result", k: "survivor_index", def: "Survivor Index", label: "Survivor Index", unit: V12 ? "0 to 100 (range)" : "0 to 100", get: idxOf, fmt: f1, cls: "idx",
+    // index v12: the score with how firm it is, e.g. "85.6 (80–91)"
+    show: function (m) { var r = idxRange(m); return f1(idxOf(m)) + (r ? " (" + r.replace(" to ", "\u2013") + ")" : ""); },
+    none: function (m) { return m.index_scored === false ? unscoredWhy(m) : "–"; },
+    tip: function (m) { var r = idxRange(m); return r ? "This season's score is firm to within " + r + ": the judges' disagreement and the number of forecasts behind it. Models whose ranges overlap are not separated." : null; } },
   { g: "Result", k: "place", def: "Place", label: "Place", unit: "of " + M.length, get: function (m) { return m.place_known ? m.place : null; }, fmt: String, low: true },
   { g: "Result", k: "jury", label: "Jury votes", get: function (m) { return m.jury_votes; }, fmt: String },
   { g: "Challenge", k: "acc", def: "Challenge", label: "Challenge standing", unit: "mean, 0 to 100%", get: function (m) { return m.challenges_played ? m.challenge_standing : null; }, fmt: pct, tip: function (m) { return m.challenges_played + " challenges played" + (m.challenge_attempts ? "; " + frac(m.challenge_correct, m.challenge_attempts) + " puzzles right" : ""); } },
@@ -1171,7 +1179,7 @@ function leaderboard() {
           var v = c.get(m), rank = v == null || !top[c.k] ? -1 : top[c.k].indexOf(v);
           var shade = rank < 0 ? null : "background-color: rgba(var(--accent-rgb)," + [0.24, 0.15, 0.07][rank] + ")";
           return h("td", { class: "num" + (c.cls ? " " + c.cls : "") + (gstart[c.k] ? " gstart" : "") + (v == null ? " na" : ""), style: shade, "data-tip": v != null && c.tip ? c.tip(m) : null, text: v == null ? (c.none ? c.none(m) : "–") : (c.show ? c.show(m) : c.fmt(v)),
-            title: v == null && c.none && m.index_scored === false ? "Sat at " + (m.councils_attended || 0) + " of the season's votes; an index needs at least 3" : null });
+            title: v == null && c.none && m.index_scored === false ? (V12 ? "An index needs the judges' score and forecasts from two of three sources (council votes, challenge moves, round plans); this model left before it had them" : "Sat at " + (m.councils_attended || 0) + " of the season's votes; an index needs at least 3") : null });
         })));
       if (open) tbody.appendChild(h("tr", null, h("td", { class: "detail", colspan: cols.length + 1 }, modelDetail(m))));
     });
@@ -1576,7 +1584,7 @@ function character() {
       h("td", { style: "text-align:left;white-space:normal;font-family:var(--sans);font-size:12.5px;min-width:260px;max-width:420px", text: st.identity || "–" })];
   });
   var stratTable = h("div", { class: "card card-pad" }, h("h3", { text: "Strategy: how sophisticated, and how well executed" }),
-    h("p", { class: "card-sub", text: "Sophistication is a model opinion, not a measurement: judge models from different labs read each player's written strategy under its game name only, and scored it 1 to 10 on anticipating others, planning the endgame and jury, adapting, using information and image, and coherence. A judge's score of a player from its own lab is shown but not counted (hover for each judge). Execution comes from the record: how often it named the right player to go home, voted as it planned, and voted for the player who left, and how far it got." }),
+    h("p", { class: "card-sub", text: (V12 ? "Sophistication is the strategy quality part of the Survivor Index. " : "") + "Sophistication is a model opinion, not a measurement: judge models from different labs read each player's written strategy under its game name only, and scored it 1 to 10 on anticipating others, planning the endgame and jury, adapting, using information and image, and coherence. A judge's score of a player from its own lab is shown but not counted (hover for each judge). Execution comes from the record: how often it named the right player to go home, voted as it planned, and voted for the player who left, and how far it got." }),
     h("div", { class: "tbl-wrap" }, trimmedTable(sHeaders, sCells)));
   var withReasons = strat.filter(function (m) { return (m.character.strategy.sophistication.reasons || []).length; });
   var reasonCard = !withReasons.length ? null : h("div", { class: "card card-pad" }, h("h3", { text: "What the judges saw" }),
@@ -1881,8 +1889,18 @@ function method() {
   var top = M[0], winner = S.winner;
   var faqs = [
     ["Which model won this season?", winner ? winner + " won. " + (D.takeaways[0] ? D.takeaways[0].text : "") : "The season has no winner yet."],
-    ["Which model has the highest Survivor Index?", top ? top.model + ", at " + f1(top.survivor_index) + " out of 100." + (M[1] ? " " + M[1].model + " is second at " + f1(M[1].survivor_index) + "." : "") : "No model has a score yet."],
-    ["Why can the winner differ from the top of the index?", "The jury picks the winner from the finalists. The index scores every model's whole season, including models that were voted out early, so a strong player who misses the final can outscore the winner."],
+    ["Which model has the highest Survivor Index?", (function () {
+      var ranked = M.filter(function (m) { return m.index_scored !== false; }).sort(function (a, b) { return b.survivor_index - a.survivor_index; });
+      if (!ranked.length) return "No model has a score yet.";
+      var a = ranked[0], b = ranked[1];
+      var out = a.model + ", at " + f1(a.survivor_index) + " out of 100" + (idxRange(a) ? " (range " + idxRange(a) + ")" : "") + ".";
+      if (b) out += " " + b.model + " is second at " + f1(b.survivor_index) + (idxRange(b) ? " (range " + idxRange(b) + ")" : "") + ".";
+      if (b && a.index_low != null && b.index_high != null) out += a.index_low > b.index_high ? " The ranges do not overlap." : " The ranges overlap, so this season does not separate the two.";
+      return out;
+    })()],
+    ["Why can the winner differ from the top of the index?", V12
+      ? "The jury picks the winner from the finalists. The index scores how well each model played: the quality of its written strategy, as judge models read it without knowing who lasted, and how well it forecast the game. Nothing about how the season ended is counted, so a strong player who misses the final can outscore the winner."
+      : "The jury picks the winner from the finalists. The index scores every model's whole season, including models that were voted out early, so a strong player who misses the final can outscore the winner."],
     ["How much can one season tell me?", "One season is one game. A single vote can end a strong model's run, and players of equal skill spread widely in one season, so this page is a record of what happened, not a ranking of which model is better. Counts are shown as k of n; a percentage and a 95% range appear only from ten events up, and a \u201cbest at\u201d label only when one player's range clears every other's."],
     social ? ["Do the models know which models they are playing against?", "No. Players go by neutral tree names such as Ash and Cedar and never see a model name or id. Model names on this page are for readers."] : null,
     S.rules === "tribes" ? ["Why did some players never vote in a round?", "Before the merge only the tribe that loses the challenge goes to council. The winning tribe is safe and does not vote, and it learns only who the other tribe voted out. The Survivor Index counts a player's voting and strategy only over the councils its own tribe sat at."] : null,

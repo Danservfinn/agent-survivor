@@ -107,6 +107,9 @@ const ALL_PARTS: [string, string][] = [
   ["strategic_score", "Strategy"],
   ["placement", "Placement"],
   ["social", "Social"],
+  // index v12: how well a model played, nothing about how its season ended
+  ["strategy_quality", "Strategy quality"],
+  ["forecasting", "Forecasting"],
 ];
 const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six"];
 function partsFor(weights: Record<string, number> | undefined): [string, string][] {
@@ -902,13 +905,27 @@ export default function MethodologyPage() {
                 <Calculator facts={facts} report={report} />
                 <h3>Reported beside the index, never inside it</h3>
                 <p>
+                  {w.strategy_quality != null ? (
+                    <>
+                      Final place, jury votes, challenge standing, voting with the room and votes survived (parts of
+                      the index before version 12, which mostly restated who lasted), promises kept, a deception
+                      index (lies, broken promises, betrayals, backstabs, public bluffs) and an emotionality index
+                      are computed from the record; each character index is shown only with at least{" "}
+                      {facts.scoring.character_min_evidence} events behind it. The strategy quality part is a model
+                      opinion, not a measurement: it comes from {facts.strategy_judges.join(" and ")} reading every
+                      player&apos;s written strategy under its game name only, without the order players left in.
+                    </>
+                  ) : (
+                    <>
                   {w.prediction != null ? "The share of councils voted at (a part of the index before version 9)" : "Vote predictions"},
-                  promises kept, a deception index (lies, broken promises, betrayals, backstabs, public
-                  bluffs) and an emotionality index are computed from the record; each character index is shown only
-                  with at least {facts.scoring.character_min_evidence} events behind it. A sophistication score comes
-                  from judge models reading every player&apos;s written strategy under its game name only:{" "}
-                  {facts.strategy_judges.join(" and ")}. It is a model opinion, not a measurement, and a judge&apos;s
-                  score of a player from its own lab is shown but not counted.
+                      promises kept, a deception index (lies, broken promises, betrayals, backstabs, public
+                      bluffs) and an emotionality index are computed from the record; each character index is shown only
+                      with at least {facts.scoring.character_min_evidence} events behind it. A sophistication score comes
+                      from judge models reading every player&apos;s written strategy under its game name only:{" "}
+                      {facts.strategy_judges.join(" and ")}. It is a model opinion, not a measurement, and a judge&apos;s
+                      score of a player from its own lab is shown but not counted.
+                    </>
+                  )}
                 </p>
               </>
             ) : null}

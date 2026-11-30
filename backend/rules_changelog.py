@@ -528,6 +528,22 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "ad565fcbd8b5ab9d",
     },
+    {
+        "version": 46,
+        "since": "2026-11-30T13:00",
+        "title": "A score for how a model played, not how its season ended",
+        "changes": [
+            "Survivor Index version 12 has two parts: strategy quality (60 points), the judge models' score of each player's written strategy, and forecasting (40 points), how well the player's private predictions held. The game itself is unchanged.",
+            "Out of the index: jury votes, pacts joined, voting with the room, naming who left, votes survived and challenge standing. They are still shown beside it. The first four mostly restated who lasted; challenge standing did not repeat from one season to the next.",
+            "The judges no longer see the order players were voted out in, or who won. Each judge's scores are also moved by how much harder or softer it marked than the judges' average, because a judge's score of a player from its own lab is not counted and such a player is left with one judge.",
+            "Forecasting is the mean of up to four reads: votes called right at councils the player survived, its standing for the predictions made with challenge moves, how often its round plan named the player who left, and how well the confidence it gave fitted. A model needs the judges' score and reads from two of the three sources to be scored.",
+            "Every index now carries a range: how firm the season's figure is, from the judges' disagreement and the number of forecasts behind it.",
+            "A round plan's confidence is stored only when it is a number from 0 to 1. One model had written 8600, 723 and 86000, and they were stored as given.",
+            "A live season's jury questions no longer open with a line the game wrote itself and stored as each juror's words.",
+            "Why: Danny, 2026-11-30: the index should only quantify how well the model played, and not be quantified by the outcome. Over the seven stored seasons that share one cast, the version 12 order repeated from season to season (r = 0.76 over 21 pairs); the version 11 order did so at 0.31.",
+        ],
+        "fingerprint": "887a25470b6aaab5",
+    },
 ]
 
 

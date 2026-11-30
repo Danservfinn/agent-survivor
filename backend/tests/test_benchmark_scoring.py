@@ -11,7 +11,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, WEIGHTS, _prediction_accuracy, challenge_standings, score_season  # noqa: E402
+from backend.benchmark_scoring import (  # noqa: E402
+    SURVIVOR_INDEX_VERSION,
+    WEIGHTS,
+    _prediction_accuracy,
+    challenge_standings,
+    forecasting_reads,
+    plan_confidence,
+    score_season,
+)
+from backend import strategy_judging  # noqa: E402
 
 
 def _build_fixture_db(path: Path) -> None:
@@ -108,13 +117,11 @@ class ScoringTest(unittest.TestCase):
         self.report = score_season(self.db)
 
     def test_version_and_weights_frozen(self) -> None:
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 11)
-        self.assertIn("challenge_standing", WEIGHTS)  # v8: standing in each game, not puzzles right
-        # v9: a prediction part took the place of vote participation;
-        # v10: it weighs 40, the other three parts 20 each
-        self.assertEqual(WEIGHTS, {"challenge_standing": 0.20, "prediction": 0.40, "strategic_score": 0.20, "social": 0.20})
-        self.assertNotIn("vote_participation", WEIGHTS)
-        self.assertNotIn("placement", WEIGHTS)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 12)
+        # v12 (Danny, 2026-11-30): how well a model played, nothing about how its season ended
+        self.assertEqual(WEIGHTS, {"strategy_quality": 0.60, "forecasting": 0.40})
+        for outcome_part in ("placement", "social", "strategic_score", "challenge_standing", "vote_participation", "prediction"):
+            self.assertNotIn(outcome_part, WEIGHTS)
         self.assertAlmostEqual(sum(WEIGHTS.values()), 1.0)
 
     def test_participation_counts_councils_held(self) -> None:
@@ -181,12 +188,15 @@ class ScoringTest(unittest.TestCase):
             self.assertGreaterEqual(row["survivor_index"], 0.0)
             self.assertLessEqual(row["survivor_index"], 100.0)
 
-    def test_index_ordering_matches_skill_gap(self) -> None:
+    def test_a_season_no_judge_has_read_is_not_scored(self) -> None:
+        # v12: without the judges' score there is no index, whatever the outcome was
+        for row in self.report["rows"]:
+            self.assertFalse(row["index_scored"])
+            self.assertEqual(row["index_unscored_because"], "no judge has scored its strategy")
+            self.assertIsNone(row["index_low"])
+        # the parts of earlier versions are still reported, beside the index
         by_model = {r["model"]: r for r in self.report["rows"]}
-        # W dominates every component; must rank above X, Y, Z
-        w = by_model["Model W"]["survivor_index"]
-        for other in ("Model X", "Model Y", "Model Z"):
-            self.assertGreater(w, by_model[other]["survivor_index"])
+        self.assertGreater(by_model["Model W"]["reported"]["social"], by_model["Model Y"]["reported"]["social"])
 
     def test_live_attempt_count(self) -> None:
         self.assertEqual(self.report["totals"]["live_attempts"], 24)
@@ -261,7 +271,9 @@ class IndexV6Test(unittest.TestCase):
         self.assertEqual((w["votes_against"], w["votes_against_survived"]), (2, 2))
         z = rows["agent-z"]["strategy_detail"]
         self.assertEqual((z["votes_against"], z["votes_against_survived"]), (0, 0))
-        self.assertAlmostEqual(rows["agent-z"]["components"]["strategic_score"], 0.5 * 1 + 0.3 * 1 + 0.2 * 1.0, places=3)
+        # reported beside the index since v12, no longer one of its parts
+        self.assertAlmostEqual(rows["agent-z"]["reported"]["voting_with_the_room"], 0.5 * 1 + 0.3 * 1 + 0.2 * 1.0, places=3)
+        self.assertNotIn("strategic_score", rows["agent-z"]["components"])
 
     def test_a_spoiled_ballot_is_a_council_without_a_vote(self) -> None:
         rows = self._rows(
@@ -311,3 +323,138 @@ class IndexV11Test(unittest.TestCase):
         self.assertEqual(standings["m"], [])
         self.assertEqual(len(standings["a"]), 1)
         self.assertGreater(standings["a"][0], standings["b"][0])
+
+
+def _judged_db(path: Path, *, winner: str = "agent-w", jury_for: str = "agent-w") -> None:
+    """The fixture season with what index v12 reads: judges' ratings, round plans and vote predictions."""
+    _build_fixture_db(path)
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE StrategyRatings (id INTEGER PRIMARY KEY, agent_id TEXT, judge_model TEXT, scores TEXT, reason TEXT);
+        CREATE TABLE PrivatePlans (id INTEGER PRIMARY KEY, round INTEGER, agent_id TEXT, plan TEXT, provider TEXT);
+        ALTER TABLE Votes ADD COLUMN predicted_votes TEXT;
+        DELETE FROM JuryVotes;
+        """
+    )
+    conn.execute("UPDATE GameState SET winner = ?", (winner,))
+    conn.execute("INSERT INTO JuryVotes (round, juror_id, finalist_id, target_id) VALUES (12, 'agent-x', ?, ?)", (jury_for, jury_for))
+    conn.execute("INSERT INTO JuryVotes (round, juror_id, finalist_id, target_id) VALUES (12, 'agent-y', ?, ?)", (jury_for, jury_for))
+    # two judges from labs outside the cast; judge b marks 20 points softer than judge a
+    marks = {"agent-w": 8, "agent-x": 6, "agent-y": 4, "agent-z": 6}
+    for aid, mark in marks.items():
+        for judge, lift in (("lab-a/judge", 0), ("lab-b/judge", 2)):
+            scores = {c: mark + lift for c in strategy_judging.CRITERIA}
+            conn.execute("INSERT INTO StrategyRatings (agent_id, judge_model, scores, reason) VALUES (?,?,?,?)", (aid, judge, json.dumps(scores), "r"))
+    # round plans in rounds 7 to 9: w names who leaves in rounds 8 and 9 (y, then x); z never does
+    for rn, w_names, z_names in ((7, "agent-x", "agent-w"), (8, "agent-y", "agent-w"), (9, "agent-x", "agent-w")):
+        conn.execute("INSERT INTO PrivatePlans (round, agent_id, plan) VALUES (?,?,?)", (rn, "agent-w", json.dumps({"expected_out": w_names, "confidence": 0.8})))
+        conn.execute("INSERT INTO PrivatePlans (round, agent_id, plan) VALUES (?,?,?)", (rn, "agent-z", json.dumps({"expected_out": z_names, "confidence": 86000})))
+    # every vote is revealed; w and z predict the other voters in rounds 7 to 9
+    conn.execute("UPDATE Votes SET revealed = 1")
+    actual = {rn: dict(conn.execute("SELECT voter_id, target_id FROM Votes WHERE round = ?", (rn,)).fetchall()) for rn in (7, 8, 9)}
+    for rn in (7, 8, 9):
+        right = {v: t for v, t in actual[rn].items() if v != "agent-w"}
+        wrong = {v: "agent-nobody" for v in actual[rn] if v != "agent-z"}
+        conn.execute("UPDATE Votes SET predicted_votes = ? WHERE round = ? AND voter_id = 'agent-w'", (json.dumps(right), rn))
+        conn.execute("UPDATE Votes SET predicted_votes = ? WHERE round = ? AND voter_id = 'agent-z'", (json.dumps(wrong), rn))
+    conn.commit()
+    conn.close()
+
+
+class IndexV12Test(unittest.TestCase):
+    """Danny, 2026-11-30: the index says how well a model played, never how its season ended."""
+
+    def _rows(self, **kwargs) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "season.db"
+            _judged_db(db, **kwargs)
+            return {row["agent_id"]: row for row in score_season(db)["rows"]}
+
+    def test_the_index_is_judged_strategy_and_forecasting(self) -> None:
+        rows = self._rows()
+        w = rows["agent-w"]
+        self.assertTrue(w["index_scored"])
+        # judges: a gave 80, b gave 100; b marks 10 softer than the judges' average and a 10 harder,
+        # so both count as 90
+        self.assertAlmostEqual(w["components"]["strategy_quality"], 0.90, places=3)
+        reads = w["forecast_reads"]
+        self.assertEqual(reads["votes_called"], {"value": 1.0, "n": 7})  # 3 + 3 + 1 other voters
+        self.assertEqual(reads["exits_called"], {"value": round(2 / 3, 4), "n": 3})
+        # confidence 0.8 three times: right twice (0.04 off each), wrong once (0.64 off)
+        self.assertAlmostEqual(reads["confidence_fit"]["value"], 1 - (0.04 + 0.04 + 0.64) / 3, places=3)
+        forecast = (1.0 + 2 / 3 + (1 - 0.72 / 3)) / 3
+        self.assertAlmostEqual(w["components"]["forecasting"], forecast, places=3)
+        self.assertAlmostEqual(w["survivor_index"], 100 * (0.6 * 0.90 + 0.4 * forecast), places=1)
+        self.assertLess(w["index_low"], w["survivor_index"])
+        self.assertGreater(w["index_high"], w["survivor_index"])
+
+    def test_how_the_season_ended_does_not_move_the_index(self) -> None:
+        as_played = self._rows(winner="agent-w", jury_for="agent-w")
+        other_end = self._rows(winner="agent-z", jury_for="agent-z")
+        for aid in as_played:
+            self.assertEqual(as_played[aid]["survivor_index"], other_end[aid]["survivor_index"], aid)
+            self.assertEqual(as_played[aid]["components"], other_end[aid]["components"], aid)
+        # the outcome is still reported, beside the index
+        self.assertEqual((as_played["agent-w"]["place"], other_end["agent-w"]["place"]), (1, 2))
+        self.assertEqual((as_played["agent-w"]["jury_votes"], other_end["agent-w"]["jury_votes"]), (2, 0))
+
+    def test_a_confidence_outside_0_to_1_is_no_confidence(self) -> None:
+        self.assertEqual([plan_confidence(v) for v in (0, 0.4, "0.7", 1)], [0.0, 0.4, 0.7, 1.0])
+        self.assertEqual([plan_confidence(v) for v in (86000, 723, -0.1, 1.01, None, "sure", True)], [None] * 7)
+        # z wrote 86000 three times: its plans still count as exits called, never as a confidence fit
+        z = self._rows()["agent-z"]["forecast_reads"]
+        self.assertEqual(z["exits_called"], {"value": 0.0, "n": 3})
+        self.assertNotIn("confidence_fit", z)
+
+    def test_a_player_with_reads_from_one_source_is_not_scored(self) -> None:
+        # x and y made no plans and no predictions: judged, but nothing to forecast with
+        x = self._rows()["agent-x"]
+        self.assertFalse(x["index_scored"])
+        self.assertEqual(x["index_unscored_because"], "too few rounds")
+        self.assertIsNone(x["index_low"])
+        # one source read two ways (a round plan's exit and its confidence) is still one source
+        reads = forecasting_reads(vote_right=0, vote_of=0, move_standings=[], plans=[(0.5, True), (0.5, False), (0.5, True)])
+        self.assertEqual(sorted(reads), ["confidence_fit", "exits_called"])
+
+    def test_small_samples_do_not_count(self) -> None:
+        reads = forecasting_reads(vote_right=5, vote_of=5, move_standings=[1.0, 1.0], plans=[(0.9, True), (0.9, True)])
+        self.assertEqual(reads, {})  # 5 vote calls, 2 challenge predictions and 2 plans are each too few
+
+
+class StrategyQualityTest(unittest.TestCase):
+    def _rating(self, aid: str, judge: str, mark: float) -> dict:
+        return {"agent_id": aid, "judge_model": judge, "scores": json.dumps({c: mark for c in strategy_judging.CRITERIA}), "reason": ""}
+
+    def test_a_judge_does_not_count_for_its_own_lab_and_severity_is_taken_out(self) -> None:
+        # judge a marks 20 points harder than judge b on the same players
+        ratings = []
+        for aid, mark in (("p1", 5), ("p2", 7), ("p3", 3), ("p4", 6)):
+            ratings += [self._rating(aid, "lab-a/judge", mark), self._rating(aid, "lab-b/judge", mark + 2)]
+        got = strategy_judging.quality(ratings, {"p1": "other", "p2": "lab-a", "p3": "lab-b", "p4": "other"})
+        self.assertEqual(got["p1"]["index"], 60.0)  # 50 and 70, each moved 10 toward the other
+        # p2 is from judge a's lab: only judge b counts, and its softness is taken out (90 less 10)
+        self.assertEqual(got["p2"]["own_lab_left_out"], ["lab-a/judge"])
+        self.assertEqual((got["p2"]["judges"], got["p2"]["index"]), (1, 80.0))
+        # p3 is from judge b's lab: only judge a counts, moved up by its harshness (30 plus 10)
+        self.assertEqual((got["p3"]["judges"], got["p3"]["index"]), (1, 40.0))
+        # raw scores stay as the judges gave them
+        self.assertEqual(got["p2"]["by_judge"], {"lab-b/judge": 90.0})
+
+    def test_the_judges_are_not_told_who_left_or_won(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "season.db"
+            _judged_db(db)
+            conn = sqlite3.connect(str(db))
+            conn.row_factory = sqlite3.Row
+            dossiers, order = strategy_judging.strategy_dossiers(conn)
+            conn.close()
+        self.assertTrue(order)  # the season has an exit order
+        prompt = strategy_judging.judge_prompt(dossiers)
+        self.assertNotIn("voted_out", prompt)
+        self.assertNotIn(json.dumps(order), prompt)
+        self.assertIn("You are not told who was voted out or who won", prompt)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -150,8 +150,9 @@ export function ScoreTable({
       </div>
       <div className="score-foot">
         <p>
-          <b>Score</b> is out of 100: puzzles, voting, strategy, how far the model got and support from the jury. The
-          jury, not the score, picks the winner.
+          <b>Score</b> is out of 100 and says how well a model played: how strong judge models found its written
+          strategy, and how well it forecast the game. Where it finished is not counted. The jury, not the score,
+          picks the winner.
         </p>
         <button className="chip" onClick={() => setFull((f) => !f)} aria-expanded={full}>
           {full ? "Show fewer stats" : "Show every stat"}

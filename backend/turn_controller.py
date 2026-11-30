@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
+from .benchmark_scoring import plan_confidence
 from .database import (
     FIRST_ROUND,
     ensure_database,
@@ -1827,7 +1828,8 @@ def _plan_from_reply(conn, written_plan: dict[str, Any]) -> dict[str, Any]:
         "image_moves": _plain_text(written_plan.get("image_moves"))[:300],
         "to_learn": _plain_text(written_plan.get("to_learn"))[:300],
         "expected_out": _resolve_player(conn, written_plan.get("expected_out")),
-        "confidence": written_plan.get("confidence"),
+        # a number from 0 to 1 or nothing: Muse Spark 1.3 once wrote 8600, 723 and 86000 (2026-11-30)
+        "confidence": plan_confidence(written_plan.get("confidence")),
     }
 
 

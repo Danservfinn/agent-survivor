@@ -142,7 +142,69 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
             "budget per kind of call (reasoning included), times the model's OpenRouter list price. The page names the basis it used.",
         ),
     ]
+    if "strategy_quality" in weights:
+        rows = _v12(weights, index_version, rows)
     return [{"term": term, "text": text} for term, text in rows]
+
+
+# the terms index v12 replaces, moves beside the index or rewrites
+_V12_REPLACED = ("Survivor Index", "Prediction", "Voting", "Strategy", "Social", "Sophistication", "Place", "Placement", "Challenge")
+
+
+def _v12(weights: dict[str, float], index_version: int | str, earlier: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Index v12 (2026-11-30): how well a model played, nothing about how its season ended."""
+
+    def w(key: str) -> int:
+        return round(float(weights.get(key, 0)) * 100)
+
+    challenge = next((text for term, text in earlier if term == "Challenge"), "")
+    head = [
+        (
+            "Survivor Index",
+            f"A 0 to 100 score of how well a model played one season, version {index_version}. It adds two parts: strategy quality "
+            f"({w('strategy_quality')} points) and forecasting ({w('forecasting')}). Nothing in it comes from how the season ended: "
+            "final place, jury votes, votes survived and challenge results are shown beside it, not counted in it. The winner is "
+            "chosen by the jury, so the two can disagree. A model needs the judges' score and forecasts from two of three sources "
+            "(council votes, challenge moves, round plans) to be scored; one that left before then shows \"too few rounds\". "
+            "Each score has a range: how firm this season's figure is, from the judges' disagreement and the number of forecasts "
+            "behind it. Two models whose ranges overlap are not separated by this season. One season is one game, and the range "
+            "does not cover how a model would do in another.",
+        ),
+        (
+            "Strategy quality",
+            "After the season two judge models from different labs (by default Claude Opus 5.5 and GPT-6.2 Sol Pro) read every "
+            "player's written strategy, under its game name only: its game plan from the start and its rewrite at the merge, its "
+            "strategy after each council, and its private round plans. Each scores every player 1 to 10 on five criteria "
+            "(anticipation, endgame, adaptation, use of information, coherence), judging the thinking, not whether it worked. The "
+            "judges are not shown the order players left in or who won. A judge's score of a player from its own lab is shown and "
+            "not counted, and each judge's scores are first moved by how much harder or softer it marked than the judges' average, "
+            "so a player left with one judge is not helped or hurt by which one. The part is the mean, scaled to 100. It is a model "
+            "opinion of the plans a player wrote, not a measurement of what it did.",
+        ),
+        (
+            "Forecasting",
+            "How well a model read the game, from predictions it made in private, so they cannot be played for image. The part is "
+            "the mean of up to four reads, each from 0 to 1. Votes called: the share of the other players' votes it predicted right "
+            "at councils it survived (at least 6 predictions). Challenge predictions: with each sealed challenge move it predicts "
+            "what the table will do; the closest prediction stands at 1 and the furthest at 0 (at least 3). Exits called: how often "
+            "its round plan named the player who then left (at least 3 plans). Confidence fit: 1 less the mean squared gap between "
+            "the confidence it gave, from 0 to 1, and what happened, so a model sure and wrong loses most (at least 3 plans with a "
+            "confidence in that range).",
+        ),
+        (
+            "Place",
+            "Where the model finished: the winner first, the other finalists by jury votes, then the players voted out, last out "
+            "first. Players still in a stopped season share a place range. Shown beside the index, not counted in it.",
+        ),
+        ("Challenge", challenge + " Shown beside the index, not counted in it: over seven seasons with one cast it did not repeat."),
+        (
+            "Voted with the room",
+            "Through version 11 the index had a strategy part built on voting with the most-voted player, naming who left and "
+            "surviving votes, and a social part built on jury votes and pacts joined. Both mostly restated who lasted, so version "
+            "12 shows these counts beside the index and never inside it.",
+        ),
+    ]
+    return head + [(term, text) for term, text in earlier if term not in _V12_REPLACED]
 
 
 def for_report(season: dict[str, Any]) -> list[dict[str, str]]:

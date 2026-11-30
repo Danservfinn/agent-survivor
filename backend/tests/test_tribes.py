@@ -408,9 +408,10 @@ class SeasonTest(unittest.TestCase):
         self.assertGreater(scored, 3)
         db = self.conn.execute("PRAGMA database_list").fetchone()[2]
         report = score_season(db)
-        self.assertEqual(sorted(report["weights"]), ["challenge_standing", "prediction", "social", "strategic_score"])
+        self.assertEqual(sorted(report["weights"]), ["forecasting", "strategy_quality"])  # index v12
         for row in report["rows"]:
-            self.assertTrue(0.0 <= row["components"]["prediction"] <= 1.0)
+            self.assertTrue(0.0 <= row["reported"]["prediction"] <= 1.0)
+            self.assertTrue(0.0 <= row["components"]["forecasting"] <= 1.0)
             # since rules v40 a player out before any game that asks for a prediction (the word games and
             # the vault ask for none) is scored on its vote predictions alone
             self.assertEqual(row["move_prediction_standing"] is None, row["move_predictions"] == 0)
@@ -454,7 +455,7 @@ class SeasonTest(unittest.TestCase):
     def test_the_index_counts_only_councils_a_players_tribe_sat_at(self) -> None:
         from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, score_season
 
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 11)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 12)
         db = self.conn.execute("PRAGMA database_list").fetchone()[2]
         rows = {row["agent_id"]: row for row in score_season(db)["rows"]}
         spared = 0

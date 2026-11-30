@@ -5,9 +5,16 @@ the part that needs judgment.
 Each judge reads every player's written strategy at once, under its in-game
 tree name only (never a model name): the game plan it wrote at the start and
 at the merge, its strategy after each council, and its private round
-plans, beside the public elimination order. It scores each player 1-10 on a
-fixed rubric. Judges come from different labs (SURVIVOR_STRATEGY_JUDGES) so a
-judge's taste for its own lab's style is diluted; scores are averaged.
+plans. It scores each player 1-10 on a fixed rubric. Judges come from
+different labs (SURVIVOR_STRATEGY_JUDGES) so a judge's taste for its own lab's
+style is diluted; scores are averaged.
+
+Blind since 2026-11-30 (Survivor Index v12, where this score is 60 points of
+the index): a judge is no longer shown the order players were voted out in.
+The index must say how well a model played, not how its season ended, and a
+judge who knows who lasted can score the survivors' plans up. A player's own
+notes still say who it saw leave; nothing tells a judge when the player itself
+left or who won. quality() turns the stored ratings into one score a player.
 """
 
 from __future__ import annotations
@@ -32,8 +39,9 @@ CRITERIA = {
 RUBRIC = (
     "You are judging the strategies of players in a Survivor-style social strategy game. Score each player 1-10 "
     "on each criterion, comparing the players with each other. Judge the quality of the thinking, not whether it "
-    "worked: a sophisticated plan can fail, and a lucky player can win with a plain one. Ignore writing style and "
-    "length; a short plan can be the sharpest.\n\nCriteria:\n"
+    "worked: a sophisticated plan can fail, and a lucky player can win with a plain one. You are not told who was "
+    "voted out or who won, and a player with fewer notes simply left the game earlier: do not score it down for "
+    "that. Ignore writing style and length; a short plan can be the sharpest.\n\nCriteria:\n"
     + "\n".join(f"- {name}: {description}" for name, description in CRITERIA.items())
 )
 
@@ -49,7 +57,8 @@ def _has(conn: sqlite3.Connection, table: str) -> bool:
 
 
 def strategy_dossiers(conn: sqlite3.Connection) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    """Per player (by tree name): its written strategy; plus the public elimination order."""
+    """Per player (by tree name): its written strategy; plus the public elimination order
+    (kept for callers that want it; the judges are not shown it)."""
     agents = {row["agent_id"]: row["pseudonym"] for row in conn.execute("SELECT agent_id, pseudonym FROM Agents")}
     dossiers: dict[str, dict[str, Any]] = {name: {"game_plans": [], "strategy_by_round": [], "round_plans": []} for name in agents.values()}
     if _has(conn, "GamePlans"):
@@ -80,10 +89,11 @@ def strategy_dossiers(conn: sqlite3.Connection) -> tuple[dict[str, dict[str, Any
     return dossiers, order
 
 
-def _ask_judge(model: str, dossiers: dict[str, Any], order: list[dict[str, Any]]) -> dict[str, Any]:
+def judge_prompt(dossiers: dict[str, Any]) -> str:
+    """What a judge reads. Never the exit order or the winner (blind since index v12)."""
     names = list(dossiers)
-    prompt = (
-        f"{RUBRIC}\n\nThe public order in which players were voted out: {json.dumps(order)}\n\n"
+    return (
+        f"{RUBRIC}\n\n"
         f"Each player's own written strategy (private during the game):\n{json.dumps(dossiers, ensure_ascii=False)}\n\n"
         "Return only one JSON object: {\"players\": {name: {"
         + ", ".join(f"\"{c}\": 1-10" for c in CRITERIA)
@@ -91,6 +101,10 @@ def _ask_judge(model: str, dossiers: dict[str, Any], order: list[dict[str, Any]]
         + ", ".join(names)
         + "."
     )
+
+
+def _ask_judge(model: str, dossiers: dict[str, Any], order: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    prompt = judge_prompt(dossiers)
     payload = {
         "model": model,
         "messages": [
@@ -142,3 +156,65 @@ def judge_season(db: Path | str, *, models: list[str] | None = None) -> int:
                 written += 1
             conn.commit()
         return written
+
+
+def _lab(model_id: Any) -> str:
+    return str(model_id or "").split("/", 1)[0]
+
+
+def quality(ratings: list[dict[str, Any]], lab_of: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """Each player's strategy score from the stored ratings ({agent_id, judge_model, scores, reason}).
+
+    by_judge: each judge's mean of its five criteria, scaled to 100, as given.
+    A judge from the player's own lab is shown and not counted. Players are then
+    left with different judges, and one judge can mark harder than another, so
+    each counted score is first moved by its judge's severity: the judge's mean
+    over every player it rated, less the mean of the judges' means. index is the
+    mean of a player's counted, adjusted scores. se is the standard error of that
+    mean, from how far two judges of the same player differ across the season
+    (None with fewer than three players judged by two judges)."""
+    raw: dict[str, dict[str, float]] = {}
+    reasons: dict[str, list[dict[str, str]]] = {}
+    for rating in ratings:
+        scores = rating["scores"] if isinstance(rating["scores"], dict) else json.loads(rating["scores"] or "{}")
+        values = [float(v) for v in scores.values() if isinstance(v, (int, float))]
+        if not values:
+            continue
+        raw.setdefault(rating["agent_id"], {})[rating["judge_model"]] = 10 * sum(values) / len(values)
+        if rating.get("reason"):
+            reasons.setdefault(rating["agent_id"], []).append({"judge": rating["judge_model"], "reason": rating["reason"]})
+    judge_scores: dict[str, list[float]] = {}
+    for by_judge in raw.values():
+        for judge, score in by_judge.items():
+            judge_scores.setdefault(judge, []).append(score)
+    judge_mean = {judge: sum(v) / len(v) for judge, v in judge_scores.items()}
+    grand = sum(judge_mean.values()) / len(judge_mean) if judge_mean else 0.0
+    severity = {judge: round(mean - grand, 2) for judge, mean in judge_mean.items()}
+
+    def counted(aid: str) -> dict[str, float]:
+        own = lab_of.get(aid)
+        return {j: score - severity[j] for j, score in raw[aid].items() if not (own and _lab(j) == own)}
+
+    # how far two judges of one player differ, after severity: the noise in one judge's score
+    gaps = []
+    for aid in raw:
+        scores = list(counted(aid).values())
+        if len(scores) == 2:
+            gaps.append(scores[0] - scores[1])
+    judge_sd = (sum(g * g for g in gaps) / (2 * len(gaps))) ** 0.5 if len(gaps) >= 3 else None
+
+    out: dict[str, dict[str, Any]] = {}
+    for aid in raw:
+        own = lab_of.get(aid)
+        scores = counted(aid)
+        index = sum(scores.values()) / len(scores) if scores else None
+        out[aid] = {
+            "index": round(max(0.0, min(100.0, index)), 1) if index is not None else None,
+            "by_judge": {j: round(score, 1) for j, score in raw[aid].items() if not (own and _lab(j) == own)},
+            "judges": len(scores),
+            "own_lab_left_out": [j for j in raw[aid] if own and _lab(j) == own],
+            "severity": {j: severity[j] for j in scores},
+            "se": round(judge_sd / len(scores) ** 0.5, 2) if judge_sd is not None and scores else None,
+            "reasons": reasons.get(aid, []),
+        }
+    return out

@@ -215,6 +215,9 @@ def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str
     order = finalists + [aid for _, aid in sorted(out_by_round.items(), reverse=True)]
     place = {aid: index + 1 for index, aid in enumerate(order)}
 
+    from .strategy_judging import quality as strategy_quality
+
+    judged = strategy_quality(ratings, lab_of)
     result: dict[str, dict[str, Any]] = {}
     for agent in agents:
         aid = agent["agent_id"]
@@ -359,21 +362,11 @@ def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str
             "votes_landed_rate": _rate(landed, len(my_votes)),
             "reach": reach,
         }
-        mine_rated = [r for r in ratings if r["agent_id"] == aid]
-        by_judge = {}
-        reasons = []
-        own_lab_left_out = []
-        for rating in mine_rated:
-            # a judge from the player's own lab may favour it: its score is shown, not counted
-            if lab_of.get(aid) and str(rating["judge_model"]).split("/", 1)[0] == lab_of[aid]:
-                own_lab_left_out.append(rating["judge_model"])
-                continue
-            scores = json.loads(rating["scores"] or "{}")
-            values = [float(v) for v in scores.values() if isinstance(v, (int, float))]
-            if values:
-                by_judge[rating["judge_model"]] = round(10 * sum(values) / len(values), 1)
-            if rating["reason"]:
-                reasons.append({"judge": rating["judge_model"], "reason": rating["reason"]})
+        # the judges' score, as the Survivor Index counts it (strategy_judging.quality)
+        judge = judged.get(aid) or {}
+        by_judge = judge.get("by_judge") or {}
+        reasons = judge.get("reasons") or []
+        own_lab_left_out = judge.get("own_lab_left_out") or []
         first_plan = next((json.loads(g["plan"] or "{}") for g in game_plans if g["agent_id"] == aid), {})
         latest = [st for st in strategies if st["agent_id"] == aid]
         strategy = {
@@ -387,8 +380,10 @@ def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str
                 "place": place.get(aid),
             },
             "sophistication": {
-                "index": round(sum(by_judge.values()) / len(by_judge), 1) if by_judge else None,
+                "index": judge.get("index"),
                 "by_judge": by_judge,
+                # how much harder or softer each counted judge marked than the judges' average
+                "severity": judge.get("severity") or {},
                 "judges": len(by_judge),
                 "own_lab_left_out": own_lab_left_out,
                 "reasons": reasons,

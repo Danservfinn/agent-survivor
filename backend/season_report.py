@@ -29,7 +29,7 @@ from typing import Any
 from .season_character import build_character
 from .council_record import councils as council_records, tally_text
 from . import glossary, live_cost, prompt_log, report_facts, rules_changelog, scene_art, season_story, season_video
-from .benchmark_scoring import LADDER_RUNGS, SURVIVOR_INDEX_VERSION, WEIGHTS, score_season
+from .benchmark_scoring import LADDER_RUNGS, SURVIVOR_INDEX_VERSION, WEIGHTS, plan_confidence, score_season
 
 REPORT_VERSION = 1
 TEMPLATE_PATH = Path(__file__).resolve().parent / "report_template.html"
@@ -91,6 +91,9 @@ COMPONENT_LABELS = {
     "strategic_score": "Strategy",
     "placement": "Placement",
     "social": "Social",
+    # index v12
+    "strategy_quality": "Strategy quality",
+    "forecasting": "Forecasting",
 }
 
 # story event kinds that are one contestant model call each, and the token budget they use
@@ -514,7 +517,8 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
                 {
                     "agent_id": plan["agent_id"],
                     "expected_out_id": expected if expected in names else None,
-                    "confidence": body.get("confidence") if isinstance(body.get("confidence"), (int, float)) else None,
+                    # a number from 0 to 1 or nothing (seasons before index v12 stored whatever was written)
+                    "confidence": plan_confidence(body.get("confidence")),
                     "called_it": bool(expected and eliminated_id and expected == eliminated_id),
                     "plan": _clean(body.get("talk_plan") or body.get("threats") or "", 400),
                 }
@@ -768,7 +772,17 @@ def _build_models(
                 # D3 (2026-11-29): under MIN_COUNCILS_TO_SCORE councils the index rests on one or two
                 # calls, so the page shows "too few rounds to score" (the number stays in the data)
                 "councils_attended": row.get("councils_attended"),
-                "index_scored": row.get("councils_attended") is None or row["councils_attended"] >= MIN_COUNCILS_TO_SCORE,
+                # index v12 says itself whether a player has enough behind it (the judges' score and
+                # reads from two sources); earlier versions: at least MIN_COUNCILS_TO_SCORE councils
+                "index_scored": row["index_scored"] if "index_scored" in row
+                else row.get("councils_attended") is None or row["councils_attended"] >= MIN_COUNCILS_TO_SCORE,
+                "index_unscored_because": row.get("index_unscored_because"),
+                # how firm this season's score is: 1.96 standard errors either side
+                "index_low": row.get("index_low"),
+                "index_high": row.get("index_high"),
+                "strategy_judges": row.get("strategy_judges"),
+                "forecast_reads": row.get("forecast_reads"),
+                "reported": row.get("reported"),
                 "components": components,
                 "points": {key: round(WEIGHTS[key] * components.get(key, 0.0) * 100, 2) for key in WEIGHTS},
                 "challenge_correct": row["challenge_correct"],
@@ -876,7 +890,15 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
     text = f"{top[0]['model']} has the highest Survivor Index this season ({top[0]['survivor_index']:.1f})"
     if len(top) > 1:
         text += ", then " + _join([f"{m['model']} ({m['survivor_index']:.1f})" for m in top[1:]])
-    text += ". One game: the order says what happened, not which model is better."
+    text += "."
+    # index v12: every score has a range; say whether the leader's clears the next one's
+    if len(top) > 1 and top[0].get("index_low") is not None and top[1].get("index_high") is not None:
+        text += (
+            f" Its range ({top[0]['index_low']:.0f} to {top[0]['index_high']:.0f}) clears {top[1]['model']}'s."
+            if top[0]["index_low"] > top[1]["index_high"]
+            else f" Its range ({top[0]['index_low']:.0f} to {top[0]['index_high']:.0f}) overlaps {top[1]['model']}'s, so this season does not separate them."
+        )
+    text += " One game: the order says what happened, not which model is better."
     if winner and winner["rank"] != 1:
         text += f" The jury's winner is #{winner['rank']} on the index."
     cards.append({"label": "Survivor Index", "text": text, "models": [m["agent_id"] for m in top]})
