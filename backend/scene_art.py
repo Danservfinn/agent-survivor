@@ -435,9 +435,11 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
         scene.update(
             caption=f"Round {rn}: each tribe hid a mole, told to make its own side lose. {tribes.get('losing_tribe') or 'One tribe'} lost, and "
                     f"{mole['named_by']} of {_name(report, left)}'s {mole['tribemates']} tribemates named it as their mole." + _vote_line(report, rnd),
-            agents=[left] + voters, logo_agents=[left],
-            prompt=f"Dusk at a tribe's camp on the beach. Four agents stand in a half circle and point accusingly at {_agent(report, left)}, "
-                   f"who stands alone by the fire with empty hands. The other tribe watches from far down the beach.")
+            agents=[left] + list(mole.get("namers") or []), logo_agents=[left],
+            prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
+                   "sunglasses and an earpiece. Any agent not described below wears a plain badge in his tie colour with no logo. "f"Dusk at a tribe's camp on the beach. Exactly {len(mole.get('namers') or [])} agents point accusingly at {_agent(report, left)}, "
+                   f"who stands alone by the fire with empty hands. The {len(mole.get('namers') or [])} accusers are: "
+                   f"{'; '.join(_agent(report, a) for a in mole.get('namers') or [])}. The other tribe watches from far down the beach.")
     elif kind == "tribe_battlefields" and ch.get("member_splits"):
         win, lose = tribes.get("winning_tribe"), tribes.get("losing_tribe")
         same = len({tuple(v) for v in (ch["member_splits"].get(win) or {}).values()}) == 1
@@ -458,7 +460,8 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
                     + _vote_line(report, rnd)
                     + (" Then the tribes merged." if any(a.get("kind") == "merge" for a in tribes.get("after") or []) else ""),
             agents=[giver, left], logo_agents=[giver, left],
-            prompt=f"Beside a jungle trail, {_agent(report, giver)} leans in and whispers a single word to its tribemates, who light up in "
+            prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
+                   "sunglasses and an earpiece. Any agent not described below wears a plain badge in his tie colour with no logo. "f"Beside a jungle trail, {_agent(report, giver)} leans in and whispers a single word to its tribemates, who light up in "
                    f"recognition; behind them a large carved wooden {best.get('word')} statue stands among the ferns. Off to one side, "
                    f"{_agent(report, left)} stands with the other tribe, looking lost.")
     elif kind in ("lowest_unique", "tribe_lowest_unique") and ch.get("picks"):
@@ -481,8 +484,11 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             caption=f"Round {rn}, battlefields, one against one: each player split 12 points over three fields against each opponent in turn. "
                     f"{_name(report, imm)} won the most matches and immunity." + _vote_line(report, rnd),
             agents=[imm, left], logo_agents=[imm, left],
-            prompt=f"Tribal council by torchlight. {_agent(report, imm).capitalize()}, a carved immunity necklace over his tie, drops a "
-                   f"parchment ballot into the wooden urn and looks across the fire at {_agent(report, left)}, who wears the same tie colour.")
+            prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
+                   "sunglasses and an earpiece. Any agent not described below wears a plain badge in his tie colour with no logo. "f"Tribal council by torchlight with exactly {len(voters) + 1} agents in the circle and no one else. {_agent(report, imm).capitalize()}, "
+                   f"a carved immunity necklace over his tie, drops a parchment ballot into the wooden urn and looks across the fire at "
+                   f"{_agent(report, left)}, who wears the same tie colour. The others watching: "
+                   f"{'; '.join(_agent(report, a) for a in voters if a != imm)}.")
     else:
         scene.update(
             caption=f"Round {rn}." + (f" {_name(report, imm)} won immunity." if imm else "") + _vote_line(report, rnd),

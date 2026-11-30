@@ -408,6 +408,7 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
                 {
                     "model": names.get(aid, aid), "agent_id": aid, "round": row["round"], "tribe": tribe, "caught": bool((mole.get("caught") or {}).get(tribe)),
                     "named_by": sum(1 for named in (mole["namings"].get(tribe) or {}).values() if named == aid),
+                    "namers": sorted(v for v, named in (mole["namings"].get(tribe) or {}).items() if named == aid),
                     "tribemates": len(mole["namings"].get(tribe) or {}) - 1,
                     "points": next((int(str(b["result"]).split()[0]) for b in board if b["agent_id"] == aid and str(b.get("result", ""))[:1].isdigit()), None),
                 }
