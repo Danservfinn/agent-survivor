@@ -28,7 +28,7 @@ from typing import Any
 
 from .season_character import build_character
 from .council_record import councils as council_records, tally_text
-from . import glossary, live_cost, prompt_log, report_facts, rules_changelog, season_story, season_video
+from . import glossary, live_cost, prompt_log, report_facts, rules_changelog, scene_art, season_story, season_video
 from .benchmark_scoring import LADDER_RUNGS, SURVIVOR_INDEX_VERSION, WEIGHTS, score_season
 
 REPORT_VERSION = 1
@@ -1169,6 +1169,11 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "game_guide": glossary.game_guide(rules, len(data["agents"])),
         # R2: a rescored season keeps the index it was first published with, in the download
         "earlier_index": _earlier_index(season_dir),
+        # illustrations of key scenes, when an operator has painted them (scripts/build_scene_art.py)
+        "scenes": [
+            {k: sc.get(k) for k in ("id", "title", "caption", "file", "model")}
+            for sc in scene_art.load(season_dir)
+        ],
         # every season stands alone: no figures pooled from other seasons (they live on /history)
         "entry_view": entry_view,
     }

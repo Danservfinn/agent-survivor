@@ -33,7 +33,7 @@ LETTERS_DIR = Path(__file__).resolve().parent / "letters"
 # A line `{{embed: <part>}}` (or `{{embed: players <model>, <model>}}`) places that part
 # of the report under the letter's text at that point: the letter is the report, and
 # each section carries the record that backs it. Parts not placed follow, as "The record".
-EMBEDS = ("leaderboard", "moments", "players", "finale", "rounds", "insights", "character", "profiles", "method", "chart")
+EMBEDS = ("leaderboard", "moments", "players", "finale", "rounds", "insights", "character", "profiles", "method", "chart", "scene")
 # `{{embed: chart <name>}}` places one chart of the Insights block (remediation D1)
 CHARTS = ("index-parts", "profile", "index-cost", "cost", "challenges", "blocs")
 _EMBED = re.compile(r"^\{\{\s*embed:\s*([a-z]+)\s*(.*?)\s*\}\}$")
@@ -90,6 +90,10 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
             flush()
             if embed.group(1) == "chart":
                 blocks.append({"type": "embed", "name": "chart", "chart": embed.group(2).strip(), "models": []})
+                continue
+            if embed.group(1) == "scene":
+                # an illustration of a key scene, shown inline where the marker stands (backend/scene_art.py)
+                blocks.append({"type": "scene", "scene": embed.group(2).strip()})
                 continue
             models = [m.strip() for m in embed.group(2).split(",") if m.strip()]
             blocks.append({"type": "embed", "name": embed.group(1), "models": models})
@@ -222,6 +226,12 @@ def check(markdown: str, facts: dict[str, Any], season_dir: Path | str, names: l
         if embed.group(1) == "chart":
             if embed.group(2).strip() not in CHARTS:
                 problems.append(f"the report has no chart named {embed.group(2).strip()!r} ({', '.join(CHARTS)})")
+            continue
+        if embed.group(1) == "scene":
+            from .scene_art import SCENE_IDS
+
+            if embed.group(2).strip() not in SCENE_IDS:
+                problems.append(f"there is no scene named {embed.group(2).strip()!r} ({', '.join(SCENE_IDS)})")
             continue
         for model in (m.strip() for m in embed.group(2).split(",") if m.strip()):
             if embed.group(1) != "players":

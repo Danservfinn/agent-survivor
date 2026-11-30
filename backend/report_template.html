@@ -98,6 +98,11 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 .placed-fold[open] > summary { margin-bottom: 14px; }
 .placed-body { min-width: 0; }
 .hero-letter { margin: 18px 0 6px; }
+figure.scene { margin: 6px 0 22px; }
+figure.scene img { display: block; width: 100%; height: auto; border-radius: 10px; background: var(--surface-2); }
+figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
+.scene-cap { color: var(--ink); }
+.scene-note { color: var(--faint); }
 .hero-letter p:last-child { margin-bottom: 0; }
 .replay { font-weight: 600; white-space: nowrap; }
 .guide-sec { padding-top: 8px; }
@@ -711,8 +716,18 @@ function hero() {
 function letterSpans(list) {
   return list.map(function (x) { return x.href ? h("a", { href: x.href, text: x.text }) : x.bold ? h("strong", { text: x.text }) : x.text; });
 }
+/* an illustration of a key scene: painted by an image model, captioned from the record */
+function sceneFigure(id) {
+  var sc = (D.scenes || []).filter(function (x) { return x.id === id; })[0];
+  if (!sc || !SHARE) return null;
+  return h("figure", { class: "scene", id: "scene-" + sc.id },
+    h("img", { src: SHARE + sc.file + IMGV, alt: "Illustration: " + sc.caption, loading: "lazy", width: "1400", height: "788" }),
+    h("figcaption", null, h("span", { class: "scene-cap", text: sc.caption }),
+      h("span", { class: "scene-note", text: " Illustration by an image model" + (sc.model ? " (" + sc.model.split("/").pop() + ")" : "") + ": the scene is from the record; the picture is not." })));
+}
 function letterBlocks(blocks) {
   return blocks.map(function (b) {
+    if (b.type === "scene") return sceneFigure(b.scene);
     return b.type === "ul" ? h("ul", null, b.items.map(function (item) { return h("li", null, letterSpans(item)); })) : h("p", null, letterSpans(b.spans));
   });
 }
