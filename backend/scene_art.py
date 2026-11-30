@@ -280,7 +280,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "agents": [a for a in [tm.get("agent_id")] + table if a],
             # with four or more logos in one picture the model swaps them: only the scene's subject carries one
             "logo_agents": [tm.get("agent_id")],
-            "prompt": f"A rough bamboo table on the beach at sunset. {_agent(report, tm.get('agent_id')).capitalize()} sweeps a pile of glowing "
+            "prompt": f"Every agent at the table, seated or standing, wears his full black suit jacket, white shirt, tie and solid black "
+                      f"sunglasses. A rough bamboo table on the beach at sunset. {_agent(report, tm.get('agent_id')).capitalize()} sweeps a pile of glowing "
                       f"seashell tokens toward itself, while the other agents sit with open, empty hands held out across the table"
                       + (f": {'; '.join(_agent(report, a) for a in table)}." if table else "."),
         })
@@ -300,7 +301,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "colours": _key(report, [f.get("chooser_id"), f.get("taken_id"), winner, f["loser_id"]]),
             "agents": [a for a in [f.get("chooser_id"), f.get("taken_id"), winner, f["loser_id"]] if a],
             "logo_agents": [a for a in [winner, f["loser_id"]] if a],
-            "prompt": f"A beach at night lit by tiki torches. {_agent(report, f.get('chooser_id')).capitalize()}, a carved immunity necklace over its "
+            "prompt": f"Exactly four agents in the picture and no one else. A beach at night lit by tiki torches. {_agent(report, f.get('chooser_id')).capitalize()}, a carved immunity necklace over its "
                       f"tie, stands to one side beside {_agent(report, f.get('taken_id'))}. In front of them {_agent(report, winner)} and "
                       f"{_agent(report, f['loser_id'])} kneel in the sand at two small fires; the first fire roars high, the second gutters out in smoke.",
         })
