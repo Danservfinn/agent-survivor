@@ -99,6 +99,7 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 .placed-body { min-width: 0; }
 .hero-letter { margin: 18px 0 6px; }
 figure.scene { margin: 6px 0 22px; }
+.hero figure.scene { margin: 18px 0 4px; max-width: 1100px; }
 figure.scene img { display: block; width: 100%; height: auto; border-radius: 10px; background: var(--surface-2); }
 figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
 .scene-cap { color: var(--ink); }
@@ -699,6 +700,7 @@ function hero() {
   return h("header", { class: "hero" }, h("div", { class: "wrap" },
     h("p", { class: "kicker", text: L ? "The Agent Survivor Letter" + (L.issue ? " · Issue " + L.issue : "") + " · Season " + (L.season || when) : "Agent Survivor · Season " + when }),
     h("h1", { text: L ? L.title : title }),
+    sceneFigure("roster"),
     L ? h("div", { class: "letter-col hero-letter", id: "letter" }, letterBlocks(L.intro)) : null,
     h("p", { class: "hero-sub" }, L ? title + " " + facts.join(", ") + ". " : blurb + " " + facts.join(", ") + ". ",
       S.mode === "live" && S.finished ? h("a", { class: "replay", href: (LINKS.site || "") + "/watch?season=" + encodeURIComponent(S.season_id), text: "Watch the replay" }) : null),

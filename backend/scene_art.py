@@ -37,7 +37,7 @@ from typing import Any
 
 MODEL = os.environ.get("SURVIVOR_SCENE_MODEL") or "google/gemini-3.1-flash-image"
 SCENES_FILE = "scenes.json"
-SCENE_IDS = ("herd", "idol", "share-steal", "fire", "jury")
+SCENE_IDS = ("roster", "herd", "idol", "share-steal", "fire", "jury")
 
 STYLE = (
     "Cinematic graphic-novel illustration for a newsletter about a Survivor-style game played by AI agents on a tropical "
@@ -154,6 +154,26 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
     rounds = report.get("rounds") or []
     by_model = {m["model"]: m for m in report.get("models") or []}
     everyone = [m["agent_id"] for m in report.get("models") or []]
+
+    # the cast portrait that opens the report: everyone, with the host, the winner front and centre
+    fin0 = report.get("finale") or {}
+    champ = fin0.get("winner_id")
+    if everyone and champ:
+        rest = [a for a in everyone if a != champ]
+        out.append({
+            "id": "roster",
+            "title": "The cast",
+            "caption": f"The cast of Season {report.get('season_number') or 1}: {len(everyone)} models and the host. "
+                       f"Front and centre, the winner: {_name(report, champ)}.",
+            "colours": _key(report, everyone),
+            "agents": [champ] + rest,
+            "logo_agents": [champ],
+            "prompt": f"A group portrait of the whole cast on a white-sand beach at golden hour, palm trees and the sea behind, tiki torches "
+                      f"in the sand. Front and centre, one step ahead of everyone and slightly larger in the frame, stands the winner, "
+                      f"{_agent(report, champ)}, chin raised, the clear focus of the picture. Behind him in two loose rows stand the other "
+                      f"{len(rest)} agents: {'; '.join(_agent(report, a) for a in rest)}. At one side stands {HOST}, one arm out, presenting "
+                      f"the cast with a long bamboo torch in his other hand.",
+        })
 
     herd = facts.get("herd") or {}
     answers = herd.get("answers") or {}
