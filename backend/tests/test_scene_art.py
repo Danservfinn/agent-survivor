@@ -82,7 +82,7 @@ class LogoReferenceTest(unittest.TestCase):
             images, text = scene_art._references(report, ["a", "b", "c"])
         self.assertEqual(images, [b"png"])
         self.assertIn("reference image 1 is the logo for the agent in the emerald green tie", text)
-        self.assertIn("plain pin", text)
+        self.assertIn("plain badge", text)
         payload = scene_art._payload("hi", images)
         self.assertEqual(payload["messages"][0]["content"][1]["type"], "image_url")
 
