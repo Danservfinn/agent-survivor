@@ -468,7 +468,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
                    "sunglasses and an earpiece, jacket closed. A lab logo appears only on the agents named below as wearing it, never on anyone else. Any agent not described "
                    "below wears a plain badge in his tie colour with no logo. "f"Dusk at a tribe's camp on the beach. Exactly {len(mole.get('namers') or [])} agents point accusingly at {_agent(report, left)}, "
                    f"who stands alone by the fire with empty hands. The {len(mole.get('namers') or [])} accusers are: "
-                   f"{'; '.join(_agent(report, a) for a in mole.get('namers') or [])}. The other tribe watches from far down the beach.")
+                   f"{'; '.join(_agent(report, a) for a in mole.get('namers') or [])}. The other tribe, agents in black suits and sunglasses, watches from far down the beach; there are no other people.")
     elif kind == "tribe_battlefields" and ch.get("member_splits"):
         win, lose = tribes.get("winning_tribe"), tribes.get("losing_tribe")
         same = len({tuple(v) for v in (ch["member_splits"].get(win) or {}).values()}) == 1
@@ -478,7 +478,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
                     + f"{win} won {(ch.get('fields_won') or {}).get(win)} fields to {(ch.get('fields_won') or {}).get(lose)}." + _vote_line(report, rnd),
             depicts=f"The two tribes pile stones on three hills: {win} lays identical piles in unison, while {lose}, {_short(report, left)} among them, spreads its stones unevenly.",
             agents=[left] if left else [], logo_agents=[left] if left else [],
-            prompt=f"Two tribes face each other across a large sand-table map of three hills, each marked with a small bamboo flag. The tribe "
+            prompt=f"Every agent wears solid black sunglasses and a black suit, bandana or not. Two tribes face each other across a large sand-table map of three hills, each marked with a small bamboo flag. The tribe "
                    f"with orange bandanas pushes identical piles of stones onto two of the hills in perfect unison; the blue-bandana tribe "
                    f"spreads its stones unevenly, and among them stands {_agent(report, left)}, frowning.")
     elif kind == "tribe_contact":
@@ -518,7 +518,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             caption=f"Round {rn}, battlefields, one against one: each player split 12 points over three fields against each opponent in turn. "
                     f"{_name(report, imm)} won the most matches and immunity." + _vote_line(report, rnd),
             depicts=f"At council, {_short(report, imm)}, in the immunity necklace, casts its vote and looks across the fire at {_short(report, left)}, the player voted out.",
-            agents=[imm, left], logo_agents=[imm, left],
+            agents=[imm, left] + [a for a in voters if a not in (imm, left)], logo_agents=[imm, left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
                    "sunglasses and an earpiece, jacket closed. A lab logo appears only on the agents named below as wearing it, never on anyone else. Any agent not described "
                    "below wears a plain badge in his tie colour with no logo. "f"Tribal council by torchlight with exactly {len(voters) + 1} agents in the circle and no one else. {_agent(report, imm).capitalize()}, "
