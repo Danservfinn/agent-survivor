@@ -290,7 +290,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "prompt": f"Every agent, every juror included, in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black sunglasses and an earpiece; only the tie colours differ. Final tribal council by torchlight. Behind the voting urn stands {HOST}, presiding. {len(tally)} finalist agents, in black suits and black sunglasses like every agent, stand side by side, {_agent(report, win)} in the middle"
                       + "".join(f", {_agent(report, a)}" for a in others)
                       + f". A line of {votes} jury agents files past a single wooden voting urn in front of them, each dropping in one folded "
-                      f"parchment, while the agent in the middle raises its chin."
+                      f"parchment, while the agent in the middle raises its chin. The finalists stand apart on the left, hands empty: they never "
+                      f"hold or cast a ballot. Only the jurors, in a separate line on the right, carry ballots."
                       + (f" The jurors' ties, in order, are {', '.join(_color(report, a) for a in jurors)}; no juror wears any other colour." if jurors else ""),
         })
     return out
