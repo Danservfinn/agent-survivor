@@ -26,7 +26,7 @@ _CHROME_CANDIDATES = (
     "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 )
 _HANDLE = re.compile(r"^@?([A-Za-z0-9_]{1,15})$")
-SHARE_NAME = re.compile(r"^[a-z0-9-]{1,40}\.(png|mp4)$")
+SHARE_NAME = re.compile(r"^[a-z0-9-]{1,40}\.(png|jpg|mp4)$")  # jpg: scene illustrations (scene_art)
 
 
 def safe_handle(handle: str | None) -> str | None:

@@ -1210,7 +1210,7 @@ def season_report_page(season_id: str, k: str | None = None, request: Request = 
 @app.api_route("/report/{season_id}/share/{name}", methods=["GET", "HEAD"], include_in_schema=False)
 def season_report_share_image(season_id: str, name: str, k: str | None = None) -> Response:
     """One share file of a season: an image (season.png, leaderboard.png, moment-1.png,
-    model-<id>.png) or the season clip (season.mp4)."""
+    model-<id>.png), a scene illustration (scene-<id>.jpg) or the season clip (season.mp4)."""
     from .season_story import SHARE_NAME
 
     if not SHARE_NAME.fullmatch(name):
@@ -1218,7 +1218,7 @@ def season_report_share_image(season_id: str, name: str, k: str | None = None) -
     image = _report_season_dir(season_id, k) / "share" / name
     if not image.is_file():
         raise HTTPException(status_code=404, detail="Not Found")
-    media_type = "video/mp4" if image.suffix == ".mp4" else "image/png"
+    media_type = {".mp4": "video/mp4", ".jpg": "image/jpeg"}.get(image.suffix, "image/png")
     cache = ROOT_FILE_CACHE_CONTROL if not _link_key(k) else "private, max-age=300"
     return FileResponse(image, media_type=media_type, headers={"Cache-Control": cache, "X-Content-Type-Options": "nosniff"})
 

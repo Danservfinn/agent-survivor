@@ -447,6 +447,7 @@ class SeasonStoryTest(unittest.TestCase):
         for bad in ("", None, "@way_too_long_for_a_handle", "a b", "x/../y", "<script>"):
             self.assertIsNone(safe_handle(bad))
         self.assertTrue(SHARE_NAME.fullmatch("model-agent-03.png"))
+        self.assertTrue(SHARE_NAME.fullmatch("scene-share-steal.jpg"))
         for bad in ("../season.png", "season.PNG", "thread.md", "a/b.png", ".png", "season.mov"):
             self.assertIsNone(SHARE_NAME.fullmatch(bad))
 
