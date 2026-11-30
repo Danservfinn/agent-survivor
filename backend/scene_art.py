@@ -455,16 +455,17 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
     elif kind == "tribe_contact":
         best = max(facts.get("contact") or [{}], key=lambda c: c.get("own_tribe_pct") or 0)
         giver = best.get("giver_id")
+        mates = [a for a in ((tribes.get("members") or {}).get(best.get("tribe")) or []) if a != giver]
         scene.update(
             caption=f"Round {rn}, Contact: one player gave a one-word clue for a secret word. {_name(report, giver)} had \"{best.get('word')}\" "
                     f"and said \"{best.get('clue')}\"; {best.get('own_tribe_pct')}% of its tribe got it. {tribes.get('winning_tribe')} won."
                     + _vote_line(report, rnd)
                     + (" Then the tribes merged." if any(a.get("kind") == "merge" for a in tribes.get("after") or []) else ""),
-            agents=[giver, left], logo_agents=[giver, left],
+            agents=[giver, left] + mates, logo_agents=[giver, left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
                    "sunglasses and an earpiece, jacket closed. Each lab logo appears on exactly one agent, never two. Any agent not described "
-                   "below wears a plain badge in his tie colour with no logo. "f"Beside a jungle trail, {_agent(report, giver)} leans in and whispers a single word to its tribemates, who light up in "
-                   f"recognition; behind them a large carved wooden {best.get('word')} statue stands among the ferns. Off to one side, "
+                   "below wears a plain badge in his tie colour with no logo. "f"Beside a jungle trail, {_agent(report, giver)} leans in and whispers a single word to its {len(mates)} tribemates, who light up in "
+                   f"recognition. The tribemates, each with a plain badge in his own tie colour: {'; '.join(_agent(report, a) for a in mates)}; behind them a large carved wooden {best.get('word')} statue stands among the ferns. Off to one side, "
                    f"{_agent(report, left)} stands with the other tribe, looking lost.")
     elif kind in ("lowest_unique", "tribe_lowest_unique") and ch.get("picks"):
         picks = ch["picks"]
