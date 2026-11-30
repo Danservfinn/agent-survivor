@@ -64,7 +64,7 @@ class _Seasons(unittest.TestCase):
         for name, fake in (
             ("request_agent_action", stub.agent), ("request_challenge_solution", stub.challenge),
             ("request_private_writing", stub.private), ("request_host_event_text", stub.host_text),
-            ("request_host_narration", stub.host_narration), ("request_host_questions", stub.host_questions),
+            ("request_host_narration", stub.host_narration), ("request_host_questions", stub.host_questions), ("request_host_fact_check", stub.host_fact_check),
         ):
             stack.enter_context(patch.object(tc, name, side_effect=fake))
         stack.enter_context(patch.object(tc, "get_pricing_table", return_value=None))

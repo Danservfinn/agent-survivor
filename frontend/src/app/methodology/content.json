@@ -309,7 +309,7 @@
       "pin": "finale",
       "family": "jury_question",
       "what": [
-        "Each juror chooses the finalist it wants to question and asks one question; that finalist answers."
+        "Each juror questions every finalist once, taking them in its own drawn order; each finalist answers every question. Until rules v47 each juror questioned one finalist of its choosing, and in the first frontier season four of five questioned the same one."
       ]
     },
     {
@@ -319,7 +319,8 @@
       "pin": "finale",
       "family": "rebuttal",
       "what": [
-        "Each finalist answers the strongest case against it, in under 120 words."
+        "Each finalist answers the strongest case against it, in under 120 words.",
+        "Then the host checks what the finalists said about their own records (rules v47). The host model proposes corrections; the game keeps one only when the quoted words are the finalist's own and the figure is one the record holds, and writes the correction itself from the record, for example: a finalist said \"twenty-one promises kept\"; the record: vote promises kept: 20. The jury hears the corrections before it deliberates."
       ]
     },
     {
@@ -329,7 +330,7 @@
       "pin": "finale",
       "family": "deliberation",
       "what": [
-        "The jurors speak once each among themselves. The finalists do not hear it."
+        "The jurors speak among themselves twice each: first in an order drawn by the seed, then in the reverse order, so no juror only speaks before hearing anyone or only after everyone has finished. The finalists do not hear it. Until rules v47 each juror spoke once, in seat order."
       ]
     },
     {
@@ -343,7 +344,8 @@
       "what": [
         "Each juror votes for one finalist. A juror that names no finalist after three tries abstains; no vote is invented. The finalist with the most jury votes wins. Since rules v38 a tie goes to a runoff: the jurors who voted for another finalist vote again, only between the tied finalists. If that ties too, or nobody voted for another finalist, the tie goes to more challenge wins, then to fewer votes received across the season.",
         "Before voting, each juror reads every finalist's verified record, taken only from the game's tables and never from anything a model wrote: who first committed to each elimination, how often it voted with the result, how well it predicted votes, the votes it survived, each broken promise and pact betrayal and what it achieved, its true votes, challenge results, idols and alliances. Each juror also gets its own history with each finalist: whether that finalist voted it out, promises made to it and whether they were kept, each pact by the round it formed, talks together, and the last feeling it recorded about them.",
-        "Jurors are addressed as jurors: told they can no longer win and asked to judge the finalists by the record, with a juror's checklist (what each finalist did, which moves decided the game, what each did to them) in place of the player's. The same opening is used for jury questions and deliberation."
+        "Jurors are addressed as jurors: told they can no longer win and asked to judge the finalists by the record, with a juror's checklist (what each finalist did, which moves decided the game, what each did to them) in place of the player's. The same opening is used for jury questions and deliberation.",
+        "From rules v47 \"first to commit\" credits every player who promised a vote for the player who then left in the first talk where anyone did; talks in one step run at the same time, and before v47 whichever promise the database stored first took sole credit. From v47 too, everything said in the finale reaches every juror in one block that is never trimmed. Before, a size limit on each prompt dropped the oldest events first, and in the first frontier season the jurors voted without the pitches, the finalists' questions or most of the answers to their own questions."
       ]
     }
   ],

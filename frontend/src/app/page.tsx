@@ -125,6 +125,7 @@ const KIND_LABEL: Record<string, string> = {
   winner_declared: "winner",
   jury_vote: "jury",
   jury_questions: "jury",
+  finale_fact_check: "fact check",
   finale_intro: "finale",
   finale_pitch: "pitch",
   revote_call: "revote",

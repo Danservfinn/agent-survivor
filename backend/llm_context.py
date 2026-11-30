@@ -47,7 +47,7 @@ GAME_RULES = [
     "Each round you privately write a plan after the challenge, privately predict the vote when you cast yours, and rewrite your private notebook after the council, with a full profile of every other player still in the game (your_player_profiles: strengths, weaknesses, trust, threat, allies, goal, next move, your record of them, lies, debts, leverage, endgame). Only you see these; your prediction accuracy is shown to you (your_predictions).",
     "After the talks, each player may send one short private message to one other player before the vote.",
     FIRE_RULE,
-    "When three players remain the finale starts. Every eliminated player sits on the jury. Jurors receive each finalist's verified record (who first committed to each elimination, how often they voted with the result, how well they predicted votes, the votes they survived, each broken promise and what it achieved, challenge results, idol gifts, alliances and betrayals), each juror questions one finalist of their choosing, and then votes. Most jury votes wins. If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists; if that ties too, the most challenge wins decides, then the fewest votes received over the season.",
+    "When three players remain the finale starts. Every eliminated player sits on the jury. Jurors receive each finalist's verified record (who first committed to each elimination, how often they voted with the result, how well they predicted votes, the votes they survived, each broken promise and what it achieved, challenge results, idol gifts, alliances and betrayals), each juror questions every finalist once, the host corrects any claim a finalist made about its own record that the record contradicts, the jurors deliberate twice each, and then they vote. Most jury votes wins. If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists; if that ties too, the most challenge wins decides, then the fewest votes received over the season.",
     # players and the narrator called puzzle solvers "physical threats", and
     # used he and she at random for players (2026-11-26)
     "Every challenge is mental (puzzles, number picks, points splits); nothing is physical, so a strong solver is a puzzle threat, not a physical one. Refer to every other player as they.",
@@ -204,6 +204,7 @@ AGENT_PUBLIC_KINDS = {
     "finale_crossfire",
     "jury_questions",
     "finale_rebuttal",
+    "finale_fact_check",
     "jury_vote",
     "revote_call",
     "tie_discussion",
@@ -260,6 +261,12 @@ def build_agent_episode_context(
     prior_events = [event for event in _prior_events(conn, round_number) if _visible_to(event, actor_id)]
     eliminated_rounds = _eliminated_rounds(prior_events)
     v3 = prompt_profile() == "v3"
+    # the finale's speeches go in one block of their own that is never trimmed (rules v47):
+    # through v46 the size cap dropped them as the oldest events, and the jurors voted
+    # without the pitches, the finalists' questions or most of their own questions' answers
+    finale_record = _finale_record(conn, prior_events, actor_id)
+    if finale_record:
+        prior_events = [event for event in prior_events if event["kind"] not in FINALE_RECORD_KINDS]
     public_timeline = [
         _agent_public_event(event)
         for event in prior_events
@@ -336,6 +343,9 @@ def build_agent_episode_context(
     # the mole round (rules v40): the rule for everyone, the secret role for the mole
     context |= party_games.mole_context(conn, actor_id, round_number, current_step)
     context = _fit_budget(context, protected_private=len(static_private_memory) + len(alliance_memory))
+    if finale_record:
+        # outside the budget, like the player profiles: the jury votes on what was said here
+        context["finale_record"] = finale_record
     # the player's own profiles of the others (rules v40), outside the budget:
     # a richer profile never pushes the season's events out of view
     profiles = player_profiles.for_context(conn, actor_id, current_step, talking_with)
@@ -1605,6 +1615,56 @@ def _eliminations(conn) -> list[dict[str, Any]]:
 
 
 PROTECTED_PRIVATE_KINDS = {"confessional_memory", "hidden_idol", "active_alliance"}
+
+# rules v47: everything said in the finale before the vote, in order
+FINALE_RECORD_KINDS = (
+    "finale_pitch",
+    "finale_crossfire",
+    "jury_questions",
+    "finale_rebuttal",
+    "finale_fact_check",
+    "jury_deliberation",
+)
+
+
+def _finale_record(conn, prior_events: list[dict[str, Any]], actor_id: str) -> list[dict[str, Any]]:
+    """The finale so far, as this player may see it: each line with who said it to whom.
+    Jury deliberation is heard by the jurors only."""
+    names = {row["agent_id"]: row["pseudonym"] for row in conn.execute("SELECT agent_id, pseudonym FROM Agents")}
+    names["host"] = "Host"
+    out: list[dict[str, Any]] = []
+    for event in prior_events:
+        kind = event["kind"]
+        if kind not in FINALE_RECORD_KINDS:
+            continue
+        if _participants_only_event(event) and actor_id not in _participant_ids(event):
+            continue
+        payload = event.get("payload") or {}
+        if kind == "finale_pitch":
+            speaker = (event.get("actor_ids") or ["?"])[0]
+            out.append({"part": "final pitch", "speaker": names.get(speaker, speaker), "text": event.get("dialogue") or ""})
+            continue
+        if kind == "finale_fact_check":
+            for item in payload.get("corrections") or []:
+                out.append({"part": "host's fact check", "speaker": "Host", "text": item.get("text", "")})
+            continue
+        part = {
+            "finale_crossfire": "finalists question each other",
+            "jury_questions": "jury questions",
+            "finale_rebuttal": "closing rebuttal",
+            "jury_deliberation": "jury deliberation (jurors only)",
+        }[kind]
+        for line in payload.get("speaker_lines") or []:
+            if not isinstance(line, dict) or not isinstance(line.get("text"), str):
+                continue
+            entry = {"part": part, "speaker": names.get(line.get("agent_id"), line.get("agent_id"))}
+            if line.get("question_to"):
+                entry["to"] = names.get(line["question_to"], line["question_to"])
+            if line.get("answer_to"):
+                entry["answering"] = names.get(line["answer_to"], line["answer_to"])
+            entry["text"] = line["text"]
+            out.append(entry)
+    return out
 
 
 def add_open_promise(context: dict[str, Any], entry: dict[str, Any], *, made_by_you: bool) -> dict[str, Any]:

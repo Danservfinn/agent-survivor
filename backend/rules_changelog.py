@@ -544,6 +544,20 @@ CHANGES: list[dict[str, Any]] = [
         ],
         "fingerprint": "887a25470b6aaab5",
     },
+    {
+        "version": 47,
+        "since": "2026-11-30T14:00",
+        "title": "A fairer finale",
+        "changes": [
+            "The jurors now see everything said in the finale. Each prompt has a size limit, and the oldest events were dropped first to fit it; in the first frontier season every juror voted without the pitches, the finalists' questions to each other or most of the answers to the jury's own questions. The finale's speeches now go to every juror in one block that is never trimmed.",
+            "\"First to commit\" in a finalist's record now credits every player who promised a vote for the player who then left, in the first talk where anyone did. Talks in one step run at the same time, and whichever promise the database stored first took sole credit: in the first frontier season Mistral Large 4 was credited alone with rounds 3 and 8, which it shared, and Claude Sonnet 5.5 was shown as never first, though it was among the first in round 2. Shared credit is shown as shared.",
+            "Each juror now questions every finalist once, in its own drawn order, and each finalist answers. A juror used to question one finalist of its choosing; in the first frontier season four of five questioned the same one.",
+            "After the rebuttals the host checks what the finalists said about their own records. The host model proposes corrections; the game keeps one only when the quoted words are the finalist's own and the figure is one the record holds (promises made, kept and broken, pact betrayals, votes against, immunity wins, rounds first to commit, votes with the result), and writes the correction itself from the record. The jury hears the corrections before it deliberates.",
+            "The jury deliberates twice: each juror speaks in an order drawn by the seed, then again in the reverse order. Each juror used to speak once, in seat order.",
+            "Why: Danny, 2026-11-30, after a review of the first frontier season's jury vote.",
+        ],
+        "fingerprint": "3f74522845b2beea",
+    },
 ]
 
 
