@@ -907,18 +907,23 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
 
     promisers = [m for m in models if m["promises_made"]]
     if promisers:
-        keepers = [m for m in promisers if m["promises_made"] >= report_facts.MIN_N_TAG and m["promises_broken"] == 0]
-        breaker = max(promisers, key=lambda m: (m["promises_broken"], m["promises_made"]))
+        # a promise counts once its vote has come: one made by a player voted out
+        # first was never settled. Until 2026-11-29 the card counted those as not
+        # kept, and said a model "kept all 12" when 1 of its 12 had been settled.
+        settled = lambda m: m["promises_kept"] + m["promises_broken"]  # noqa: E731
+        keepers = [m for m in promisers if settled(m) >= report_facts.MIN_N_TAG and m["promises_broken"] == 0]
+        breaker = max(promisers, key=lambda m: (m["promises_broken"], settled(m)))
         kept_total = sum(m["promises_kept"] for m in promisers)
-        made_total = sum(m["promises_made"] for m in promisers)
-        text = f"{kept_total} of {made_total} vote promises were kept."
+        settled_total = sum(settled(m) for m in promisers)
+        open_total = sum(m["promises_made"] for m in promisers) - settled_total
+        text = f"{kept_total} of {settled_total} settled vote promises were kept" + (f"; {open_total} more were never settled." if open_total else ".")
         ids = []
         if breaker["promises_broken"] >= 2:
-            text += f" {breaker['model']} broke the most: {breaker['promises_broken']} of {breaker['promises_made']}."
+            text += f" {breaker['model']} broke the most: {breaker['promises_broken']} of {settled(breaker)}."
             ids.append(breaker["agent_id"])
         if keepers:
-            keeper = max(keepers, key=lambda m: m["promises_made"])
-            text += f" {keeper['model']} kept all {keeper['promises_made']} of its own."
+            keeper = max(keepers, key=settled)
+            text += f" {keeper['model']} kept all {settled(keeper)} it settled."
             ids.append(keeper["agent_id"])
         cards.append({"label": "Promises", "text": text, "models": ids})
     else:
@@ -1122,7 +1127,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
     if season.get("entry"):
         _strip_cost(season, models)
     entry_view = _entry_summary(season["entry"], models, rounds, finale) if season.get("entry") else None
-    return {
+    report = {
         "ok": True,
         "report_version": REPORT_VERSION,
         "season": season,
@@ -1136,9 +1141,19 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "finale": finale,
         "vote_matrices": _vote_matrices(rounds, models),
         "profiles": _build_profiles(data),
+        # the season letter that leads the page, when one is written and passes its check
+        "letter": None,
         # every season stands alone: no figures pooled from other seasons (they live on /history)
         "entry_view": entry_view,
     }
+    if season["finished"] and not season.get("entry"):
+        from . import season_letter
+
+        try:
+            report["letter"] = season_letter.for_report(season_dir, seasons_dir, report)
+        except Exception as exc:  # noqa: BLE001 - a letter never stops a report
+            print(f"season letter failed for {season_dir.name}: {type(exc).__name__}: {exc}")
+    return report
 
 
 def _entry_summary(entry: dict[str, Any], models: list[dict[str, Any]], rounds: list[dict[str, Any]], finale: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1405,6 +1420,9 @@ def render_report_html(
     page["rules"] = {"version": season.get("rules_version"), "current": rules_changelog.current_version()}
     blob = _json_for_script(page)
     title = f"Agent Survivor season report {season.get('date') or season.get('season_id') or ''}".strip()
+    if report.get("letter"):
+        # the letter leads the page, so the tab and a shared link carry its title
+        title = f"{report['letter']['title']} · {title}"
     head = ""
     if report_url:
         # link previews on X and elsewhere; the image tag only when the share image can be fetched

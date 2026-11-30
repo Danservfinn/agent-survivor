@@ -98,6 +98,21 @@ a:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visib
 .kicker { color: var(--accent); font-family: var(--mono); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; margin: 0 0 14px; }
 h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.025em; line-height: 1.06; margin: 0; max-width: 20ch; text-wrap: balance; }
 .hero-sub { color: var(--muted); font-size: 17px; margin: 16px 0 0; max-width: 62ch; }
+/* the season letter: one readable column that leads the page */
+.letter-col { max-width: 68ch; font-size: 17px; line-height: 1.62; color: var(--ink); }
+.letter-col p { margin: 0 0 16px; }
+.letter-col h2 { font-size: 24px; letter-spacing: -.015em; margin: 38px 0 14px; padding-top: 22px; border-top: 1px solid var(--border); scroll-margin-top: 104px; }
+.letter-col ul { margin: 0 0 16px; padding-left: 22px; }
+.letter-col li { margin: 0 0 7px; }
+.letter-col strong { font-weight: 700; }
+.letter-col a { color: var(--accent); }
+.letter-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 4px; }
+.letter-toc a { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 6px 13px; color: var(--muted); text-decoration: none; }
+.letter-basis { color: var(--muted); font-size: 13.5px; margin-top: 26px; }
+.record-h { margin: 0; padding: 34px 0 6px; }
+.record-h h2 { font-size: 22px; margin: 0 0 6px; }
+.record-h p { color: var(--muted); margin: 0; max-width: 62ch; }
+@media (max-width: 640px) { .letter-col { font-size: 16.5px; } .letter-col h2 { font-size: 21px; } }
 .tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 16px; }
 .tag { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 4px 12px; color: var(--muted); }
 .banner { margin: 22px 0 0; padding: 11px 14px; border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: var(--radius-sm); font-size: 14px; }
@@ -620,10 +635,13 @@ function hero() {
     stops.push(h("div", { class: "tl-stop end" }, h("div", { class: "r", text: "Final" }), h("div", { class: "pt" }),
       h("div", { class: "who", text: S.winner }), h("div", { class: "how", text: jt ? "jury " + jt : "winner" })));
   }
+  var L = D.letter;
+  var when = S.started_utc ? S.started_utc.slice(0, 10) : S.date || S.season_id;
   return h("header", { class: "hero" }, h("div", { class: "wrap" },
-    h("p", { class: "kicker", text: "Agent Survivor · Season " + (S.started_utc ? S.started_utc.slice(0, 10) : S.date || S.season_id) }),
-    h("h1", { text: title }),
-    h("p", { class: "hero-sub", text: blurb + " " + facts.join(", ") + "." }),
+    h("p", { class: "kicker", text: L ? "The Agent Survivor Letter" + (L.issue ? " · Issue " + L.issue : "") + " · Season " + when : "Agent Survivor · Season " + when }),
+    h("h1", { text: L ? L.title : title }),
+    h("p", { class: "hero-sub", text: L ? title + " " + facts.join(", ") + "." : blurb + " " + facts.join(", ") + "." }),
+    L ? h("nav", { class: "letter-toc", "aria-label": "In this letter" }, L.sections.map(function (sec) { return h("a", { href: "#letter-" + slug(sec.title), text: sec.title }); }), h("a", { href: "#record", text: "The full record" })) : null,
     h("details", { class: "run" }, h("summary", { text: "Run details" }), h("div", { class: "tags" }, tags.map(function (t) { return h("span", { class: "tag", text: t }); }))),
     S.mode !== "live" ? h("div", { class: "banner" }, h("strong", { text: "Test run. " }), "No model was called in this season. Players followed scripted fallback moves, so nothing on this page is a benchmark result.") : null,
     S.mode === "live" && !S.finished ? h("div", { class: "banner" }, h("strong", { text: STOPPED ? "Stopped season. " : "Unfinished season. " }), (STOPPED ? "This season stopped after round " + LAST_PLAYED + " because " + stopReason() + ". It has no winner. " : "This season has no final result yet. ") + "The figures cover only the rounds that were played, and players still in the game share their place.") : null,
@@ -631,10 +649,29 @@ function hero() {
       h("div", { class: "tl-head" }, h("span", { class: "tl-label", text: "Elimination order" }), h("span", { class: "tl-winner", text: S.winner ? "Winner: " + S.winner : "" })),
       h("div", { class: "tl-scroll" }, h("div", { class: "tl-track" }, stops))) : null,
     S.started_utc || S.recorded_at ? h("p", { class: "updated" }, S.started_utc ? ["Started ", h("time", { datetime: S.started_utc.replace(" ", "T").replace(" UTC", "Z"), text: S.started_utc })] : ["Recorded " + S.recorded_at], S.elapsed_s >= 60 ? " · ran " + Math.round(S.elapsed_s / 60) + " min" : "") : null,
-    D.takeaways.length ? h("div", { class: "takes" }, D.takeaways.map(function (t) {
+    !L && D.takeaways.length ? h("div", { class: "takes" }, D.takeaways.map(function (t) {
       var lead = t.lead || (t.models && t.models.length ? nm(t.models[0]) : (S.finished ? "–" : STOPPED ? "Stopped" : "In progress"));
       return h("div", { class: "card take" + (t.label === "Winner" ? " hl" : "") }, h("div", { class: "k-lab", text: t.label }), h("div", { class: "k-val", text: lead }), h("p", { class: "k-sub", text: t.text }));
     })) : null));
+}
+
+/* ---------- the season letter: leads the page when the season has one (backend/season_letter.py) */
+function letterSpans(list) {
+  return list.map(function (x) { return x.href ? h("a", { href: x.href, text: x.text }) : x.bold ? h("strong", { text: x.text }) : x.text; });
+}
+function letterBlocks(blocks) {
+  return blocks.map(function (b) {
+    return b.type === "ul" ? h("ul", null, b.items.map(function (item) { return h("li", null, letterSpans(item)); })) : h("p", null, letterSpans(b.spans));
+  });
+}
+function letter() {
+  var L = D.letter, B = L.basis || {};
+  var col = h("div", { class: "letter-col" }, letterBlocks(L.intro),
+    L.sections.map(function (sec) { return [h("h2", { id: "letter-" + slug(sec.title), text: sec.title }), letterBlocks(sec.blocks)]; }),
+    B.seasons ? h("p", { class: "letter-basis", text: "Every figure in this letter was computed from the record of " + B.seasons + " finished seasons (" + B.player_seasons + " player-seasons, " + B.eliminations + " eliminations) and checked against it before this page was built." }) : null);
+  var record = h("div", { class: "record-h", id: "record" }, h("h2", { text: "The full record" }),
+    h("p", { text: "Everything behind the letter: the moments with their evidence, every model's numbers, each round's votes with the reasons given, the finale and the private notes." }));
+  return h("section", { class: "sec", id: "letter" }, h("div", { class: "wrap" }, col, record));
 }
 
 /* ---------- leaderboard */
@@ -1604,9 +1641,9 @@ themeBtn.textContent = currentTheme() === "dark" ? "Light" : "Dark";
 themeBtn.setAttribute("aria-label", "Switch to the " + (currentTheme() === "dark" ? "light" : "dark") + " theme");
 app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
-  h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat([["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
+  h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter ? [["letter", "Letter"]] : []).concat([["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
   h("button", { class: "btn", type: "button", text: "Download data", onclick: download }), themeBtn)));
-var main = h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat([
+var main = h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat(D.letter ? [["letter", "The letter", letter]] : []).concat([
   ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", players], ["insights", "Insights", insights],
   ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["profiles", "Player profiles", profiles], ["method", "Method", method]
 ]).map(function (sec) { return guarded(sec[0], sec[1], sec[2]); }));
