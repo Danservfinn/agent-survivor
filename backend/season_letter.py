@@ -184,6 +184,7 @@ def season_text(season_dir: Path | str) -> str:
         "SELECT text FROM Confessionals",
         "SELECT text FROM Strategies",
         "SELECT plan FROM PrivatePlans",
+        "SELECT plan FROM GamePlans",
     )
     with closing(sqlite3.connect(f"file:{Path(season_dir) / 'season.db'}?mode=ro", uri=True)) as conn:
         for sql in queries:

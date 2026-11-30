@@ -728,7 +728,7 @@ function letterSection(sec, i, isLast) {
       var c = CHART[b.chart];
       if (!c || PLACED["chart-" + b.chart]) return;
       PLACED["chart-" + b.chart] = true;
-      parts.push(["chart-" + b.chart, c[0], function () { var band = section("chart-" + b.chart, "", c[0], null); return add(band, [c[1]()]); }, "open"]);
+      parts.push(["chart-" + b.chart, c[0], function () { var band = section("chart-" + b.chart, "", c[0], null); return add(band, [c[1]()]); }]);
     } else if (b.name === "players") {
       var ids = idsOf(b.models || []).filter(function (id) { return !PLACED["model-" + id]; });
       if (!ids.length) return;
@@ -764,6 +764,14 @@ function partSummary(key) {
   if (key === "moments") return (D.moments || []).length + " moments picked by fixed rules, each with its evidence.";
   if (key === "insights") return "Charts: where each index came from, cost, each challenge move, and who voted with whom.";
   if (key === "rounds") return "Each round's challenge, every vote with its reason, and the last words of the player who left.";
+  if (key === "character") return "How ruthless and how emotional each model was, how the judges scored its strategy, its lies and its feelings round by round.";
+  if (key === "profiles") return "The private profile each player kept on every other player, and how its trust and threat moved.";
+  if (key === "chart-blocs") return "Who voted with whom: how often each pair of models voted for the same player.";
+  if (key === "chart-cost") return "What each model cost a round in model calls, cheapest first.";
+  if (key === "chart-challenges") return "What each model did in each round's challenge.";
+  if (key === "chart-index-parts") return "Where each model's Survivor Index points came from.";
+  if (key === "chart-index-cost") return "Survivor Index against cost per round.";
+  if (key === "chart-profile") return "Compare models across the parts of the index.";
   return "";
 }
 function collapse(band, key) {
@@ -810,7 +818,9 @@ function theRecord() {
     if (key === "players") {
       if (rest.length) out.push(guarded("players", "Players", function () { return players(rest.length === M.length ? null : rest, "players", rest.length === M.length ? "Players" : "The other players"); }));
     } else if (!PLACED[key]) {
-      out.push(guarded(PART[key][0], PART[key][1], PART[key][2]));
+      var band = guarded(PART[key][0], PART[key][1], PART[key][2]);
+      if (band && band.classList && (key === "insights" || key === "character" || key === "profiles")) collapse(band, key);
+      out.push(band);
     }
   });
   return out;
@@ -1773,6 +1783,16 @@ function playerStats(m) {
   return [["Index", idxText(m)], ["Place", m.place_known ? ordinal(m.place) : "–"], m.challenges_played ? ["Challenge", pct(m.challenge_standing)] : m.challenge_attempts ? ["Puzzles", frac(m.challenge_correct, m.challenge_attempts)] : ["Challenge", "–"],
     ["With the vote", m.votes_decided ? m.voted_with_outcome + "/" + m.votes_decided : "–"], ["Promises kept", m.promises_made ? m.promises_kept + "/" + m.promises_made : "–"]];
 }
+/* how the other players saw this one, from their private profiles (remediation F17) */
+function seenBy(m) {
+  var V = m.seen_by;
+  if (!V || !V.rounds.length) return null;
+  var line = function (key) { return V.rounds.map(function (r) { return "R" + r.round + " " + r[key] + "/" + r.of; }).join(" · "); };
+  return h("details", { class: "card-words seen-by" }, h("summary", { text: "How the table saw it" }),
+    h("p", { class: "note" }, h("b", { text: "Rated a high threat: " }), line("high_threat")),
+    h("p", { class: "note" }, h("b", { text: "Trusted highly: " }), line("high_trust")),
+    V.reads.map(function (r) { return h("figure", { class: "receipt" }, h("figcaption", { text: tagName(r.by) + ", in its private profile, round " + r.round }), h("blockquote", { text: named(r.text) })); }));
+}
 function players(only, secId, secTitle) {
   var byPlaceEntryFirst = function (a, b) { return (b.agent_id === ENT) - (a.agent_id === ENT) || byPlace(a, b); };
   var sec = section(secId || "players", "03", secTitle || "Players", only ? null : "One card per model: how it finished, what set it apart, and its own words." + (Object.keys(ALIAS).length ? " The name in brackets is the one it played under." : ""));
@@ -1785,6 +1805,7 @@ function players(only, secId, secTitle) {
       m.tags.length ? h("div", { class: "tags" }, m.tags.map(function (t) { return h("span", { class: "tag", text: t }); })) : null,
       h("div", { class: "player-s" }, playerStats(m).map(function (st) { return h("div", null, h("div", { class: "k-lab", text: st[0] }), h("div", { class: "k-val", text: st[1] })); })),
       (function () { var f = failureParts(m); return f && f.length ? h("p", { class: "note fail-note", text: "Failed to answer: " + f.join("; ") + "." }) : null; })(),
+      seenBy(m),
       // a card placed in the letter folds its words, so the letter reads on (remediation D1)
       m.quote ? (only ? h("details", { class: "card-words" }, h("summary", { text: "Its own words" }), quoteBlock(m.quote)) : quoteBlock(m.quote)) : null,
       shareRow(id, playerPost(m)));

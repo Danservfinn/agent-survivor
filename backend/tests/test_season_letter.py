@@ -165,6 +165,18 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(any("momentz" in p for p in problems))
         self.assertTrue(any("Ghost" in p for p in problems))
 
+    def test_the_buried_findings_are_computed(self) -> None:
+        report = build_season_report(self.season)
+        facts = season_insights.this_season(self.season, report)
+        winner = next(m for m in report["models"] if m["is_winner"])
+        if "cost_per_round" in facts:
+            self.assertEqual(facts["cost_per_round"]["winner_usd"], round(winner["est_cost_per_round_usd"], 3))
+            self.assertEqual(facts["cost_per_round"]["models"], sum(1 for m in report["models"] if m.get("est_cost_per_round_usd")))
+        best = max((m for m in report["models"] if m.get("challenge_standing") is not None), key=lambda m: m["challenge_standing"])
+        self.assertEqual(facts["challenge_best"]["model"], best["model"])
+        self.assertIn("promises_kept", facts["players"][winner["model"]])
+        self.assertIn("votes_held", facts)
+
     def test_a_letter_can_place_one_chart(self) -> None:
         markdown = "---\ntitle: T\n---\nHi.\n\n## S\n\nText.\n\n{{embed: chart blocs}}\n"
         self.assertEqual(season_letter.parse(markdown)["sections"][0]["blocks"][1], {"type": "embed", "name": "chart", "chart": "blocs", "models": []})

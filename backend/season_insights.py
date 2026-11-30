@@ -417,9 +417,16 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
             "place": m.get("place"), "out_round": m.get("eliminated_round"), "votes_received": m.get("votes_received") or 0,
             "votes_survived": m.get("votes_survived") or 0, "jury_votes": m.get("jury_votes") or 0, "immunity_wins": m.get("immunity_wins") or 0,
             "votes_read_right": m.get("predictions_right") or 0, "votes_read_of": m.get("predictions_of") or 0,
+            "promises_kept": m.get("promises_kept") or 0, "promises_settled": m.get("promises_made") or 0,
+            "challenge_standing_pct": round(100 * m["challenge_standing"]) if m.get("challenge_standing") is not None else None,
+            "cost_per_round_usd": round(m["est_cost_per_round_usd"], 3) if m.get("est_cost_per_round_usd") else None,
+            "lies_named_a_target": ((m.get("character") or {}).get("schemes") or {}).get("lies_with_a_vote_goal"),
+            "lies_followed": ((m.get("character") or {}).get("schemes") or {}).get("lies_landed"),
+            "sophistication": (((m.get("character") or {}).get("strategy") or {}).get("sophistication") or {}).get("index"),
         }
         for m in report.get("models") or []
     }
+    out.update(_remediation_figures(season_dir, report))
     out["vote_reading_pct"] = {
         m["model"]: round(100 * m["predictions_right"] / m["predictions_of"]) for m in report.get("models") or [] if m.get("predictions_of")
     }
@@ -428,6 +435,78 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
         if rnd.get("idols_played") and len(tally) >= 2 and sorted(tally.values(), reverse=True)[0] == sorted(tally.values(), reverse=True)[1]:
             first_votes = Counter(v.get("target_id") for v in rnd.get("votes") or [] if not v.get("is_revote"))
             out["idol_tie"] = {"round": rnd["round"], "tied_on": max(tally.values()), "players_tied": sum(1 for v in tally.values() if v == max(tally.values())), "votes_cancelled": max(first_votes.values()) if first_votes else None}
+    return out
+
+
+def _remediation_figures(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
+    """Figures the Season 1 review found buried in the page (remediation E): the opening
+    game plans that call the player "quiet", cost per round against the median, the
+    challenge ranking against finish, the idol round in full, and the strategy judges."""
+    import re
+    import statistics
+
+    out: dict[str, Any] = {}
+    models = report.get("models") or []
+    names = report.get("names") or {}
+    with closing(_connect(season_dir / "season.db")) as conn:
+        try:
+            rows = _rows(conn, "SELECT round, agent_id, plan FROM GamePlans ORDER BY round, id")
+        except sqlite3.OperationalError:
+            rows = []
+    first: dict[str, str] = {}
+    for row in rows:
+        if row["agent_id"] not in first:
+            first[row["agent_id"]] = (json.loads(row["plan"] or "{}") or {}).get("identity") or ""
+    if first:
+        quiet = {names.get(a, a): text for a, text in first.items() if re.search(r"\bquiet(ly)?\b", text, re.I)}
+        out["quiet_plans"] = {
+            "plans": len(first),
+            "quiet": len(quiet),
+            "models": sorted(quiet),
+            "phrases": sorted({m.group(0).lower() for t in quiet.values() for m in [re.search(r"\bthe quiet [a-z-]+|\bquiet [a-z-]+|\bquietly [a-z-]+", t, re.I)] if m}),
+        }
+    costs = {m["model"]: m["est_cost_per_round_usd"] for m in models if m.get("est_cost_per_round_usd")}
+    winner = next((m for m in models if m.get("is_winner")), None)
+    if costs and winner and winner["model"] in costs:
+        median = statistics.median(costs.values())
+        dearer = sorted(costs.values(), reverse=True)
+        out["cost_per_round"] = {
+            "winner_usd": round(costs[winner["model"]], 3),
+            "median_usd": round(median, 3),
+            "winner_times_median": round(costs[winner["model"]] / median) if median else None,
+            "winner_rank_dearest": dearer.index(costs[winner["model"]]) + 1,
+            "models": len(costs),
+        }
+    standing = sorted((m for m in models if m.get("challenge_standing") is not None), key=lambda m: -m["challenge_standing"])
+    if standing:
+        best = standing[0]
+        out["challenge_best"] = {"model": best["model"], "standing_pct": round(100 * best["challenge_standing"]), "place": best.get("place")}
+    for rnd in report.get("rounds") or []:
+        if not rnd.get("idols_played"):
+            continue
+        ballots = [v for v in rnd.get("votes") or [] if not v.get("is_revote")]
+        per_voter = Counter(v.get("voter_id") for v in ballots)
+        holder = rnd["idols_played"][0]
+        tally = rnd.get("final_tally") or {}
+        top = max(tally.values()) if tally else 0
+        out["idol_round"] = {
+            "round": rnd["round"],
+            "holder": names.get(holder, holder),
+            "votes_cancelled": sum((rnd.get("idol_negated_votes") or {}).values()),
+            "ballots_cast": len(ballots),
+            "holder_ballots": per_voter.get(holder, 0),
+            "holder_voted_for": sorted({names.get(v.get("target_id"), v.get("target_id")) for v in ballots if v.get("voter_id") == holder}),
+            "tied_on": top,
+            "tied_players": sorted(names.get(a, a) for a, n in tally.items() if n == top),
+            "left": names.get(rnd.get("eliminated_id"), rnd.get("eliminated_id")),
+            "settled_by": "revote" if rnd.get("revote_tally") else "deadlock rules" if rnd.get("deadlock") else "seat order" if sum(1 for n in tally.values() if n == top) > 1 else "most votes",
+        }
+        break
+    judges: set[str] = set()
+    for m in models:
+        judges |= set(((((m.get("character") or {}).get("strategy") or {}).get("sophistication") or {}).get("by_judge") or {}))
+    if judges:
+        out["strategy_judges"] = {"count": len(judges), "models": sorted(judges)}
     return out
 
 

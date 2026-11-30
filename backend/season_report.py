@@ -1140,6 +1140,9 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
     if season.get("entry"):
         _strip_cost(season, models)
     entry_view = _entry_summary(season["entry"], models, rounds, finale) if season.get("entry") else None
+    profiles = _build_profiles(data)
+    for model in models:
+        model["seen_by"] = _seen_by(profiles, model["agent_id"])
     report = {
         "ok": True,
         "report_version": REPORT_VERSION,
@@ -1153,7 +1156,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "rounds": rounds,
         "finale": finale,
         "vote_matrices": _vote_matrices(rounds, models),
-        "profiles": _build_profiles(data),
+        "profiles": profiles,
         # the season letter that leads the page, when one is written and passes its check
         "letter": None,
         # remediation C1: the "how the game works" box under the letter's opening
@@ -1505,6 +1508,39 @@ def _json_for_script(value: Any) -> str:
 
 def _html_escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+
+def _seen_by(profiles: dict[str, list[dict[str, Any]]], about: str) -> dict[str, Any] | None:
+    """How the other players saw one player, from their private profiles (remediation F17):
+    per round, how many rated it a high threat and how many trusted it highly, and the
+    two most recent reads of it by different writers."""
+    per_round: dict[int, dict[str, int]] = {}
+    reads: list[dict[str, Any]] = []
+    for author, subjects in (profiles or {}).items():
+        for subject in subjects:
+            if subject.get("about_id") != about:
+                continue
+            for entry in subject.get("rounds") or []:
+                rn = entry.get("round")
+                if rn is None:
+                    continue
+                row = per_round.setdefault(rn, {"of": 0, "high_threat": 0, "high_trust": 0})
+                row["of"] += 1
+                row["high_threat"] += (entry.get("threat") or "").lower() == "high"
+                row["high_trust"] += (entry.get("trust") or "").lower() == "high"
+                if entry.get("read"):
+                    reads.append({"by": author, "round": rn, "text": entry["read"]})
+    if not per_round:
+        return None
+    reads.sort(key=lambda r: (-r["round"], r["by"]))
+    picked, authors = [], set()
+    for read in reads:
+        if read["by"] not in authors:
+            picked.append(read)
+            authors.add(read["by"])
+        if len(picked) == 2:
+            break
+    return {"rounds": [{"round": rn, **per_round[rn]} for rn in sorted(per_round)], "reads": picked}
 
 
 def _earlier_index(season_dir: Path | str) -> list[dict[str, Any]]:

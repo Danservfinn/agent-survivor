@@ -610,3 +610,20 @@ class GameGuideTest(unittest.TestCase):
         self.assertIn("At 8 players", guide["summary"][2])
         self.assertEqual([t["term"] for t in guide["terms"]][:3], ["Tribe", "Council", "Immunity"])
         self.assertIsNone(glossary.game_guide("social-game", 12))
+
+
+class SeenByTest(unittest.TestCase):
+    def test_others_views_are_counted_by_round_and_two_reads_picked(self) -> None:
+        from backend.season_report import _seen_by
+
+        profiles = {
+            "a": [{"about_id": "x", "rounds": [{"round": 1, "threat": "high", "trust": "low", "read": "A on X, r1"},
+                                                {"round": 2, "threat": "high", "trust": "high", "read": "A on X, r2"}]}],
+            "b": [{"about_id": "x", "rounds": [{"round": 2, "threat": "low", "trust": "high", "read": "B on X, r2"}]},
+                  {"about_id": "y", "rounds": [{"round": 2, "threat": "high", "read": "B on Y"}]}],
+        }
+        seen = _seen_by(profiles, "x")
+        self.assertEqual(seen["rounds"], [{"round": 1, "of": 1, "high_threat": 1, "high_trust": 0},
+                                          {"round": 2, "of": 2, "high_threat": 1, "high_trust": 2}])
+        self.assertEqual([(r["by"], r["round"]) for r in seen["reads"]], [("a", 2), ("b", 2)])
+        self.assertIsNone(_seen_by(profiles, "nobody"))
