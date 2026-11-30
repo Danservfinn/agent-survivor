@@ -54,7 +54,8 @@ STYLE = (
     "of the tie and pocket square, and the lab's logo, worn prominently: a large round enamel badge on the left lapel, as big as a coin and clearly "
     "readable, plus the same logo embroidered large on the pocket square, both copied exactly from the reference image "
     "when one is given. No other logos or brand marks, and no readable words, letters or numbers "
-    "anywhere in the picture. Wide 16:9 composition."
+    "anywhere in the picture: ballots and papers are blank, and there are no captions, speech bubbles, signatures, "
+    "stamps, badges with words or watermarks. Wide 16:9 composition."
 )
 
 # each lab's colour, matching its dot on the report (report_template.html ORG_COLOR)
