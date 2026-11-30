@@ -43,14 +43,14 @@ STYLE = (
     "Cinematic graphic-novel illustration for a newsletter about a Survivor-style game played by AI agents on a tropical "
     "island: white-sand beaches, palm trees, dense green jungle, bamboo, tiki torches, driftwood and a fire pit, under "
     "golden-hour sun or warm torchlight at night, bold ink lines and rich saturated colour. Every player is a clone of one "
-    "original character (not any real person or film character), the Agent: a tall ordinary human man, long-legged and noticeably taller than average, with a thin, slender, unathletic build, narrow sloping shoulders and a suit that "
+    "original character (not any real person or film character), the Agent: a tall ordinary human man in his twenties, young and smooth-faced, long-legged and noticeably taller than average, with a thin, slender, unathletic build, narrow sloping shoulders and a suit that "
     "hangs slightly loose (not muscular, not broad), in the style of a "
     "1990s government G-man, natural skin tone, short mid-brown military crew cut (not slicked back) with a strongly "
-    "receding hairline (a high, bare forehead and deep bald temples, the remaining hair cropped short), a soft, rounded jaw and a small, rounded, receding chin that slopes back toward the neck, clean-shaven, a thin pale scar through one eyebrow that is always visible; narrow, fully opaque black "
+    "receding hairline, premature for his age (a high, bare forehead and deep bald temples, the remaining hair cropped short), a soft, rounded jaw and a small, rounded, receding chin that slopes back toward the neck, clean-shaven, a thin pale scar through one eyebrow that is always visible; narrow, fully opaque black "
     "rectangular sunglasses that hide the eyes completely; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach; every agent's suit is black, never any other colour. The "
     "expression is always the same: cold, blank and unblinking, with a small, narrow mouth held in a flat neutral line: "
     "no smile, no smirk and no sneer. The agents share this look but each varies slightly, as if cast from the same mould "
-    "with small differences (build, age, face shape, complexion) and one piece of tropical island flair of its own, worn "
+    "with small differences (build, face shape, complexion; every agent is in his twenties) and one piece of tropical island flair of its own, worn "
     "with the suit; and what marks the lab each one comes from is the colour "
     "of the tie and pocket square, and the lab's logo, worn prominently: a large round enamel badge on the left lapel, as big as a coin and clearly "
     "readable, plus the same logo embroidered large on the pocket square, both copied exactly from the reference image "
@@ -84,10 +84,10 @@ def _tree(report: dict[str, Any], aid: str | None) -> str:
 
 # one small, fixed difference per player, so each agent is recognisable from scene to scene
 VARIANTS = (
-    "a little older, with grey at the temples", "a slightly heavier build", "a narrower, longer face",
+    "a boyish, round face", "a slightly heavier build", "a narrower, longer face",
     "a little shorter than the others", "a faint scatter of freckles", "a slightly darker complexion",
     "a paler complexion", "slightly broader shoulders", "a longer, sharper nose", "a slightly fuller face",
-    "a higher hairline than the others", "a younger face",
+    "a higher hairline than the others", "a faint, boyish stubble",
 )
 
 
