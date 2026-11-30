@@ -138,6 +138,26 @@
       },
       "failed": {},
       "checked": "2026-11-30"
+    },
+    "anthropic/claude-opus-5.5": {
+      "providers": [
+        "Anthropic"
+      ],
+      "formats": {
+        "Anthropic": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
+    },
+    "openai/gpt-6.2-astra-pro": {
+      "providers": [
+        "OpenAI"
+      ],
+      "formats": {
+        "OpenAI": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
     }
   }
 }

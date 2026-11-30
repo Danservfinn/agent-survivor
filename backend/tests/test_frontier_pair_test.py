@@ -72,19 +72,19 @@ class DeepSeekTestCastTest(unittest.TestCase):
 
 
 class TopTierRosterTest(unittest.TestCase):
-    """Danny, 2026-11-30: each lab's top model where OpenRouter lists one, with two siblings."""
+    """Danny, 2026-11-30: each lab's top model where OpenRouter lists one, two siblings, and Claude Opus 5.5."""
 
     def test_twelve_seats_with_the_cast_danny_chose(self) -> None:
         ids = [agent["model_id"] for agent in model_rosters.agents_for_roster("top_tier_openrouter")]
         self.assertEqual(len(ids), 12)
         self.assertEqual(len(set(ids)), 12)
-        for top in ("anthropic/claude-fable-5.2", "openai/gpt-6.2-astra", "google/gemini-4-neon", "meta/muse-wonder"):
+        for top in ("anthropic/claude-fable-5.2", "openai/gpt-6.2-astra-pro", "google/gemini-4-neon", "meta/muse-wonder", "anthropic/claude-opus-5.5"):
             self.assertIn(top, ids)
         # the siblings of Fable and Astra, and the DeepSeek seat he kept
         for kept in ("anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol", "deepseek/deepseek-v4.1-flash-1017"):
             self.assertIn(kept, ids)
-        # out: GLM and Command A+
-        self.assertFalse([i for i in ids if i.startswith(("z-ai/", "cohere/"))])
+        # out: GLM, Command A+ and Jev Router (Danny, 2026-11-30)
+        self.assertFalse([i for i in ids if i.startswith(("z-ai/", "cohere/", "typesafe/"))])
 
     def test_every_player_has_a_distinct_name(self) -> None:
         names = [agent["pseudonym"] for agent in model_rosters.agents_for_roster("top_tier_openrouter")]
