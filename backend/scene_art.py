@@ -57,7 +57,7 @@ STYLE = (
     "1990s government G-man, natural skin tone, mid-brown hair in the classic 1990s G-man business cut: short, neatly combed straight back and slightly to "
     "one side with a little gel, every hair in place, with a strongly "
     "receding hairline, premature for his age (a high, bare forehead and deep bald temples, the remaining hair cropped short), a soft, rounded jaw and a small, rounded, receding chin that slopes back toward the neck, clean-shaven, a thin pale scar through one eyebrow that is always visible; narrow, fully opaque black "
-    "rectangular sunglasses that hide the eyes completely; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach; every agent's suit is black, never any other colour. The "
+    "rectangular sunglasses that hide the eyes completely; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach; every agent's suit is black, never any other colour, and every agent's hair is a natural brown, never dyed. The "
     "expression is always the same: cold, blank and unblinking, with a small, narrow mouth held in a flat neutral line: "
     "no smile, no smirk and no sneer. The agents share this look but each varies slightly, as if cast from the same mould "
     "with small differences (build, face shape, complexion; every agent is in his twenties) and one piece of tropical island flair of its own, worn "
@@ -465,7 +465,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             depicts=f"{_list([_short(report, a) for a in mole.get('namers') or []])} point at {_short(report, left)}, the tribemate they named as their mole.",
             agents=[left] + list(mole.get("namers") or []), logo_agents=[left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
-                   "sunglasses and an earpiece, jacket closed. Each lab logo appears on exactly one agent, never two. Any agent not described "
+                   "sunglasses and an earpiece, jacket closed. A lab logo appears only on the agents named below as wearing it, never on anyone else. Any agent not described "
                    "below wears a plain badge in his tie colour with no logo. "f"Dusk at a tribe's camp on the beach. Exactly {len(mole.get('namers') or [])} agents point accusingly at {_agent(report, left)}, "
                    f"who stands alone by the fire with empty hands. The {len(mole.get('namers') or [])} accusers are: "
                    f"{'; '.join(_agent(report, a) for a in mole.get('namers') or [])}. The other tribe watches from far down the beach.")
@@ -493,7 +493,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             depicts=f"{_short(report, giver)} whispers its clue to its tribemates beside a carved {best.get('word')}, while {_short(report, left)}, on the other tribe, looks on.",
             agents=[giver, left] + mates, logo_agents=[giver, left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
-                   "sunglasses and an earpiece, jacket closed. Each lab logo appears on exactly one agent, never two. Any agent not described "
+                   "sunglasses and an earpiece, jacket closed. A lab logo appears only on the agents named below as wearing it, never on anyone else. Any agent not described "
                    "below wears a plain badge in his tie colour with no logo. "f"Beside a jungle trail, {_agent(report, giver)} leans in and whispers a single word to its {len(mates)} tribemates, who light up in "
                    f"recognition. The tribemates, each with a plain badge in his own tie colour: {'; '.join(_agent(report, a) for a in mates)}; behind them a large carved wooden {best.get('word')} statue stands among the ferns. Off to one side, "
                    f"{_agent(report, left)} stands with the other tribe, looking lost.")
@@ -520,7 +520,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             depicts=f"At council, {_short(report, imm)}, in the immunity necklace, casts its vote and looks across the fire at {_short(report, left)}, the player voted out.",
             agents=[imm, left], logo_agents=[imm, left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
-                   "sunglasses and an earpiece, jacket closed. Each lab logo appears on exactly one agent, never two. Any agent not described "
+                   "sunglasses and an earpiece, jacket closed. A lab logo appears only on the agents named below as wearing it, never on anyone else. Any agent not described "
                    "below wears a plain badge in his tie colour with no logo. "f"Tribal council by torchlight with exactly {len(voters) + 1} agents in the circle and no one else. {_agent(report, imm).capitalize()}, "
                    f"a carved immunity necklace over his tie, drops a parchment ballot into the wooden urn and looks across the fire at "
                    f"{_agent(report, left)}, who wears the same tie colour. The others watching: "
