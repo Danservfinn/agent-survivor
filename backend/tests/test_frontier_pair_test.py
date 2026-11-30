@@ -80,9 +80,10 @@ class TopTierRosterTest(unittest.TestCase):
         self.assertEqual(len(set(ids)), 12)
         for top in ("anthropic/claude-fable-5.2", "openai/gpt-6.2-astra-pro", "google/gemini-4-neon", "meta/muse-wonder", "anthropic/claude-opus-5.5"):
             self.assertIn(top, ids)
-        # the siblings of Fable and Astra, and the DeepSeek seat he kept
-        for kept in ("anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol", "deepseek/deepseek-v4.1-flash-1017"):
+        # the siblings of Astra Pro and Neon, and the DeepSeek seat he kept
+        for kept in ("google/gemini-4-carbon", "openai/gpt-6.2-sol", "deepseek/deepseek-v4.1-flash-1017"):
             self.assertIn(kept, ids)
+        self.assertNotIn("anthropic/claude-sonnet-5.5", ids)
         # out: GLM, Command A+ and Jev Router (Danny, 2026-11-30)
         self.assertFalse([i for i in ids if i.startswith(("z-ai/", "cohere/", "typesafe/"))])
 

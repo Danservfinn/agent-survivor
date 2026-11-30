@@ -158,6 +158,30 @@
       },
       "failed": {},
       "checked": "2026-11-30"
+    },
+    "google/gemini-4-carbon": {
+      "providers": [
+        "Google",
+        "Google AI Studio"
+      ],
+      "formats": {
+        "Google": "schema",
+        "Google AI Studio": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
+    },
+    "google/gemini-4-neon": {
+      "providers": [
+        "Google AI Studio",
+        "Google"
+      ],
+      "formats": {
+        "Google AI Studio": "schema",
+        "Google": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
     }
   }
 }
