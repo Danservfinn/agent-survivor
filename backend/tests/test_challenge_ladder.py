@@ -331,3 +331,30 @@ class FirstLevelTest(unittest.TestCase):
             self.assertEqual(tc.first_ladder_level(), 3)
         with patch.dict(os.environ, {"SURVIVOR_FIRST_LADDER_LEVEL": ""}):
             self.assertEqual(tc.first_ladder_level(), tc.FIRST_LADDER_LEVEL)
+
+
+class IdolTieTest(_SeasonDb):
+    """Rules v43 (D1): a tie among the votes an idol leaves runs the revote rules, not seat order."""
+
+    def test_a_tie_left_by_an_idol_goes_to_a_revote(self) -> None:
+        holder, a, b, c, d, e, f, g, *rest = self.players
+        self.conn.execute("UPDATE Agents SET idol_held = 1 WHERE agent_id = ?", (holder,))
+        # the holder draws 8 votes; a and b draw 2 each
+        ballots = {holder: a, e: a, f: b, g: b, **{voter: holder for voter in (a, b, c, d, *rest)}}
+        for voter, voted_for in ballots.items():
+            self.conn.execute(
+                "INSERT INTO Votes (round, turn_index, voter_id, target_id, revealed) VALUES (?, 0, ?, ?, 1)",
+                (ROUND, voter, voted_for),
+            )
+            tc._insert_story_event(
+                self.conn, turn_id=1, round_number=ROUND, phase="tribal", kind="vote_booth", scene="tribal",
+                shot="vote_booth", actor_ids=[voter], target_ids=[voted_for], visibility="private", title="Vote",
+                dialogue="Vote", payload={"vote_target_id": voted_for, "play_idol": voter == holder},
+            )
+        event = tc._elimination_event(self.conn, ROUND, 1)
+        calls = [json.loads(row["payload"]) for row in self.conn.execute(
+            "SELECT payload FROM StoryEvents WHERE round = ? AND kind = 'revote_call'", (ROUND,))]
+        self.assertEqual(len(calls), 1, "the 2-2 tie left by the idol must go to a revote")
+        self.assertEqual(sorted(calls[0]["tied_ids"]), sorted([a, b]))
+        self.assertNotIn(holder, calls[0]["first_tally"])  # the cancelled votes are not part of the tie
+        self.assertIn(event["target_ids"][0], (a, b))

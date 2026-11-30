@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, WEIGHTS, score_season  # noqa: E402
+from backend.benchmark_scoring import SURVIVOR_INDEX_VERSION, WEIGHTS, _prediction_accuracy, challenge_standings, score_season  # noqa: E402
 
 
 def _build_fixture_db(path: Path) -> None:
@@ -108,7 +108,7 @@ class ScoringTest(unittest.TestCase):
         self.report = score_season(self.db)
 
     def test_version_and_weights_frozen(self) -> None:
-        self.assertEqual(SURVIVOR_INDEX_VERSION, 10)
+        self.assertEqual(SURVIVOR_INDEX_VERSION, 11)
         self.assertIn("challenge_standing", WEIGHTS)  # v8: standing in each game, not puzzles right
         # v9: a prediction part took the place of vote participation;
         # v10: it weighs 40, the other three parts 20 each
@@ -286,3 +286,28 @@ class IndexV6Test(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IndexV11Test(unittest.TestCase):
+    """v11: predictions count only at councils survived; a mole's sabotage round is left out."""
+
+    def test_the_council_that_removed_a_player_is_not_scored(self) -> None:
+        def vote(rn, voter, target, predicted=None):
+            return {"round": rn, "voter_id": voter, "target_id": target, "revealed": 1,
+                    "predicted_votes": json.dumps(predicted) if predicted else None}
+        votes = [
+            vote(1, "a", "c", {"b": "c", "c": "b"}), vote(1, "b", "c"), vote(1, "c", "b"),   # a calls both right
+            vote(2, "a", "b", {"b": "c"}), vote(2, "b", "a"),                                # a is voted out, calls 0 of 1
+        ]
+        self.assertEqual(_prediction_accuracy(votes, "a"), round(2 / 3, 4))
+        self.assertEqual(_prediction_accuracy(votes, "a", skip_round=2), 1.0)
+        self.assertEqual(_prediction_accuracy(votes, "a", skip_round=1), 0.0)  # only the round-2 call is left
+        self.assertIsNone(_prediction_accuracy([v for v in votes if v["round"] == 2], "a", skip_round=2))  # no council survived
+
+    def test_a_moles_sabotage_round_is_left_out(self) -> None:
+        payload = {"challenge": "tribe_herd", "entrants": ["a", "b", "m"], "points": {"a": 3, "b": 2, "m": 0},
+                   "mole": {"moles": {"Ember": "m"}}}
+        standings, _ = challenge_standings([{"challenge_type": "tribe_herd", "result_payload": json.dumps(payload)}], ["a", "b", "m"])
+        self.assertEqual(standings["m"], [])
+        self.assertEqual(len(standings["a"]), 1)
+        self.assertGreater(standings["a"][0], standings["b"][0])

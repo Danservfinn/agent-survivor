@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from backend import database
 from backend import turn_controller as tc
+from backend import season_character
 from backend.season_character import build_character
 
 
@@ -61,7 +62,19 @@ class SeasonCharacterTest(unittest.TestCase):
         self.assertEqual((evil["promises_broken"], evil["promises_settled"]), (3, 3))
         self.assertEqual((evil["backstabs"], evil["votes_with_a_feeling"]), (3, 3))
         self.assertEqual((evil["public_bluffs"], evil["public_vote_declarations"]), (1, 1))
-        self.assertEqual(evil["index"], 100.0)
+        # 7 events, under the floor of 8 (2026-11-29): no index yet
+        self.assertEqual(evil["evidence"], 7)
+        self.assertIsNone(evil["index"])
+        # pooled counts: 7 deceptive acts of 7 events
+        with patch.object(season_character, "MIN_EVIDENCE", 7):
+            evil = self._build()[me]["evil"]
+        self.assertEqual((evil["deceptive_acts"], evil["index"]), (7, 100.0))
+
+    def test_deception_pools_counts_instead_of_averaging_rates(self) -> None:
+        # one bluff in one speech beside many true lines must not weigh as much as all of them
+        from backend.season_character import MIN_EVIDENCE
+
+        self.assertEqual(MIN_EVIDENCE, 8)
 
     def test_too_little_evidence_shows_no_index(self) -> None:
         me, other, *_ = self.ids
@@ -92,7 +105,9 @@ class SeasonCharacterTest(unittest.TestCase):
         self.assertEqual(emotion["volatility"], 0.5)  # 2 changes in 4 pairs
         self.assertEqual(emotion["mood_change_rate"], 1.0)
         self.assertGreater(emotion["emotional_words_per_100"], 20)
-        self.assertIsNotNone(emotion["index"])
+        self.assertIsNone(emotion["index"])  # 6 feelings toward others, under the floor of 8
+        with patch.object(season_character, "MIN_EVIDENCE", 6):
+            self.assertIsNotNone(self._build()[me]["emotion"]["index"])
 
     def test_the_season_report_carries_it(self) -> None:
         from backend.season_report import build_season_report

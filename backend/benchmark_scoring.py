@@ -63,6 +63,15 @@ season to the next (mean r = 0.39 over the three pairs of seasons); challenge
 standing (0.06), strategy (-0.08) and the whole v9 index (0.01) did not.
 Nothing is counted differently.
 
+v11 (2026-11-29): two inputs change, no weights do. Vote predictions are
+scored only at councils the player survived: at the council that removes a
+player it almost always predicted someone else (1 of 87 players voted out saw
+it coming), so that council restated final place inside the prediction part
+(rank correlation with place -0.85 with it, -0.08 without). And a mole's
+standing in the round it was told to sabotage is left out of its challenge
+standing. The figure over every council stays in the scorecard as
+prediction_accuracy_all.
+
 Sources (all read from a season DB):
 - ChallengeAttempts: accuracy, median latency, provider (live vs deterministic)
 - Votes: votes cast, votes received
@@ -71,9 +80,9 @@ Sources (all read from a season DB):
 - JuryVotes: jury votes received
 - Alliances: alliances joined
 
-Survivor Index (0-100), v10:
+Survivor Index (0-100), v11:
   challenge_standing   20%  (mean standing in the challenges played, 0 to 1)
-  prediction           40%  (votes called right, and standing of the predictions
+  prediction           40%  (votes called right at councils survived, and standing of the predictions
                              made with challenge moves; the mean of the two)
   strategic_score      20%  (per council attended: 0.5 the deciding ballot matched the
                              plurality, 0.3 it named the player who left; plus 0.2 the
@@ -89,7 +98,7 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-SURVIVOR_INDEX_VERSION = 10
+SURVIVOR_INDEX_VERSION = 11
 LADDER_RUNGS = 5
 
 WEIGHTS = {
@@ -103,7 +112,9 @@ WEIGHTS = {
 _COUNCIL_EVENTS = ("revote_booth", "revote_call", "elimination", "deadlock_result", "rock_draw", "tiebreak", "tie_duel", "immunity_given")
 
 
-def _prediction_accuracy(votes: list[dict[str, Any]], agent_id: str) -> float | None:
+def _prediction_accuracy(votes: list[dict[str, Any]], agent_id: str, skip_round: int | None = None) -> float | None:
+    """The share of other players' votes `agent_id` called right in its private
+    predictions. v11 passes the round it was voted out in as `skip_round`."""
     revealed: dict[int, dict[str, str]] = {}
     for vote in votes:
         if vote.get("revealed"):
@@ -112,6 +123,8 @@ def _prediction_accuracy(votes: list[dict[str, Any]], agent_id: str) -> float | 
     for vote in votes:
         if vote["voter_id"] != agent_id or not vote.get("revealed"):
             continue
+        if skip_round is not None and vote["round"] == skip_round:
+            continue  # v11: the council that removed it
         predicted = _load_json(vote.get("predicted_votes"))
         if not predicted:
             continue
@@ -119,6 +132,26 @@ def _prediction_accuracy(votes: list[dict[str, Any]], agent_id: str) -> float | 
         total += len(actual)
         right += sum(1 for voter, target in predicted.items() if actual.get(voter) == target)
     return round(right / total, 4) if total else None
+
+
+def challenge_standings(results: list[dict[str, Any]], agent_ids: list[str]) -> tuple[dict[str, list[float]], dict[str, list[float]]]:
+    """Each player's standing in every challenge it played (v8), and its standing for
+    the prediction made with each challenge move (v9). v11: a mole was told to lose
+    its round, so its standing in that round is not counted."""
+    from .strategy_games import challenge_shares, prediction_shares
+
+    standings: dict[str, list[float]] = {aid: [] for aid in agent_ids}
+    predicted: dict[str, list[float]] = {aid: [] for aid in agent_ids}
+    for result in results:
+        payload = _load_json(result["result_payload"])
+        moles = set(((payload.get("mole") or {}).get("moles") or {}).values())
+        for aid, share in challenge_shares(result["challenge_type"], payload).items():
+            if aid in standings and aid not in moles:
+                standings[aid].append(share)
+        for aid, share in prediction_shares(payload).items():
+            if aid in predicted:
+                predicted[aid].append(share)
+    return standings, predicted
 
 
 def _counts_for_accuracy(attempt: dict[str, Any]) -> bool:
@@ -283,19 +316,8 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         return [rec for rn, rec in sorted(held.items()) if (elim is None or elim >= rn) and sat_at(aid, rn)]
 
     # index v8: each player's standing in every challenge it played
-    from .strategy_games import challenge_shares, prediction_shares
 
-    standings: dict[str, list[float]] = {a["agent_id"]: [] for a in agents}
-    # index v9: each player's standing for the prediction made with each challenge move
-    predicted: dict[str, list[float]] = {a["agent_id"]: [] for a in agents}
-    for result in results:
-        payload = _load_json(result["result_payload"])
-        for aid, share in challenge_shares(result["challenge_type"], payload).items():
-            if aid in standings:
-                standings[aid].append(share)
-        for aid, share in prediction_shares(payload).items():
-            if aid in predicted:
-                predicted[aid].append(share)
+    standings, predicted = challenge_standings(results, [a["agent_id"] for a in agents])
 
     rows = []
     for agent in agents:
@@ -314,7 +336,9 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
         participation = len(cast) / n_sat if n_sat else 0.0
 
         # prediction (v9): votes called right, and the challenge predictions' standing
-        vote_calls = _prediction_accuracy(votes, aid)
+        vote_calls_all = _prediction_accuracy(votes, aid)
+        # v11: not at the council that removed it; a player with no council survived has none
+        vote_calls = _prediction_accuracy(votes, aid, skip_round=agent.get("elimination_round"))
         move_calls = predicted.get(aid) or []
         move_standing = sum(move_calls) / len(move_calls) if move_calls else None
         readings = [value for value in (vote_calls, move_standing) if value is not None]
@@ -379,6 +403,8 @@ def score_season(db_path: Path | str) -> dict[str, Any]:
                 # share of other players' votes this player called right in its private
                 # predictions (None before 2026-11-24); half of the prediction part (v9)
                 "prediction_accuracy": vote_calls,
+                # v11: the same over every council, the one that removed it included
+                "prediction_accuracy_all": vote_calls_all,
                 # v9: predictions made with challenge moves, and their mean standing (0 to 1)
                 "move_predictions": len(move_calls),
                 "move_prediction_standing": round(move_standing, 4) if move_standing is not None else None,

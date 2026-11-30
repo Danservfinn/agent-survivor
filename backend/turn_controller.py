@@ -8825,27 +8825,24 @@ def _elimination_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
         raise RuntimeError("Cannot eliminate before all votes are cast")
 
     counts = Counter(row["target_id"] for row in votes)
-    # Real-Survivor tie handling: a plurality tie triggers a revote among the
-    # tied candidates only (tied voters must switch; others revote freely).
-    # A second deadlock builds a firemaking-style deterministic tiebreak on
-    # season-long challenge wins, then votes received, then agent id.
-    if counts:  # every vote spoiled: nobody leaves
-        counts = _maybe_run_revote(conn, round_number, turn_id, counts)
-    if counts:
-        eliminated_id, _elim_votes = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0]
-    else:
-        eliminated_id = None
-
-    # a hidden idol played with a vote cancels every vote against its holder
+    # a hidden idol played with a vote cancels every vote against its holder.
+    # Rules v43: this comes before the tie rules, so a tie among the votes left
+    # runs the revote and deadlock rules (v42 and earlier broke it by seat order).
     idol_plays = _idol_plays_for_round(conn, round_number)
     idol_nulled: dict[str, int] = {}
     for holder_id in idol_plays:
         if holder_id in counts:
             idol_nulled[holder_id] = counts.pop(holder_id)
-    if idol_plays:
-        eliminated_id = (
-            sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0][0] if counts else None
-        )
+    # Real-Survivor tie handling: a plurality tie triggers a revote among the
+    # tied candidates only (tied voters must switch; others revote freely).
+    # A second deadlock builds a firemaking-style deterministic tiebreak on
+    # season-long challenge wins, then votes received, then agent id.
+    if counts:  # every vote spoiled or cancelled: nobody leaves
+        counts = _maybe_run_revote(conn, round_number, turn_id, counts)
+    if counts:
+        eliminated_id, _elim_votes = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0]
+    else:
+        eliminated_id = None
 
     eliminated_name = _agent_name(conn, eliminated_id) if eliminated_id else None
     if eliminated_id:

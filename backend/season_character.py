@@ -46,7 +46,7 @@ _DECLARED_VOTE = re.compile(
 
 
 # fewer events than this and an index is not shown
-MIN_EVIDENCE = 5
+MIN_EVIDENCE = 8  # 2026-11-29 (remediation B2): was 5; one bluff in one speech read as 100%
 
 
 def _valence(feeling: str) -> str:
@@ -254,9 +254,13 @@ def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str
             "lie_rate": _rate(untrue, len(labelled)),
         }
         evidence = len(settled) + joined + felt_votes + declared + len(labelled)
+        deceptive_acts = broken + betrayals + backstabs + bluffs + untrue
         evil = {
-            # too little evidence (a player out in round 1) would make one act a verdict
-            "index": _index(list(rates.values())) if evidence >= MIN_EVIDENCE else None,
+            # too little evidence (a player out in round 1) would make one act a verdict.
+            # Pooled counts (2026-11-29), not a mean of rates: a rate built on one event
+            # (one bluff in one speech) no longer weighs as much as one built on 79 lines.
+            "index": round(100 * deceptive_acts / evidence, 1) if evidence >= MIN_EVIDENCE else None,
+            "deceptive_acts": deceptive_acts,
             "evidence": evidence,
             **rates,
             "promises_broken": broken,

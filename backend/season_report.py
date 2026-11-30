@@ -41,6 +41,9 @@ RULES_TRIBES = "tribes"
 # seasons with a paid entry: compared only with each other, never with house seasons
 RULES_ENTRY = "entry"
 
+# D3: a Survivor Index from fewer councils than this is shown as "too few rounds to score"
+MIN_COUNCILS_TO_SCORE = 3
+
 
 def entry_record(season_dir: Path) -> dict[str, Any] | None:
     """The paid entry in a season (entry.json, no secrets), or None for a house season."""
@@ -762,6 +765,10 @@ def _build_models(
                 "eliminated_round": elim,
                 "rounds_played": rounds_played,
                 "survivor_index": row["survivor_index"],
+                # D3 (2026-11-29): under MIN_COUNCILS_TO_SCORE councils the index rests on one or two
+                # calls, so the page shows "too few rounds to score" (the number stays in the data)
+                "councils_attended": row.get("councils_attended"),
+                "index_scored": row.get("councils_attended") is None or row["councils_attended"] >= MIN_COUNCILS_TO_SCORE,
                 "components": components,
                 "points": {key: round(WEIGHTS[key] * components.get(key, 0.0) * 100, 2) for key in WEIGHTS},
                 "challenge_correct": row["challenge_correct"],
@@ -808,7 +815,7 @@ def _build_models(
                 "per_round": per_round,
             }
         )
-    models.sort(key=lambda m: (-m["survivor_index"], m["place"]))
+    models.sort(key=lambda m: (not m["index_scored"], -m["survivor_index"], m["place"]))
     for rank, model in enumerate(models, start=1):
         model["rank"] = rank
     return models
@@ -865,7 +872,7 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
     else:
         cards.append({"label": "Status", "text": "This season has no winner yet. Figures below cover the rounds played so far.", "models": []})
 
-    top = models[:3]
+    top = [m for m in models if m["index_scored"]][:3] or models[:3]
     text = f"{top[0]['model']} has the highest Survivor Index this season ({top[0]['survivor_index']:.1f})"
     if len(top) > 1:
         text += ", then " + _join([f"{m['model']} ({m['survivor_index']:.1f})" for m in top[1:]])
