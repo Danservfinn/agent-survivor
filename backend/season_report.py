@@ -28,7 +28,7 @@ from typing import Any
 
 from .season_character import build_character
 from .council_record import councils as council_records, tally_text
-from . import glossary, live_cost, prompt_log, report_facts, rules_changelog, scene_art, season_story, season_video
+from . import glossary, live_cost, prompt_log, report_facts, rules_changelog, scene_art, season_story, season_video, seo
 from .benchmark_scoring import LADDER_RUNGS, SURVIVOR_INDEX_VERSION, WEIGHTS, plan_confidence, score_season
 
 REPORT_VERSION = 1
@@ -1483,15 +1483,15 @@ def render_report_html(
     page["glossary"] = glossary.for_report(season)
     page["rules"] = {"version": season.get("rules_version"), "current": rules_changelog.current_version()}
     blob = _json_for_script(page)
-    title = f"Agent Survivor season report {season.get('date') or season.get('season_id') or ''}".strip()
-    if report.get("letter"):
-        # the letter leads the page, so the tab and a shared link carry its title
-        title = f"{report['letter']['title']} · {title}"
+    # the tab and search results carry the result with real model names (backend/seo.py);
+    # a shared link adds the letter's title when the season has one
+    title = seo.report_title(report)
+    share_title = f"{title} · {report['letter']['title']}" if (report.get("letter") or {}).get("title") else title
     head = ""
     if report_url:
         # link previews on X and elsewhere; the image tag only when the share image can be fetched
         lead = (report.get("takeaways") or [{}])[0].get("text") or "After-action report and benchmark results."
-        tags = {"og:type": "article", "og:title": title, "og:description": lead, "og:url": report_url, "twitter:card": "summary"}
+        tags = {"og:type": "article", "og:title": share_title, "og:description": lead, "og:url": report_url, "twitter:card": "summary"}
         if share_base and share_base.startswith("/"):
             tags["og:image"] = f"{site.rstrip('/')}{share_base}season.png?v={season.get('index_version') or ''}" + (f"&k={key}" if key else "")
             tags["twitter:card"] = "summary_large_image"
@@ -1502,10 +1502,10 @@ def render_report_html(
         )
     policy = f'<meta http-equiv="Content-Security-Policy" content="{_html_escape(report_csp(header=False, template=template))}">'
     head = policy + ("\n" + head if head else "")
-    return fill_template(template, {"TITLE": _html_escape(title), "HEAD": head, "DATA": blob})
+    return fill_template(template, {"TITLE": _html_escape(title), "DESC": _html_escape(seo.report_description(report)), "HEAD": head, "DATA": blob})
 
 
-_SLOT = re.compile(r"__REPORT_(TITLE|HEAD|DATA)__")
+_SLOT = re.compile(r"__REPORT_(TITLE|DESC|HEAD|DATA)__")
 _MAIN_SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 
 

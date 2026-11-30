@@ -1285,6 +1285,52 @@ def season_report_data(season_id: str, name: str, k: str | None = None) -> Respo
     )
 
 
+# ---------------------------------------------------------- crawlers (backend/seo.py)
+CRAWL_CACHE_CONTROL = "public, max-age=900"
+
+
+def _etagged(body: str, media_type: str, cache: str, request: Request | None, extra: dict[str, str] | None = None) -> Response:
+    etag = '"' + hashlib.sha256(body.encode("utf-8")).hexdigest()[:32] + '"'
+    headers = {"Cache-Control": cache, "ETag": etag, "X-Content-Type-Options": "nosniff", **(extra or {})}
+    asked = request.headers.get("if-none-match") if request is not None else None
+    if asked and etag in [t.strip() for t in asked.split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type=media_type, headers=headers)
+
+
+@app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def robots_txt(request: Request) -> Response:
+    from .seo import robots_txt as robots
+
+    return _etagged(robots(), "text/plain; charset=utf-8", CRAWL_CACHE_CONTROL, request)
+
+
+@app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
+def sitemap_xml(request: Request) -> Response:
+    from . import live_season
+    from .seo import sitemap_xml as sitemap
+
+    return _etagged(sitemap(live_season.SEASONS_DIR), "application/xml; charset=utf-8", CRAWL_CACHE_CONTROL, request)
+
+
+@app.api_route("/{key}.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def indexnow_key(key: str, request: Request) -> Response:
+    from .seo import INDEXNOW_KEY
+
+    if key != INDEXNOW_KEY:
+        return _frontend_response(f"{key}.txt", request)
+    return _etagged(INDEXNOW_KEY, "text/plain; charset=utf-8", CRAWL_CACHE_CONTROL, request)
+
+
+@app.api_route("/index", methods=["GET", "HEAD"], include_in_schema=False)
+def survivor_index_page(request: Request) -> Response:
+    """The Agent Survivor Index: every model across the finished public seasons, server-rendered."""
+    from . import live_season
+    from .seo import render_index_html
+
+    return _etagged(render_index_html(live_season.SEASONS_DIR, FRONTEND_DIST), "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request)
+
+
 def _resolve_frontend_file(frontend_path: str) -> Path | None:
     if frontend_path.startswith(("api/", "media/")):
         return None
@@ -1314,6 +1360,9 @@ def _page_cache_control(path: Path) -> str:
 
 
 def _frontend_response(frontend_path: str, request: Request) -> Response:
+    if frontend_path == "index/":
+        # "/index" is the Index page (survivor_index_page), not the export's home file
+        return Response(status_code=301, headers={"Location": "/index", "Cache-Control": "public, max-age=86400"})
     candidate = _resolve_frontend_file(frontend_path)
     status_code = 200
     if candidate is None:
@@ -1322,6 +1371,11 @@ def _frontend_response(frontend_path: str, request: Request) -> Response:
         if frontend_path.startswith(("api/", "media/")) or not not_found.is_file():
             raise HTTPException(status_code=404, detail="Not Found")
         candidate, status_code = not_found, 404
+    if status_code == 200 and candidate.suffix == ".html":
+        # pages get their canonical link (and Methodology its date line) as they are served
+        from .seo import decorate_page
+
+        return _etagged(decorate_page(candidate.read_text(), frontend_path), "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request)
     response = FileResponse(
         candidate,
         status_code=status_code,
