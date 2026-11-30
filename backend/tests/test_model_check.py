@@ -112,5 +112,15 @@ class RequestPathTest(unittest.TestCase):
         self.assertEqual(sent[0]["provider"]["only"], ["Only One"])
 
 
+class FirstPartyTest(unittest.TestCase):
+    def test_a_labs_own_endpoint_is_first_party(self) -> None:
+        from backend import model_check
+
+        self.assertTrue(model_check.first_party("anthropic/claude-fable-5.2", "Anthropic"))
+        self.assertTrue(model_check.first_party("openai/gpt-6.2-astra", "OpenAI"))
+        self.assertFalse(model_check.first_party("anthropic/claude-fable-5.2", "Google"))
+        self.assertFalse(model_check.first_party("deepseek/deepseek-v4.1-flash-1017", "DeepInfra"))
+
+
 if __name__ == "__main__":
     unittest.main()

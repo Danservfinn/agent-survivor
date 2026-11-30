@@ -118,6 +118,26 @@
       },
       "failed": {},
       "checked": "2026-11-27"
+    },
+    "anthropic/claude-fable-5.2": {
+      "providers": [
+        "Anthropic"
+      ],
+      "formats": {
+        "Anthropic": "json"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
+    },
+    "openai/gpt-6.2-astra": {
+      "providers": [
+        "OpenAI"
+      ],
+      "formats": {
+        "OpenAI": "schema"
+      },
+      "failed": {},
+      "checked": "2026-11-30"
     }
   }
 }

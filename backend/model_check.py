@@ -43,6 +43,13 @@ ENDPOINTS_URL = "https://openrouter.ai/api/v1/models/{model}/endpoints"
 # failure of the provider's service quality on its own
 ALLOWED_FALLBACKS = ("transient_retry",)
 MIN_REASONING_SHARE = 0.75
+# A model's own lab serves it as designed. The newest Claude and GPT models reason
+# adaptively, only when a call needs it: on its own lab's endpoint Claude Fable 5.2
+# reasoned on 1 of 13 check calls and GPT-6.2 Astra on 1 of 13, and in the first
+# frontier season Claude Sonnet 5.5 reasoned on 8% of calls and GPT-6.2 Sol on 46%
+# (2026-11-30). The reasoning-share rule catches a third party that drops reasoning;
+# it is not applied to the lab's own endpoint.
+FIRST_PARTY = {"anthropic": ("Anthropic",), "openai": ("OpenAI",), "google": ("Google", "Google AI Studio")}
 
 
 def load_cases() -> list[dict[str, Any]]:
@@ -120,6 +127,10 @@ def check_call(model_id: str, provider: dict[str, Any], case: dict[str, Any], ap
     }
 
 
+def first_party(model_id: str, provider: str) -> bool:
+    return provider in FIRST_PARTY.get(model_id.split("/", 1)[0], ())
+
+
 def check_model(
     model_id: str,
     providers: list[str] | None = None,
@@ -127,7 +138,11 @@ def check_model(
     kinds: list[str] | None = None,
     api_key: str | None = None,
     max_workers: int = 16,
+    reply_format: str | None = None,
 ) -> dict[str, Any]:
+    """reply_format "json": check with JSON mode even where a provider takes a schema (Claude
+    Fable 5.2 returned empty replies to two prompts under the strict schema and answered them in
+    JSON mode, 2026-11-30); the pin then records "json" for that provider."""
     api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY is required")
@@ -136,6 +151,8 @@ def check_model(
     listed = eligible_providers(model_id, limit=None if providers else max_providers)
     if providers:
         listed = [p for p in listed if p["provider"] in providers]
+    if reply_format == "json":
+        listed = [{**p, "structured_outputs": False} for p in listed]
     cases = [c for c in load_cases() if not kinds or c["kind"] in kinds]
     jobs = [(p, case) for p in listed for case in cases]
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
@@ -145,7 +162,7 @@ def check_model(
         mine = [c for c in calls if c["provider"] == info["provider"]]
         failures = [f"{c['kind']}: {c['why']}" for c in mine if not c["ok"]]
         reasoned = [c for c in mine if c.get("reasoning_tokens")]
-        if reasons and mine and len(reasoned) < MIN_REASONING_SHARE * len(mine):
+        if reasons and mine and len(reasoned) < MIN_REASONING_SHARE * len(mine) and not first_party(model_id, info["provider"]):
             failures.append(f"reasoned on only {len(reasoned)} of {len(mine)} calls")
         report["providers"][info["provider"]] = {
             **info,
@@ -201,12 +218,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kinds", help="comma-separated call kinds (default: all thirteen)")
     parser.add_argument("--write-pins", action="store_true", help="keep the fastest passing providers in provider_pins.json")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
+    parser.add_argument("--format", choices=("json",), help="check in JSON mode even where a provider takes a schema")
     args = parser.parse_args(argv)
     report = check_model(
         args.model,
         providers=args.providers.split(",") if args.providers else None,
         max_providers=args.max_providers,
         kinds=args.kinds.split(",") if args.kinds else None,
+        reply_format=args.format,
     )
     print(json.dumps(report, indent=2)) if args.json else _print(report)
     if args.write_pins:
