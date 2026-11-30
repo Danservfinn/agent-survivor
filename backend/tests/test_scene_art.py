@@ -44,7 +44,7 @@ class SceneArtTest(unittest.TestCase):
         self.assertIn("not any real person or film character", scene_art.STYLE)
         self.assertIn("tropical", scene_art.STYLE)
         self.assertIn("No other logos", scene_art.STYLE)  # only the lab's own logo, on its pin
-        self.assertIn("military crew cut (not slicked back)", scene_art.STYLE)  # slicked hair pulled the model toward a real actor
+        self.assertIn("G-man business cut", scene_art.STYLE)
         for scene in found:
             self.assertTrue(scene["colours"].startswith("Ties: "))
         fin = self.report["finale"]
