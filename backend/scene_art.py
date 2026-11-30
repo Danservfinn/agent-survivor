@@ -43,8 +43,7 @@ STYLE = (
     "Cinematic graphic-novel illustration for a newsletter about a Survivor-style game played by AI agents on a tropical "
     "island: white-sand beaches, palm trees, dense green jungle, bamboo, tiki torches, driftwood and a fire pit, under "
     "golden-hour sun or warm torchlight at night, bold ink lines and rich saturated colour. Every player is a clone of one "
-    "original character (not any real person or film character), the Agent: a tall ordinary human man in his twenties, young and smooth-faced, with a short, round, boyish face: full rounded cheeks, a little chubby, a short distance "
-    "from hairline to chin, never long, lean or gaunt, long-legged and noticeably taller than average, with a thin, slender, unathletic build, narrow sloping shoulders and a suit that "
+    "original character (not any real person or film character), the Agent: a tall ordinary human man in his twenties, young and smooth-faced, long-legged and noticeably taller than average, with a thin, slender, unathletic build, narrow sloping shoulders and a suit that "
     "hangs slightly loose (not muscular, not broad), in the style of a "
     "1990s government G-man, natural skin tone, mid-brown hair in the classic 1990s G-man business cut: short, neatly combed straight back and slightly to "
     "one side with a little gel, every hair in place, with a strongly "
@@ -86,7 +85,7 @@ def _tree(report: dict[str, Any], aid: str | None) -> str:
 
 # one small, fixed difference per player, so each agent is recognisable from scene to scene
 VARIANTS = (
-    "a boyish, round face", "a slightly heavier build", "a slightly wider face",
+    "a boyish, round face", "a slightly heavier build", "a narrower, longer face",
     "a little shorter than the others", "a faint scatter of freckles", "a slightly darker complexion",
     "a paler complexion", "slightly broader shoulders", "a longer, sharper nose", "a slightly fuller face",
     "a higher hairline than the others", "a faint, boyish stubble",
