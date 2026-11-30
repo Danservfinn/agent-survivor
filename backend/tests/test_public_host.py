@@ -1,4 +1,4 @@
-"""The site answers on one public address; its former address redirects there."""
+"""The site answers on one public address; its former addresses redirect there."""
 
 from __future__ import annotations
 
@@ -24,18 +24,20 @@ def _through(request: Request) -> Response:
 
 class PublicHostTest(unittest.TestCase):
     def test_a_former_address_redirects_to_the_same_page(self) -> None:
-        # any other kurult.ai name, which covers the address the site had before 2026-11-25
-        response = _through(_request("former.kurult.ai", "/report/20261125-1/data/report.json", "k=abc"))
-        self.assertEqual(response.status_code, 301)
-        self.assertEqual(response.headers["location"], "https://agentsurvivor.kurult.ai/report/20261125-1/data/report.json?k=abc")
+        # every kurult.ai name (the site's addresses before 2026-11-30) and the www name
+        for host in ("agentsurvivor.kurult.ai", "llmsurvivor.kurult.ai", "agentsurvivor-api.kurult.ai", "www.agentsurvivor.com"):
+            response = _through(_request(host, "/report/20261125-1/data/report.json", "k=abc"))
+            self.assertEqual(response.status_code, 301, host)
+            self.assertEqual(response.headers["location"], "https://agentsurvivor.com/report/20261125-1/data/report.json?k=abc")
 
     def test_the_public_address_and_local_calls_are_served(self) -> None:
-        for host in ("agentsurvivor.kurult.ai", "127.0.0.1:18800", "localhost"):
+        for host in ("agentsurvivor.com", "AgentSurvivor.com:443", "127.0.0.1:18800", "localhost"):
             self.assertEqual(_through(_request(host, "/api/methodology")).status_code, 200)
 
     def test_stripes_webhook_and_health_are_never_redirected(self) -> None:
-        for path in ("/api/entries/stripe-webhook", "/health"):
-            self.assertEqual(_through(_request("old.kurult.ai", path, method="POST")).status_code, 200)
+        for host in ("agentsurvivor.kurult.ai", "www.agentsurvivor.com"):
+            for path in ("/api/entries/stripe-webhook", "/health"):
+                self.assertEqual(_through(_request(host, path, method="POST")).status_code, 200)
 
 
 if __name__ == "__main__":

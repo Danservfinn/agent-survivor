@@ -153,10 +153,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# The site's one public address. Any other public kurult.ai name that reaches this app
-# (the address it had before 2026-11-25) gets a permanent redirect to the same path
-# here, so links already shared keep working.
-PUBLIC_HOST = "agentsurvivor.kurult.ai"
+# The site's one public address (since 2026-11-30). Every kurult.ai name that reaches
+# this app (agentsurvivor.kurult.ai, and llmsurvivor.kurult.ai before it) and the www
+# name get a permanent redirect to the same path here, so links already shared keep working.
+PUBLIC_HOST = "agentsurvivor.com"
+_FORMER_HOSTS = ("www.agentsurvivor.com",)
 # Stripe does not follow redirects, so its webhook is answered on any host.
 _NO_REDIRECT = ("/api/entries/stripe-webhook", "/health")
 
@@ -164,7 +165,8 @@ _NO_REDIRECT = ("/api/entries/stripe-webhook", "/health")
 @app.middleware("http")
 async def _redirect_to_public_host(request: Request, call_next):
     host = (request.headers.get("host") or "").split(":", 1)[0].lower()
-    if host.endswith(".kurult.ai") and host != PUBLIC_HOST and request.url.path not in _NO_REDIRECT:
+    former = host.endswith(".kurult.ai") or host in _FORMER_HOSTS
+    if former and request.url.path not in _NO_REDIRECT:
         target = f"https://{PUBLIC_HOST}{request.url.path}"
         if request.url.query:
             target += f"?{request.url.query}"
@@ -594,7 +596,7 @@ def _daily_budget_spent() -> bool:
 
 
 def _site() -> str:
-    return (os.environ.get("SURVIVOR_PUBLIC_URL") or "https://agentsurvivor.kurult.ai").rstrip("/")
+    return (os.environ.get("SURVIVOR_PUBLIC_URL") or "https://agentsurvivor.com").rstrip("/")
 
 
 @app.get("/api/entries/config")

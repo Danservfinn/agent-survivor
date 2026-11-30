@@ -182,9 +182,15 @@ class PurgeTest(unittest.TestCase):
         self.assertEqual(record["purge"]["purged"], len(urls))
         self.assertTrue(all(len(files) <= 30 for _, _, files in calls))
         self.assertTrue(all(auth == "Bearer secret-token" for _, auth, _ in calls))
+        self.assertIn(f"https://agentsurvivor.com/report/{season_dir.name}", urls)
         self.assertIn(f"https://agentsurvivor.kurult.ai/report/{season_dir.name}", urls)
         self.assertIn(f"https://llmsurvivor.kurult.ai/report/{season_dir.name}/share/model-3.png", urls)
-        self.assertTrue(calls[0][0].endswith(f"/zones/{season_visibility.ZONE_ID}/purge_cache"))
+        # each zone is asked to purge only its own hostnames
+        for zone_url, _, files in calls:
+            zone_id = zone_url.split("/zones/")[1].split("/")[0]
+            hosts = season_visibility.ZONE_HOSTS[zone_id]
+            self.assertTrue(all(f.split("/")[2] in hosts for f in files), zone_id)
+        self.assertEqual({u.split("/zones/")[1].split("/")[0] for u, _, _ in calls}, set(season_visibility.ZONE_HOSTS))
 
     def test_no_token_no_call(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

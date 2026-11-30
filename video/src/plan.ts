@@ -4,7 +4,7 @@ export type ClipProps = {
   report: StageReport;
   /** X handle credited on the end card, e.g. "@agentsurvivor" */
   handle?: string | null;
-  /** public address of the site, e.g. "https://agentsurvivor.kurult.ai" */
+  /** public address of the site, e.g. "https://agentsurvivor.com" */
   site?: string | null;
 };
 

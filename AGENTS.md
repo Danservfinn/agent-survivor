@@ -1,6 +1,6 @@
 # Agent Survivor
 
-Workspace: `/Users/kublai/projects/agent_survivor_live`. Production runs from this directory (launchd `ai.kurult.agent-survivor-live`, port 18800, public at `agentsurvivor.kurult.ai`): rebuilding `frontend/out` or restarting the job is a production deploy.
+Workspace: `/Users/kublai/projects/agent_survivor_live`. Production runs from this directory (launchd `ai.kurult.agent-survivor-live`, port 18800, public at `agentsurvivor.com`): rebuilding `frontend/out` or restarting the job is a production deploy.
 
 ## Direction
 

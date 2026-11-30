@@ -33,8 +33,15 @@ FILE = "visibility.json"
 # withdrawn season is purged there too. The token can purge cache and nothing
 # else (minted 2026-11-25); the zone id is not secret.
 PURGE_TOKEN_FILE = Path(os.environ.get("SURVIVOR_CF_PURGE_TOKEN_FILE") or Path.home() / ".kublai" / "secrets" / "agent-survivor-cf-purge-token")
-ZONE_ID = os.environ.get("SURVIVOR_CF_ZONE_ID") or "5d7354c125785eca7b769bae72ce0515"
-SITE_HOSTS = ("agentsurvivor.kurult.ai", "llmsurvivor.kurult.ai")
+ZONE_ID = os.environ.get("SURVIVOR_CF_ZONE_ID") or "5d7354c125785eca7b769bae72ce0515"  # kurult.ai
+COM_ZONE_ID = os.environ.get("SURVIVOR_CF_COM_ZONE_ID") or "db0f4b3d9f72720ae4e954ed6bfc46b3"  # agentsurvivor.com
+# Every hostname that serves the site, by the Cloudflare zone that caches it.
+# www.agentsurvivor.com is redirected at the edge, so nothing is cached under it.
+ZONE_HOSTS = {
+    COM_ZONE_ID: ("agentsurvivor.com",),
+    ZONE_ID: ("agentsurvivor.kurult.ai", "llmsurvivor.kurult.ai"),
+}
+SITE_HOSTS = tuple(host for hosts in ZONE_HOSTS.values() for host in hosts)
 STATES = ("public", "unlisted", "withdrawn")
 
 
@@ -91,15 +98,15 @@ def set_state(season_dir: Path, new_state: str) -> dict[str, Any]:
     return record
 
 
-def season_urls(season_dir: Path) -> list[str]:
-    """Every public address of a season's files, on both hostnames."""
+def season_urls(season_dir: Path, hosts: tuple[str, ...] = SITE_HOSTS) -> list[str]:
+    """Every public address of a season's files, on each of the given hostnames."""
     sid = Path(season_dir).name
     paths = [f"/report/{sid}", f"/api/live-season/report/{sid}", f"/watch?season={sid}"]
     share = Path(season_dir) / "share"
     if share.is_dir():
         paths += [f"/report/{sid}/share/{f.name}" for f in sorted(share.iterdir()) if f.is_file()]
     paths += [f"/report/{sid}/data/{name}" for name in ("report.json", "prompts.jsonl.gz", "season.db", "entry-calls.jsonl.gz")]
-    return [f"https://{host}{path}" for host in SITE_HOSTS for path in paths]
+    return [f"https://{host}{path}" for host in hosts for path in paths]
 
 
 def purge_edge_cache(season_dir: Path) -> dict[str, Any]:
@@ -110,12 +117,15 @@ def purge_edge_cache(season_dir: Path) -> dict[str, Any]:
         token = PURGE_TOKEN_FILE.read_text().strip()
     except OSError:
         return {"ok": False, "reason": "no purge token on this machine"}
-    urls = season_urls(season_dir)
     purged = 0
-    for start in range(0, len(urls), 30):  # Cloudflare takes at most 30 files a call
-        batch = urls[start:start + 30]
+    # a zone purges only its own hostnames, so each zone gets its own calls
+    batches = []
+    for zone_id, hosts in ZONE_HOSTS.items():
+        urls = season_urls(season_dir, hosts)
+        batches += [(zone_id, urls[start:start + 30]) for start in range(0, len(urls), 30)]  # Cloudflare takes at most 30 files a call
+    for zone_id, batch in batches:
         request = urllib.request.Request(
-            f"https://api.cloudflare.com/client/v4/zones/{ZONE_ID}/purge_cache",
+            f"https://api.cloudflare.com/client/v4/zones/{zone_id}/purge_cache",
             data=json.dumps({"files": batch}).encode(),
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             method="POST",
