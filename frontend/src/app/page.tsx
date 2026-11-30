@@ -411,7 +411,7 @@ export default function Benchmark() {
           </div>
           {report && (
             <SeasonCircle
-              title={`Last season, replayed${report.season.date ? ` · ${friendlyDate(report.season.season_id)}` : ""}`}
+              title={`${report.season.finished ? "Last season, replayed" : "This season so far"}${report.season.date ? ` · ${friendlyDate(report.season.season_id)}` : ""}`}
               players={[...report.models]
                 .sort((a, b) => a.agent_id.localeCompare(b.agent_id))
                 .map((m) => ({ id: m.agent_id, model: m.model, modelId: m.model_id, alias: m.alias }))}
@@ -515,10 +515,10 @@ export default function Benchmark() {
       )}
 
       {(latest || report) && (
-        <section className="sec" id="result" aria-label="Last season">
+        <section className="sec" id="result" aria-label={report && !report.season.finished ? "Season in progress" : "Last season"}>
           <div className="wrap">
-            <p className="eyebrow">Last season</p>
-            <h2 className="big">{winner ? `${winner} won.` : "The newest season"}</h2>
+            <p className="eyebrow">{report && !report.season.finished ? "Season in progress" : "Last season"}</p>
+            <h2 className="big">{winner ? `${winner} won.` : report && !report.season.finished ? "No winner yet." : "The newest season"}</h2>
             <p className="sec-sub">
               {[
                 report ? friendlyDate(report.season.season_id) : latest?.season_id ? friendlyDate(latest.season_id) : null,
