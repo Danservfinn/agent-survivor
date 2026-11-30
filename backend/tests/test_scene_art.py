@@ -83,6 +83,7 @@ class LogoReferenceTest(unittest.TestCase):
         self.assertEqual(images, [b"png"])
         self.assertIn("reference image 1 is the logo for the agent in the emerald green tie", text)
         self.assertIn("plain badge", text)
+        self.assertIn("orange rounded square", text)  # Xiaomi has no logo file: described in words
         payload = scene_art._payload("hi", images)
         self.assertEqual(payload["messages"][0]["content"][1]["type"], "image_url")
 

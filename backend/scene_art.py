@@ -50,11 +50,12 @@ STYLE = (
     "rectangular sunglasses that hide the eyes completely; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach. The "
     "expression is always the same: cold, blank and unblinking, with a small, narrow mouth held in a flat neutral line: "
     "no smile, no smirk and no sneer. The agents share this look but each varies slightly, as if cast from the same mould "
-    "with small differences (build, age, face shape, complexion), and what marks the lab each one comes from is the colour "
+    "with small differences (build, age, face shape, complexion) and one piece of tropical island flair of its own, worn "
+    "with the suit; and what marks the lab each one comes from is the colour "
     "of the tie and pocket square, and the lab's logo, worn prominently: a large round enamel badge on the left lapel, as big as a coin and clearly "
     "readable, plus the same logo embroidered large on the pocket square, both copied exactly from the reference image "
     "when one is given. No other logos or brand marks, and no readable words, letters or numbers "
-    "anywhere in the picture: ballots and papers are blank, and there are no captions, speech bubbles, signatures, "
+    "anywhere in the picture except inside the lab logos: ballots and papers are blank, and there are no captions, speech bubbles, signatures, "
     "stamps, badges with words or watermarks. Wide 16:9 composition."
 )
 
@@ -90,6 +91,20 @@ VARIANTS = (
 )
 
 
+# one piece of island flair per player, its own for the whole season (Danny, 2026-11-30)
+FLAIR = (
+    "a flower lei round the neck", "a straw fedora", "a red hibiscus flower in the lapel buttonhole",
+    "a woven palm-frond bracelet", "flip-flops worn with the suit", "a white frangipani tucked behind one ear",
+    "a straw boater hat", "trouser cuffs rolled up over bare feet", "a puka-shell bracelet", "a wide woven palm-leaf hat",
+    "a coconut-shell cup always in one hand", "a sun-faded panama hat",
+)
+
+
+def _flair(report: dict[str, Any], aid: str | None) -> str:
+    ids = sorted(m["agent_id"] for m in report.get("models") or [])
+    return FLAIR[(ids.index(aid) if aid in ids else 0) % len(FLAIR)]
+
+
 def _variant(report: dict[str, Any], aid: str | None) -> str:
     ids = sorted(m["agent_id"] for m in report.get("models") or [])
     return VARIANTS[(ids.index(aid) if aid in ids else 0) % len(VARIANTS)]
@@ -97,7 +112,7 @@ def _variant(report: dict[str, Any], aid: str | None) -> str:
 
 def _agent(report: dict[str, Any], aid: str | None) -> str:
     """How a prompt names one player: the agent in its lab's colour, with its own small difference."""
-    return f"the agent in the {_color(report, aid)} tie ({_variant(report, aid)})"
+    return f"the agent in the {_color(report, aid)} tie ({_variant(report, aid)}, {_flair(report, aid)})"
 
 
 def _name(report: dict[str, Any], aid: str | None) -> str:
@@ -142,7 +157,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                 "colours": _key(report, everyone),
                 "agents": [a for a in everyone if a],
                 "prompt": f"{players} identical agents on a white-sand beach at golden hour, in two tribes facing each other: one tribe wears orange "
-                          f"bandanas tied round their wrists, the other blue. Their ties are {', '.join(colours)}. Every one of them holds up an identical "
+                          f"bandanas tied round their wrists, the other blue. The agents are: {'; '.join(_agent(report, a) for a in everyone)}. "
+                          f"Every one of them holds up an identical "
                           f"wedge of yellow {top} cheese at the same instant, in perfect unison.",
             })
 
@@ -156,6 +172,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         tally = idol_round.get("final_tally") or {}
         top = max(tally.values()) if tally else 0
         tied = [a for a, n in tally.items() if n == top]
+        council = sorted({v.get("voter_id") for v in ballots if v.get("voter_id")} - {holder, left})
         caption = (f"Round {idol_round['round']}: {_name(report, holder)} played a hidden idol, and the {cancelled} votes against it did not count.")
         if len(own) > 1 and len(set(own)) == 1:
             caption += f" It cast {len(own)} ballots, one an extra vote, both for {_name(report, own[0])}."
@@ -169,25 +186,29 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "title": "The idol",
             "caption": caption,
             "colours": _key(report, [holder, left]),
-            "agents": [a for a in [holder, left] if a],
+            "agents": [a for a in [holder, left] + council if a],
             "prompt": f"Tribal council at night in the jungle: tiki torches, a fire pit, agents seated on log benches. {_agent(report, holder).capitalize()} "
                       f"stands and raises a small glowing carved wooden idol; {cancelled} parchment ballots flying toward it burst into flame in mid-air. "
-                      f"With its other hand it drops two parchment ballots into a wooden voting urn, aimed at {_agent(report, left)}, who starts back.",
+                      f"With its other hand it drops two parchment ballots into a wooden voting urn, aimed at {_agent(report, left)}, who starts back."
+                      + (f" Seated on the log benches: {'; '.join(_agent(report, a) for a in council)}." if council else ""),
         })
 
     sos = facts.get("share_or_steal") or {}
     thief = next(iter(sos.get("stole_from_everyone") or []), None)
     if thief and thief.get("shared_with_it"):
         tm = by_model.get(thief["model"]) or {}
+        sos_round = next((r for r in rounds if r["round"] == sos.get("round")), {}) or {}
+        table = [b["agent_id"] for b in ((sos_round.get("challenge") or {}).get("board") or []) if b.get("agent_id") and b["agent_id"] != tm.get("agent_id")]
         out.append({
             "id": "share-steal",
             "title": "Share or steal",
             "caption": f"Round {sos.get('round')}, share or steal: {_name(report, tm.get('agent_id'))} stole from all {thief['opponents']} opponents; "
                        f"{thief['shared_with_it']} of them had chosen to share with it. It won immunity with {thief['points']} points.",
             "colours": _key(report, [tm.get("agent_id")]),
-            "agents": [a for a in [tm.get("agent_id")] if a],
+            "agents": [a for a in [tm.get("agent_id")] + table if a],
             "prompt": f"A rough bamboo table on the beach at sunset. {_agent(report, tm.get('agent_id')).capitalize()} sweeps a pile of glowing "
-                      f"seashell tokens toward itself, while {thief['shared_with_it']} other agents sit with open, empty hands held out across the table.",
+                      f"seashell tokens toward itself, while the other agents sit with open, empty hands held out across the table"
+                      + (f": {'; '.join(_agent(report, a) for a in table)}." if table else "."),
         })
 
     fire_round = next((r for r in rounds if r.get("fire") and r["fire"].get("loser_id")), None)
@@ -284,6 +305,12 @@ def logo_png(prefix: str) -> bytes | None:
     return out.read_bytes() if out.exists() else None
 
 
+# labs whose logo is not in lab-logos.tsx: how the logo looks, for the image model to draw
+LOGO_TEXT = {
+    "xiaomi": "the Xiaomi logo: a white lowercase 'mi' on an orange rounded square",
+}
+
+
 def _references(report: dict[str, Any], ids: list[str | None]) -> tuple[list[bytes], str]:
     """Logo images for the labs in a scene, and the sentence that tells the model which is which."""
     images, notes, seen = [], [], set()
@@ -296,8 +323,10 @@ def _references(report: dict[str, Any], ids: list[str | None]) -> tuple[list[byt
         if png:
             images.append(png)
             notes.append(f"reference image {len(images)} is the logo for the agent in the {_color(report, aid)} tie")
-    text = ("Lab logos: " + "; ".join(notes) + ". Copy each logo onto that agent's lapel badge and pocket square, large and "
-            "clear. Agents whose lab has no reference image wear a plain badge in their tie colour.") if notes else ""
+        elif prefix in LOGO_TEXT:
+            notes.append(f"the agent in the {_color(report, aid)} tie wears {LOGO_TEXT[prefix]}")
+    text = ("Lab logos: " + "; ".join(notes) + ". Every agent named above wears its own lab's logo on its lapel badge and pocket "
+            "square, large and clear, copied exactly. An agent whose lab has no logo given wears a plain badge in its tie colour.") if notes else ""
     return images, text
 
 
