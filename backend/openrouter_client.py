@@ -192,6 +192,13 @@ def active_prompt_profile_id() -> str:
     return PROMPT_PROFILE_IDS[prompt_profile()]
 
 
+# rules v47: one line a player keeps of what it observed at each step
+NOTICED_FIELD = (
+    "one private sentence: the most useful thing you saw or heard at this step that you did not know before "
+    "(a claim, a slip, who is with whom, how someone reacted), or null if nothing new"
+)
+
+
 @dataclass(frozen=True)
 class AgentAction:
     dialogue: str
@@ -205,6 +212,8 @@ class AgentAction:
     intended_effect: str | None = None
     confidence: float | None = None
     strategic_summary: str | None = None
+    # rules v47: what the player noticed at this step (private)
+    noticed: str | None = None
     win_condition: str | None = None
     threat_assessment: str | None = None
     leverage_plan: str | None = None
@@ -1040,6 +1049,9 @@ def _agent_prompt_v3(
         else ""
     )
     fields = [("summary", "one private sentence: what you decided and why")]
+    if inner_life_enabled():
+        # rules v47: what the player observed, kept beside what it decided and carried into later rounds
+        fields.append(("noticed", NOTICED_FIELD))
     step_fields = V3_REPLY_FIELDS.get(response_kind, [("target_id", "an allowed target id if your action names one, otherwise null")])
     if not inner_life_enabled():
         step_fields = [(name, text) for name, text in step_fields if name not in INNER_LIFE_FIELDS]
@@ -1173,6 +1185,9 @@ def _request_agent_action_with_model(
         # vote for a player not on its list, Granite invited a player from the
         # other tribe; both were caught only after the reply)
         "_schema_hints": _action_hints(response_kind, allowed_targets),
+        # rules v47: the preamble and the rules come first and are the same in every one of this
+        # player's calls; a provider that caches on request marks them (see _cache_marked)
+        "_cache_split": max(0, prompt.find("\nThis step:")),
     }
     response_payload = _post_chat_completion(payload, api_key)
     data: dict[str, Any]
@@ -1249,6 +1264,9 @@ def _request_agent_action_with_model(
         actor,
         fallback=None,
     )
+    noticed = _optional_short_text(data.get("noticed"), max_len=300)
+    if noticed and noticed.strip().lower() in ("null", "none", "nothing", "nothing new", "n/a"):
+        noticed = None
     move_type = _optional_short_text(data.get("move_type"), max_len=64)
     if move_type is None and data.get("promised_vote_target"):
         move_type = "vote_commitment"  # v3 asks for no move label; a promise is a commitment
@@ -1290,6 +1308,7 @@ def _request_agent_action_with_model(
         inner_thought=strategic_summary,
         model_id=model_id,
         target_id=target_id,
+        noticed=noticed,
         rejected_target=_rejected_target(data.get("target_id"), target_id),
         move_type=move_type,
         intended_effect=intended_effect,
@@ -2084,6 +2103,37 @@ def _sum_usage(kept: Any, dropped: Any) -> Any:
     return out
 
 
+# rules v47: providers that cache a prompt's start only when asked (Anthropic's models,
+# Google's). OpenAI, DeepSeek and others cache a repeated start by themselves. In the
+# first frontier season the Claude and Gemini calls cached nothing.
+CACHE_ON_REQUEST = ("anthropic/", "google/gemini")  # not Google's open Gemma models, served by other providers
+CACHE_MIN_CHARS = 4096  # about 1,000 tokens: below that a provider will not cache
+
+
+def _cache_marked(outbound: dict[str, Any], split: Any) -> dict[str, Any]:
+    """The request with its stable start marked for caching, for a model whose provider
+    caches only on request: the first user message is sent as two text parts, the
+    first carrying cache_control. The text sent is unchanged."""
+    model = str(outbound.get("model") or "")
+    if not isinstance(split, int) or split < CACHE_MIN_CHARS or not model.startswith(CACHE_ON_REQUEST):
+        return outbound
+    messages = []
+    marked = False
+    for message in outbound.get("messages") or []:
+        content = message.get("content")
+        if not marked and message.get("role") == "user" and isinstance(content, str) and len(content) > split:
+            message = {
+                **message,
+                "content": [
+                    {"type": "text", "text": content[:split], "cache_control": {"type": "ephemeral"}},
+                    {"type": "text", "text": content[split:]},
+                ],
+            }
+            marked = True
+        messages.append(message)
+    return {**outbound, "messages": messages}
+
+
 def _post_once(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:
     settings = get_llm_settings()
     if settings.provider == PROVIDER_OLLAMA:
@@ -2160,6 +2210,7 @@ def _post_once(payload: dict[str, Any], api_key: str | None) -> dict[str, Any]:
             # never send reasoning to a model without it: with
             # require_parameters no provider would be left to answer
             outbound = {key: value for key, value in outbound.items() if key != "reasoning"}
+        outbound = _cache_marked(outbound, payload.get("_cache_split"))
         request = urllib.request.Request(
             OPENROUTER_CHAT_URL,
             data=json.dumps(outbound).encode("utf-8"),

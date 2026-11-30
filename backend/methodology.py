@@ -144,6 +144,8 @@ def _code_facts() -> dict[str, Any]:
         "prompt": {
             "context_max_events": llm_context.MAX_CONTEXT_EVENTS,
             "context_max_chars": llm_context.MAX_CONTEXT_CHARS,
+            # rules v47: this round and the ones before it, up to this many, are always kept whole
+            "context_recent_rounds": llm_context.RECENT_ROUNDS,
             "spoken_line_max_words": openrouter_client.SPOKEN_LINE_MAX_WORDS,
             "ballot_reason_max_words": openrouter_client.BALLOT_REASON_MAX_WORDS,
             "notebook_max_chars": tc.NOTEBOOK_MAX_CHARS,

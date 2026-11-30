@@ -557,10 +557,15 @@ CHANGES: list[dict[str, Any]] = [
             "Each juror now questions every finalist once, in its own drawn order, and each finalist answers. A juror used to question one finalist of its choosing; in the first frontier season four of five questioned the same one.",
             "The jury deliberates twice: each juror speaks in an order drawn by the seed, then again in the reverse order. Each juror used to speak once, in seat order.",
             "The finale and the councils a juror sat in on reach it whole. Each prompt has a size limit, and the oldest events were dropped first; in the first frontier season every juror voted without the pitches, the finalists' questions to each other or most of the answers to the jury's own questions.",
+            "Players now act with the round in front of them. The size limit on each prompt counts only events older than last round: this round's and last round's events are always kept whole, older ones are kept up to 20,000 characters and 60 events (the oldest going first), and the rules, ledgers and brief never count. Through v46 one limit of 40,000 characters covered everything, the rules, ledgers and brief alone passed it by mid-game, and from round 4 of the first frontier season players voted and wrote their notebooks with no event of the round in front of them.",
+            "Each reply now carries a second private line beside what the player decided: what it noticed at that step. Both are read back for the rest of the round, and what it noticed is kept for later rounds (the newest rounds first, up to 6,000 characters); the step notes used to end with the round.",
+            "In a player's profile of another, the record is now written for the round only (new_record) and the game keeps every round's entry in record_log. It was one record rewritten in 50 words each round.",
+            "After the merge the rules about the tribe phase are replaced by one line, and challenges before last round are listed by result only. The tribe rules were a quarter of the rules sent on every call.",
+            "Claude and Gemini calls now mark the start of each prompt (the preamble and the rules, the same in every call a player makes) for the provider to cache; those providers cache only when asked, and cached nothing in the first frontier season. The words sent are unchanged.",
             "In the record kept of each finalist, \"first to commit\" now credits everyone who promised the decisive vote in the first talk where anyone did; whichever promise was stored first took sole credit. No player is shown that record now.",
-            "Why: Danny, 2026-11-30: the jurors should have access to the same information as jurors on the real Survivor, with sealed jury votes and talk between councils, after a review of the first frontier season's jury vote.",
+            "Why: Danny, 2026-11-30: the jurors should have access to the same information as jurors on the real Survivor, with sealed jury votes and talk between councils, after a review of the first frontier season's jury vote; and better recording of what players observe.",
         ],
-        "fingerprint": "5f72a435d2431f03",
+        "fingerprint": "17e5e83d85ec1e2d",
     },
 ]
 

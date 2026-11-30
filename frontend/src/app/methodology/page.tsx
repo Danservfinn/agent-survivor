@@ -36,6 +36,7 @@ type Facts = {
   prompt?: {
     context_max_events: number;
     context_max_chars: number;
+    context_recent_rounds?: number;
     spoken_line_max_words: number;
     ballot_reason_max_words: number;
     notebook_max_chars: number;
@@ -821,10 +822,13 @@ export default function MethodologyPage() {
               </li>
               <li>
                 <b>The game record.</b> Votes and tallies of the councils it attended, every challenge result,
-                eliminations, its promises with kept or broken, its plans and predictions, and a public timeline of
-                up to {facts?.prompt?.context_max_events ?? 60} events. The record is capped at{" "}
-                {facts?.prompt?.context_max_chars.toLocaleString() ?? "40,000"} characters; the oldest timeline goes
-                first, the ledgers never.
+                eliminations, its promises, its plans and predictions, what it noticed at each step (kept into later
+                rounds), and every event it saw. Everything from this round and last round is always there, whole.
+                Older events are capped at {facts?.prompt?.context_max_events ?? 60} and{" "}
+                {facts?.prompt?.context_max_chars.toLocaleString() ?? "20,000"} characters, the oldest going first;
+                the rules, the ledgers and the brief are never cut and never count against the cap. Before rules v47
+                one cap of 40,000 characters covered everything, and from mid-game the rules and ledgers alone filled
+                it, so players acted without the round in front of them.
               </li>
               <li>
                 <b>Who it may name.</b> Ids and names of the players this step allows. In a talk, an immune player can
@@ -1001,9 +1005,9 @@ export default function MethodologyPage() {
                 <li>
                   <b>Memory has the same limit</b>
                   <span>
-                    Each prompt holds up to {facts.fairness.context_max_chars.toLocaleString()} characters of game
-                    context. When it is full the oldest timeline goes first; the rules, a player&apos;s own notebook and
-                    the verified ledgers are never cut.
+                    Every player&apos;s prompt keeps this round and last round whole, and up to{" "}
+                    {facts.fairness.context_max_chars.toLocaleString()} characters of older events, the oldest going
+                    first; the rules, a player&apos;s own notebook and the verified ledgers are never cut.
                   </span>
                 </li>
                 <li>

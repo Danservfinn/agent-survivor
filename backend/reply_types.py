@@ -84,6 +84,7 @@ Hints = dict[str, Any]
 FIELD_TYPES: dict[str, Callable[[Hints], dict[str, Any] | None]] = {
     # player actions (openrouter_client.V3_REPLY_FIELDS)
     "summary": lambda h: TEXT,
+    "noticed": lambda h: TEXT,
     "dialogue": lambda h: TEXT,
     "target_id": lambda h: one_of_ids(h.get("target_ids")),
     "promised_vote_target": lambda h: one_of_ids(h.get("vote_ids")),
@@ -248,7 +249,7 @@ OPTIONAL_KEYS = frozenset({
     "show_idol", "show_ballot", "use_extra_vote", "play_idol", "receipt_id",
     "truth", "lie_purpose", "lie_goal_vote", "confidence",
     "pact", "end_pact", "promised_vote_target",
-    "thrown", "explanation", "why", "summary",
+    "thrown", "explanation", "why", "summary", "noticed",
     # a bid left out is no bid, a legal move
     "bid_extra_vote", "bid_idol", "bid_vote_peek",
     "image", "lessons", "confessional", "strategy",

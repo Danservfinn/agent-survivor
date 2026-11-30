@@ -19,6 +19,14 @@ from .llm_config import inner_life_enabled
 POSITIVE = {"trust", "gratitude", "loyalty", "respect", "affection", "admiration", "hope", "relief", "warmth", "friendship"}
 THOUGHTS_SHOWN = 8
 LIES_SHOWN = 6
+# rules v47: what a player noticed in earlier rounds, carried forward (newest rounds kept first)
+EARLIER_NOTES_CHARS = 6000
+EARLIER_NOTE_MAX = 200
+
+
+def _has_noticed(conn) -> bool:
+    """Seasons from before rules v47 have no noticed column (init_database adds it to a database it opens)."""
+    return any(row[1] == "noticed" for row in conn.execute("PRAGMA table_info(RoundThoughts)").fetchall())
 
 
 def _names(conn) -> dict[str, str]:
@@ -43,10 +51,11 @@ def record_thought(conn, round_number: int, agent_id: str, step: str, action: An
     if not inner_life_enabled() or action is None:
         return
     text = str(getattr(action, "strategic_summary", None) or getattr(action, "inner_thought", None) or "").strip()
-    if text:
+    noticed = str(getattr(action, "noticed", None) or "").strip() or None
+    if text or noticed:
         conn.execute(
-            "INSERT INTO RoundThoughts (round, agent_id, step, text) VALUES (?, ?, ?, ?)",
-            (round_number, agent_id, step, text[:300]),
+            "INSERT INTO RoundThoughts (round, agent_id, step, text, noticed) VALUES (?, ?, ?, ?, ?)",
+            (round_number, agent_id, step, text[:300], noticed[:300] if noticed else None),
         )
 
 
@@ -84,13 +93,53 @@ def train_of_thought(conn, actor_id: str, round_number: int, current_step: str) 
     """The player's own summaries from earlier steps this round. The current
     step is left out so calls within one step (talk picks, lines of one talk)
     see the same thing whether they run one at a time or at once."""
+    column = "noticed" if _has_noticed(conn) else "NULL AS noticed"
     rows = conn.execute(
-        "SELECT step, text FROM RoundThoughts WHERE round = ? AND agent_id = ? AND step != ? ORDER BY id",
+        f"SELECT step, text, {column} FROM RoundThoughts WHERE round = ? AND agent_id = ? AND step != ? ORDER BY id",
         (round_number, actor_id, current_step),
     ).fetchall()
     # labelled "decision", not "thought": Claude Opus 5.5 refused prompts that
     # fed its "train of thought" back to it (rules v18, 2026-11-26)
-    return [{"step": row["step"], "decision": row["text"]} for row in rows[-THOUGHTS_SHOWN:]]
+    out = []
+    for row in rows[-THOUGHTS_SHOWN:]:
+        entry = {"step": row["step"]}
+        if row["text"]:
+            entry["decision"] = row["text"]
+        if row["noticed"]:
+            entry["noticed"] = row["noticed"]
+        out.append(entry)
+    return out
+
+
+def earlier_notes(conn, actor_id: str, round_number: int) -> list[dict[str, Any]]:
+    """Rules v47: what the player noticed in earlier rounds, one entry a round, oldest first.
+    Within EARLIER_NOTES_CHARS, the newest rounds are kept first; each note is cut to
+    EARLIER_NOTE_MAX characters. Through v46 every step note was dropped when its round ended."""
+    if not _has_noticed(conn):
+        return []
+    rows = conn.execute(
+        "SELECT round, noticed FROM RoundThoughts WHERE agent_id = ? AND round < ? AND noticed IS NOT NULL AND noticed != '' ORDER BY round, id",
+        (actor_id, round_number),
+    ).fetchall()
+    by_round: dict[int, list[str]] = {}
+    for row in rows:
+        note = " ".join(str(row["noticed"]).split())[:EARLIER_NOTE_MAX]
+        if note and note not in by_round.setdefault(row["round"], []):
+            by_round[row["round"]].append(note)
+    kept: list[dict[str, Any]] = []
+    used = 0
+    for rnd in sorted(by_round, reverse=True):
+        notes = []
+        for note in by_round[rnd]:
+            if used + len(note) > EARLIER_NOTES_CHARS:
+                break
+            notes.append(note)
+            used += len(note)
+        if notes:
+            kept.append({"round": rnd, "noticed": notes})
+        if used >= EARLIER_NOTES_CHARS:
+            break
+    return sorted(kept, key=lambda entry: entry["round"])
 
 
 def own_lies(conn, actor_id: str, round_number: int) -> list[dict[str, Any]]:
@@ -219,6 +268,9 @@ def context_entries(conn, actor_id: str, round_number: int, current_step: str) -
     thoughts = train_of_thought(conn, actor_id, round_number, current_step)
     if thoughts:
         entries["your_earlier_decisions_this_round"] = thoughts
+    earlier = earlier_notes(conn, actor_id, round_number)
+    if earlier:
+        entries["what_you_noticed_in_earlier_rounds"] = earlier
     lies = own_lies(conn, actor_id, round_number)
     if lies:
         entries["your_lies_and_what_followed"] = lies
@@ -234,6 +286,7 @@ def context_entries(conn, actor_id: str, round_number: int, current_step: str) -
 
 __all__ = [
     "contradictions",
+    "earlier_notes",
     "context_entries",
     "expectation_read",
     "lie_landed",

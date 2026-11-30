@@ -181,8 +181,11 @@ def estimate_call_cost_usd(
 
 
 # Token budgets per response kind: (input, output). Contestant calls carry the
-# full game record (llm_context.MAX_CONTEXT_CHARS, up to about 10k tokens late
-# in a season) on top of a ~2.5k-token prompt; 8000 is a season average.
+# game record on top of a ~2.5k-token prompt; 8000 was a season average. Rules
+# v47 keeps this round and last round whole (late-game prompts about 25-30k
+# tokens, up from about 13k); the first frontier season billed 0.64x the
+# estimate, so the larger prompts should roughly meet it. Re-measure after the
+# first v47 season, with BILL_FACTOR.
 # v3 replies open with up to ~300 words of private thinking (about 500 tokens;
 # 150 words before 2026-11-25) before the decision, so contestant outputs carry
 # that on top.

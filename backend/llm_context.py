@@ -13,10 +13,15 @@ from .llm_config import advantages_enabled, feelings_enabled, host_questions_ena
 
 MAX_CONTEXT_EVENTS = 60
 HOST_CONTEXT_EVENTS = 24
-# Upper bound on a serialized contestant context. When over it, the oldest
-# timeline and private events are dropped first; the ledgers and the rules,
-# which are the verified record of the game, are never trimmed.
-MAX_CONTEXT_CHARS = 40_000
+# Rules v47: the size limit applies to events older than last round only. This
+# round's and last round's events are always kept whole, and the rules, ledgers
+# and brief never count against it. Through v46 one limit of 40,000 characters
+# covered everything, and by mid-game the rules, ledgers and brief alone passed
+# it: in the first frontier season every event was dropped from round 4 on, so
+# players voted and wrote their notebooks without the round in front of them.
+# Older events are dropped oldest first; MAX_CONTEXT_EVENTS caps their count.
+MAX_CONTEXT_CHARS = 20_000
+RECENT_ROUNDS = 2  # this round and the one before
 
 # rules v38 (backend/fire.py): the final four makes fire instead of voting
 FIRE_RULE = (
@@ -80,7 +85,8 @@ HOST_QUESTION_RULE = (
 )
 # a player's private inner life (SURVIVOR_INNER_LIFE)
 INNER_LIFE_RULE = (
-    "Your private record: after each step you keep a one-line summary, read back to you for the rest of the round. "
+    "Your private record: after each step you keep a one-line summary of what you decided and one of what you noticed. "
+    "Both are read back to you for the rest of the round, and what you noticed is kept for later rounds too. "
     "When you speak, you privately label your line true, half true or a lie; nobody else ever sees the label. You see "
     "your past lies and what followed, and how well you read what others expect of you."
 )
@@ -302,8 +308,9 @@ def build_agent_episode_context(
         if _participants_only_event(event) and actor_id in _participant_ids(event)
     ]
     alliance_memory = _actor_alliance_memory(conn, actor_id)
-    actor_private_memory = static_private_memory + alliance_memory + _tail([*event_private_memory, *private_group_memory])
-    public_timeline = _tail(public_timeline)
+    actor_private_memory = static_private_memory + alliance_memory + sorted(
+        [*event_private_memory, *private_group_memory], key=lambda e: (int(e.get("round") or 0), int(e.get("sequence") or 0))
+    )
     context: dict[str, Any] = {}
     if v3 and out_round is not None:
         context["situation_brief"] = _juror_brief(conn, actor_id, out_round)
@@ -316,11 +323,13 @@ def build_agent_episode_context(
     context |= {
         "visibility": "contestant_public_plus_own",
         "current_step": current_step,
-        "game_rules": game_rules(),
+        "game_rules": rules_now(conn),
         "season_context": _season_context(conn, round_number),
         "vote_history": _vote_history(conn, prior_events, eliminated_rounds, actor_id),
-        # a juror never sees a challenge played after it left
-        "challenge_history": [c for c in _challenge_history(conn) if out_round is None or c["round"] <= out_round],
+        # a juror never sees a challenge played after it left; older rounds in short (rules v47)
+        "challenge_history": _condense_challenges(
+            [c for c in _challenge_history(conn) if out_round is None or c["round"] <= out_round], round_number
+        ),
         "eliminations": _eliminations(conn),
         # private: promises this player made, and promises made to them, with kept/broken
         "your_promises": _your_promises(conn, actor_id),
@@ -362,7 +371,7 @@ def build_agent_episode_context(
     }
     # the mole round (rules v40): the rule for everyone, the secret role for the mole
     context |= party_games.mole_context(conn, actor_id, round_number, current_step)
-    context = _fit_budget(context, protected_private=len(static_private_memory) + len(alliance_memory))
+    context = _fit_budget(context, protected_private=len(static_private_memory) + len(alliance_memory), round_number=round_number)
     if sat_in_on:
         # outside the budget: what a juror on the show watches from the jury bench
         context["councils_you_sat_in_on_as_a_juror"] = sat_in_on
@@ -651,10 +660,6 @@ def _actor_alliance_memory(conn, actor_id: str) -> list[dict[str, Any]]:
 
 def _actor_label(event: dict[str, Any]) -> str:
     return ", ".join(event.get("actor_ids") or ["unknown"])
-
-
-def _tail(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return items[-MAX_CONTEXT_EVENTS:]
 
 
 def _season_context(conn, round_number: int) -> dict[str, Any]:
@@ -1641,6 +1646,43 @@ def _eliminations(conn) -> list[dict[str, Any]]:
 
 PROTECTED_PRIVATE_KINDS = {"confessional_memory", "hidden_idol", "active_alliance"}
 
+# rules v47: after the merge the rules about the tribe phase are replaced by one line. Each
+# prefix must start one of the rules (a test checks), so a reworded rule is never kept by mistake
+TRIBE_PHASE_RULES = (
+    "The season starts with the players drawn into two tribes",
+    "Before the merge each round has a tribe challenge",
+    "The tribes can be redrawn after any tribe council",
+    "Before the merge the tribes play one of six games",
+    "Three more tribe games are in the rotation",
+    "Before every tribe challenge the tribes meet for challenge talk",
+    "Once a season, in the second tribe round",
+)
+TRIBE_PHASE_OVER = (
+    "The tribe phase is over: the season began in two tribes, Ember and Tide, that played tribe challenges and could be "
+    "redrawn, and the tribes have merged. Its rules no longer apply; what happened in it is in your record."
+)
+# rules v47: challenge rounds before last round keep only these keys
+CHALLENGE_SUMMARY_KEYS = ("round", "challenge", "winner", "winning_tribe", "tribe_at_council", "immune", "decided_by")
+
+
+def rules_now(conn) -> list[str]:
+    """The rules a player is given. After the merge, the tribe phase's rules are one line
+    (rules v47: they were a quarter of the rules, sent on every call)."""
+    rules = game_rules()
+    if not tribes.tribes_enabled() or tribes.phase(conn) != tribes.MERGED or not tribes.events(conn, "merge"):
+        return rules
+    kept = [rule for rule in rules if not rule.startswith(TRIBE_PHASE_RULES)]
+    return [TRIBE_PHASE_OVER, *kept] if len(kept) < len(rules) else rules
+
+
+def _condense_challenges(history: list[dict[str, Any]], round_number: int) -> list[dict[str, Any]]:
+    """Every challenge, with the full moves of this round's and last round's only."""
+    first_recent = round_number - RECENT_ROUNDS + 1
+    return [
+        entry if entry.get("round", 0) >= first_recent else {k: entry[k] for k in CHALLENGE_SUMMARY_KEYS if k in entry}
+        for entry in history
+    ]
+
 # rules v47: what a player sees once it is voted out. A juror on the show sits in on each
 # council and the finale, and sees nothing of camp life or challenges
 JUROR_PHASES = ("tribal", "finale", "jury")
@@ -1741,8 +1783,9 @@ def _finale_record(conn, prior_events: list[dict[str, Any]], actor_id: str) -> l
 def add_open_promise(context: dict[str, Any], entry: dict[str, Any], *, made_by_you: bool) -> dict[str, Any]:
     """Add a promise made earlier in the current talk to a context built before
     the talk, exactly as rebuilding the context from the database would show it
-    (an open entry at the end of the list), then refit the size budget. Used when
-    talks run in parallel and contexts are built once per talk."""
+    (an open entry at the end of the list). Used when talks run in parallel and
+    contexts are built once per talk. The size limit counts events only (rules
+    v47), so a new promise never changes which events a player sees."""
     promises = context.get("your_promises")
     if promises is None:
         return context
@@ -1751,46 +1794,42 @@ def add_open_promise(context: dict[str, Any], entry: dict[str, Any], *, made_by_
     if any(all(item.get(k) == entry.get(k) for k in key) for item in bucket):
         return context  # the database keeps one row per promise (_record_promise)
     bucket.append(entry)
-    private = context.get("actor_private_memory") or []
-    protected = 0
-    while protected < len(private) and private[protected].get("kind") in PROTECTED_PRIVATE_KINDS:
-        protected += 1
-    already = context["context_digest"].get("trimmed_events", 0)
-    # measure exactly as a fresh build would: the counter is not yet set then.
-    # Measuring with it set dropped one extra old event at the size boundary, so
-    # a parallel talk saw a different window than the same talk run one at a time
-    context["context_digest"].pop("trimmed_events", None)
-    _fit_budget(context, protected_private=protected)
-    context["context_digest"]["trimmed_events"] += already
     return context
 
 
-def _fit_budget(context: dict[str, Any], *, protected_private: int) -> dict[str, Any]:
-    """Drop the oldest timeline events, then the oldest private events, until the
-    context fits. The first `protected_private` private entries (the player's own
-    memory and alliances) and every ledger are kept."""
+def _fit_budget(context: dict[str, Any], *, protected_private: int, round_number: int) -> dict[str, Any]:
+    """Rules v47: keep every event from this round and last round; of the older
+    events keep the newest MAX_CONTEXT_EVENTS, then drop the oldest until they fit
+    in MAX_CONTEXT_CHARS. The first `protected_private` private entries (the
+    player's own memory and alliances), every ledger, the rules and the brief are
+    always kept and never counted."""
     def encoded_len(value: Any) -> int:
         return len(json.dumps(value, separators=(",", ":"), sort_keys=True, default=str))
 
-    timeline = context["public_timeline"]
-    private = context["actor_private_memory"]
-    # measure once, then subtract each dropped entry (plus its comma) instead of
-    # re-encoding the whole context after every drop. The player's profiles
-    # (rules v40) never count against the budget, however often it is refitted.
-    total = encoded_len({k: v for k, v in context.items() if k != "your_player_profiles"})
-    trimmed = 0
     def position(entry: dict[str, Any]) -> tuple[int, int]:
         return (int(entry.get("round") or 0), int(entry.get("sequence") or 0))
 
-    while total > MAX_CONTEXT_CHARS and (timeline or len(private) > protected_private):
-        # drop whichever remaining event is oldest, public or private
-        take_private = len(private) > protected_private and (
-            not timeline or position(private[protected_private]) < position(timeline[0])
-        )
-        dropped = private.pop(protected_private) if take_private else timeline.pop(0)
+    first_recent = round_number - RECENT_ROUNDS + 1
+    timeline = context["public_timeline"]
+    private = context["actor_private_memory"]
+    protected, events = private[:protected_private], private[protected_private:]
+    older = sorted(
+        [("t", e) for e in timeline if position(e)[0] < first_recent] + [("p", e) for e in events if position(e)[0] < first_recent],
+        key=lambda item: position(item[1]),
+    )
+    keep = older[-MAX_CONTEXT_EVENTS:] if MAX_CONTEXT_EVENTS else []
+    trimmed = len(older) - len(keep)
+    total = sum(encoded_len(e) + 1 for _, e in keep)
+    while keep and total > MAX_CONTEXT_CHARS:
+        _, dropped = keep.pop(0)
         total -= encoded_len(dropped) + 1
         trimmed += 1
+    kept = {id(e) for _, e in keep}
+    context["public_timeline"] = [e for e in timeline if position(e)[0] >= first_recent or id(e) in kept]
+    context["actor_private_memory"] = protected + [e for e in events if position(e)[0] >= first_recent or id(e) in kept]
     context["context_digest"]["trimmed_events"] = trimmed
+    context["context_digest"]["public_events"] = len(context["public_timeline"])
+    context["context_digest"]["actor_private_events"] = len(context["actor_private_memory"])
     return context
 
 

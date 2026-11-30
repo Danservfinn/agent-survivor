@@ -25,7 +25,7 @@ FULL = {
     "allies": "Close to Oak, against Yew",
     "goal": "Reach the final three with Oak",
     "next_move": "Targets Yew next",
-    "record": "Voted Holly r1, Juniper r2; won immunity r3; promised me her vote r2 and kept it",
+    "new_record": "Voted Holly r1, Juniper r2; won immunity r3; promised me her vote r2 and kept it",
     "lies": "none",
     "debts": "I owe her a vote",
     "leverage": "Wants loyalty shown in public",
@@ -36,11 +36,11 @@ FULL = {
 
 class CleanTest(unittest.TestCase):
     def test_known_keys_kept_levels_read_and_parts_cut(self) -> None:
-        profile = player_profiles.clean({**FULL, "record": "x" * 2000})
+        profile = player_profiles.clean({**FULL, "new_record": "x" * 2000})
         self.assertNotIn("extra_key", profile)
         self.assertEqual(profile["trust"], "high")
         self.assertEqual(profile["threat"], "medium")
-        self.assertEqual(len(profile["record"]), player_profiles.PROFILE_FIELDS["record"][1])
+        self.assertEqual(len(profile["new_record"]), player_profiles.PROFILE_FIELDS["new_record"][1])
         self.assertNotIn("lies", profile)  # "none" is no lie recorded
         self.assertLessEqual(len(json.dumps(profile)), player_profiles.PROFILE_MAX_CHARS + 400)
 
@@ -92,6 +92,32 @@ class StoreTest(_Db):
         self.assertEqual(held[a][0], 2)
         self.assertEqual(held[a][1]["read"], "Now a schemer")
         self.assertEqual(held[b][0], 1)  # left out in round 2: the last one is kept
+
+    def test_the_record_accumulates_round_by_round(self) -> None:
+        # rules v47: each round's new_record is appended; it used to be one record rewritten in 50 words
+        me, a = self.ids[:2]
+        self.write(1, me, [a], new_record="Promised me Holly.")
+        self.write(2, me, [a], new_record="Voted with me on Oak.")
+        self.write(3, me, [a], new_record="")  # nothing new this round: the log carries over
+        self.write(3, me, [a], new_record="Seen talking to Elm.")  # a rewrite in the same round replaces that round's entry
+        profile = player_profiles.latest(self.conn, me)[a][1]
+        self.assertNotIn("new_record", profile)
+        self.assertEqual(profile["record_log"], [
+            {"round": 1, "note": "Promised me Holly."},
+            {"round": 2, "note": "Voted with me on Oak."},
+            {"round": 3, "note": "Seen talking to Elm."},
+        ])
+
+    def test_a_profile_from_before_v47_seeds_the_log(self) -> None:
+        me, a = self.ids[:2]
+        self.conn.execute(
+            "INSERT INTO PlayerProfiles (round, author_id, about_id, profile) VALUES (?, ?, ?, ?)",
+            (1, me, a, json.dumps({"read": "x", "record": "Old record."})),
+        )
+        self.write(2, me, [a], new_record="New this round.")
+        self.assertEqual(player_profiles.latest(self.conn, me)[a][1]["record_log"], [
+            {"round": 1, "note": "Old record."}, {"round": 2, "note": "New this round."},
+        ])
 
     def test_unknown_names_are_ignored(self) -> None:
         self.assertEqual(player_profiles.store(self.conn, 1, self.ids[0], {"Nobody": FULL}, tc._resolve_player), 0)

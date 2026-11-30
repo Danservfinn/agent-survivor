@@ -924,7 +924,9 @@ function notebookBlock(m) {
           h("p", { class: "nb-h" }, h("b", null, who(x.about)), " · written round " + e.round + (e.trust ? " · trust " + e.trust : "") + (e.threat ? " · threat " + e.threat : "")),
           e.read ? h("p", { class: "note", text: named(e.read) }) : null,
           [["Strengths", e.strengths], ["Weaknesses", e.weaknesses], ["Allies", e.allies], ["Its goal", e.goal], ["Next move", e.next_move],
-           ["How to work them", e.leverage], ["Lies caught", e.lies], ["Endgame", e.endgame]]
+           ["How to work them", e.leverage], ["Lies caught", e.lies], ["Endgame", e.endgame],
+           // rules v47: the record accumulates one entry a round
+           ["Its record of them", Array.isArray(e.record_log) ? e.record_log.map(function (x) { return "R" + x.round + " " + x.note; }).join(" · ") : e.record]]
             .filter(function (r) { return r[1]; }).map(function (r) { return h("p", { class: "nb-line" }, h("b", { text: r[0] + ": " }), named(r[1])); }));
       }))
   ];
@@ -1808,7 +1810,7 @@ function finale() {
 
 /* ---------- player profiles (rules v40): what each model wrote about each other one */
 var PROFILE_PARTS = [["read", "Read"], ["strengths", "Strengths"], ["weaknesses", "Weaknesses"], ["trust_why", "Trust"], ["threat_why", "Threat"],
-  ["allies", "Allies and rivals"], ["goal", "Goal"], ["next_move", "Next move"], ["record", "Its record of them"], ["lies", "Lies caught"],
+  ["allies", "Allies and rivals"], ["goal", "Goal"], ["next_move", "Next move"], ["record", "Its record of them"], ["record_log", "Its record of them, by round"], ["lies", "Lies caught"],
   ["debts", "Debts"], ["leverage", "How to work them"], ["endgame", "Endgame"]];
 function profiles() {
   var P = D.profiles || {};
@@ -1824,7 +1826,9 @@ function profiles() {
         return h("div", { class: "vote", style: "display:block;margin-bottom:14px" },
           h("p", null, h("b", null, who(s.about_id)), " · written in round " + last.round + (last.trust ? " · trust " + last.trust : "") + (last.threat ? " · threat " + last.threat : "")),
           PROFILE_PARTS.filter(function (part) { return last[part[0]]; }).map(function (part) {
-            return h("p", { class: "note", style: "margin:2px 0" }, h("b", { text: part[1] + ": " }), last[part[0]]);
+            // rules v47: the record accumulates, one entry a round
+            var value = Array.isArray(last[part[0]]) ? last[part[0]].map(function (e) { return "R" + e.round + " " + e.note; }).join(" · ") : last[part[0]];
+            return h("p", { class: "note", style: "margin:2px 0" }, h("b", { text: part[1] + ": " }), named(value));
           }),
           s.rounds.length > 1 ? h("p", { class: "card-sub", style: "margin-top:4px", text: "Trust/threat by round: " + moves }) : null);
       })));

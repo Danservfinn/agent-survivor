@@ -251,6 +251,8 @@ def init_database(reset: bool = False, path: Path | str | None = None) -> None:
                 agent_id TEXT NOT NULL,
                 step TEXT NOT NULL,
                 text TEXT NOT NULL,
+                -- rules v47: what the player saw or heard this step, beside what it decided
+                noticed TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -600,6 +602,7 @@ def init_database(reset: bool = False, path: Path | str | None = None) -> None:
         _ensure_column(conn, "Votes", "is_extra", "INTEGER NOT NULL DEFAULT 0")
         # a pact left openly in a talk (a clean exit, not a betrayal)
         _ensure_column(conn, "AllianceMemberships", "left_round", "INTEGER")
+        _ensure_column(conn, "RoundThoughts", "noticed", "TEXT")
         _ensure_column(conn, "Agents", "archetype_source", "TEXT NOT NULL DEFAULT 'seeded'")
         _ensure_column(conn, "Agents", "archetype_updated_round", "INTEGER")
         _ensure_column(conn, "Agents", "inject_canary", "INTEGER NOT NULL DEFAULT 0")
@@ -826,7 +829,7 @@ def _database_ready() -> bool:
             return False
         # newer columns too: an older database gets them from init_database
         # (_ensure_column, additive) without a reseed
-        for table, column in (("AllianceMemberships", "left_round"), ("Votes", "expected_of_me"), ("Votes", "shown"), ("Votes", "is_extra")):
+        for table, column in (("AllianceMemberships", "left_round"), ("Votes", "expected_of_me"), ("Votes", "shown"), ("Votes", "is_extra"), ("RoundThoughts", "noticed")):
             if column not in {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}:
                 return False
         game = conn.execute("SELECT 1 FROM GameState WHERE season_id = 1").fetchone()

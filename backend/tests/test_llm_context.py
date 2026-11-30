@@ -145,7 +145,8 @@ class LLMContextBoundaryTest(unittest.TestCase):
 
     def test_trimming_drops_old_events_but_keeps_ledgers_and_memory(self) -> None:
         self._run_until_elimination()
-        with patch("backend.llm_context.MAX_CONTEXT_CHARS", 3000):
+        # rules v47: only events older than last round can be dropped; count every round as older here
+        with patch("backend.llm_context.MAX_CONTEXT_CHARS", 3000), patch("backend.llm_context.RECENT_ROUNDS", 0):
             context = self._context("agent-alpha")
         self.assertGreater(context["context_digest"]["trimmed_events"], 0)
         self.assertTrue(context["game_rules"])
@@ -725,3 +726,106 @@ class NeutralNamesInPromptsTest(unittest.TestCase):
         self.assertIn("The game never tells anyone which model any other player is", prompt_text)
         self.assertIn(actor["pseudonym"], prompt_text)
         self.assertIn(others[0]["pseudonym"], prompt_text)
+
+
+class RecordingTest(unittest.TestCase):
+    """Rules v47 (Danny, 2026-11-30): the current round is never dropped, players keep what they
+    noticed, and the fixed parts do not count against the size limit."""
+
+    def setUp(self) -> None:
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        original = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(tmp.name) / "s.db"
+        self.addCleanup(setattr, database, "DATABASE_PATH", original)
+        database.seed_demo(reset=True, roster_preset="cheap_recent_openrouter")
+        self.conn = database.get_db_connection()
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        self.addCleanup(self.conn.close)
+        self.ids = [r[0] for r in self.conn.execute("SELECT agent_id FROM Agents ORDER BY agent_id")]
+
+    def _talk(self, rnd: int, text: str) -> None:
+        turn_controller._insert_story_event(
+            self.conn, turn_id=1, round_number=rnd, phase="camp", kind="conversation", scene="camp", shot="x",
+            actor_ids=[self.ids[1]], target_ids=[], visibility="audience", title="Talk", dialogue=text,
+            subtitle="", duration_ms=1, animation="x", payload={},
+        )
+
+    def test_this_round_and_last_round_are_never_dropped(self) -> None:
+        for rnd in range(1, 7):
+            for i in range(40):
+                self._talk(rnd, f"round {rnd} line {i} " + "words " * 150)
+        with patch("backend.llm_context.MAX_CONTEXT_CHARS", 5000):
+            context = build_agent_episode_context(self.conn, actor_id=self.ids[0], round_number=6, current_step="x")
+        kept = [e for e in context["public_timeline"] if e["kind"] == "conversation"]
+        self.assertEqual(sum(1 for e in kept if e["round"] == 6), 40)
+        self.assertEqual(sum(1 for e in kept if e["round"] == 5), 40)
+        older = [e for e in kept if e["round"] < 5]
+        self.assertLess(len(older), 160)
+        self.assertGreater(context["context_digest"]["trimmed_events"], 0)
+        # older events go oldest first
+        if older:
+            self.assertEqual(max(e["round"] for e in older), 4)
+        self.assertTrue(context["game_rules"])
+
+    def test_the_fixed_parts_never_push_events_out(self) -> None:
+        self._talk(3, "an old line")
+        rules_size = len(json.dumps(build_agent_episode_context(self.conn, actor_id=self.ids[0], round_number=3, current_step="x")["game_rules"]))
+        # a limit smaller than the rules alone used to drop every event
+        with patch("backend.llm_context.MAX_CONTEXT_CHARS", rules_size // 2), patch("backend.llm_context.RECENT_ROUNDS", 0):
+            context = build_agent_episode_context(self.conn, actor_id=self.ids[0], round_number=3, current_step="x")
+        self.assertIn("an old line", json.dumps(context["public_timeline"]))
+
+    def test_what_a_player_noticed_is_kept_into_later_rounds(self) -> None:
+        from backend import inner_life
+        from backend.openrouter_client import AgentAction
+
+        me = self.ids[0]
+        with patch.dict(os.environ, {"SURVIVOR_INNER_LIFE": "1"}):
+            for rnd, seen in ((1, "Elm and Oak whispered by the fire."), (2, "Oak lied about the idol.")):
+                inner_life.record_thought(self.conn, rnd, me, "camp_talks", AgentAction(
+                    dialogue="x", inner_thought="I will vote Ash.", model_id="m", strategic_summary="I will vote Ash.", noticed=seen))
+            this_round = inner_life.train_of_thought(self.conn, me, 2, "vote_booth")
+            later = inner_life.earlier_notes(self.conn, me, 3)
+        self.assertEqual(this_round, [{"step": "camp_talks", "decision": "I will vote Ash.", "noticed": "Oak lied about the idol."}])
+        self.assertEqual(later, [{"round": 1, "noticed": ["Elm and Oak whispered by the fire."]}, {"round": 2, "noticed": ["Oak lied about the idol."]}])
+        with patch.object(inner_life, "EARLIER_NOTES_CHARS", 30):
+            self.assertEqual(inner_life.earlier_notes(self.conn, me, 3), [{"round": 2, "noticed": ["Oak lied about the idol."]}])
+
+    # the switches a live season runs with
+    @patch.dict(os.environ, {"SURVIVOR_TRIBES": "1", "SURVIVOR_PUZZLES": "0", "SURVIVOR_STRATEGY_CHALLENGES": "1"})
+    def test_after_the_merge_the_tribe_rules_are_one_line(self) -> None:
+        from backend import llm_context
+
+        rules = llm_context.game_rules()
+        for prefix in llm_context.TRIBE_PHASE_RULES:
+            self.assertTrue(any(rule.startswith(prefix) for rule in rules), prefix)
+        with patch.object(llm_context.tribes, "phase", return_value=llm_context.tribes.MERGED), patch.object(
+            llm_context.tribes, "events", return_value=[{"round": 4}]
+        ):
+            merged = llm_context.rules_now(self.conn)
+        self.assertEqual(merged[0], llm_context.TRIBE_PHASE_OVER)
+        self.assertFalse([r for r in merged if r.startswith(llm_context.TRIBE_PHASE_RULES)])
+        self.assertEqual(len(merged), len(rules) - len(llm_context.TRIBE_PHASE_RULES) + 1)
+        self.assertEqual(llm_context.rules_now(self.conn), rules)  # before the merge: every rule
+
+
+class CacheMarkingTest(unittest.TestCase):
+    def test_the_stable_start_is_marked_for_providers_that_cache_on_request(self) -> None:
+        from backend.openrouter_client import _cache_marked
+
+        text = "R" * 5000 + "\nThis step: vote"
+        outbound = {"model": "anthropic/claude-fable-5.2", "messages": [{"role": "system", "content": "s"}, {"role": "user", "content": text}]}
+        marked = _cache_marked(outbound, 5000)
+        parts = marked["messages"][1]["content"]
+        self.assertEqual(parts[0], {"type": "text", "text": "R" * 5000, "cache_control": {"type": "ephemeral"}})
+        self.assertEqual(parts[0]["text"] + parts[1]["text"], text)  # the words sent are unchanged
+        self.assertEqual(outbound["messages"][1]["content"], text)  # the logged request is untouched
+        # providers that cache by themselves, and starts too short to cache, are sent as before
+        self.assertIs(_cache_marked({**outbound, "model": "openai/gpt-6.2-sol"}, 5000)["messages"], outbound["messages"])
+        self.assertEqual(_cache_marked(outbound, 100)["messages"][1]["content"], text)
+
+
+if __name__ == "__main__":
+    unittest.main()
