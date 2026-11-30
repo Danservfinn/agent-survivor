@@ -1170,8 +1170,10 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         # R2: a rescored season keeps the index it was first published with, in the download
         "earlier_index": _earlier_index(season_dir),
         # illustrations of key scenes, when an operator has painted them (scripts/build_scene_art.py)
+        # the image's own hash versions its address: a repainted picture never reuses a cached copy
         "scenes": [
-            {k: sc.get(k) for k in ("id", "title", "caption", "colours", "file", "model", "key")}
+            {**{k: sc.get(k) for k in ("id", "title", "caption", "colours", "file", "model")},
+             "key": hashlib.sha256((season_dir / "share" / sc["file"]).read_bytes()).hexdigest()[:16]}
             for sc in scene_art.load(season_dir)
         ],
         # every season stands alone: no figures pooled from other seasons (they live on /history)
