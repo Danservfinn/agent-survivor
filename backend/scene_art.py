@@ -61,12 +61,14 @@ STYLE = (
 )
 
 # the host (Danny, 2026-11-30): the classic reality-competition host, as an original character. Not a likeness of
-# any real presenter: the face and hair are chosen to be unlike any real host; the role, outfit and props carry it.
+# any real presenter: the hair (thick, wavy, black, a little long) is chosen to be unlike any real host; the role,
+# outfit and props carry it.
 HOST = (
     "the Host, an original character (not any real person or television presenter): a human man in his early fifties, "
-    "a shaved head and a neatly trimmed full dark-grey beard, deep-set eyes, sun-tanned, a broad warm grin when he "
-    "speaks and a serious, searching look at council; a faded blue linen button-up shirt with the sleeves rolled to "
-    "the elbow, open at the collar over a grey t-shirt, khaki cargo trousers and scuffed hiking boots; no sunglasses, "
+    "a full head of thick, wavy jet-black hair worn a little long and swept back to the collar, clean-shaven with no "
+    "beard or stubble, dark heavy eyebrows, deep-set eyes, sun-tanned, a broad warm grin when he speaks and a serious, "
+    "searching look at council; a faded blue short-sleeved linen button-up shirt, open at the collar, khaki shorts and "
+    "leather sandals; no sunglasses, "
     "no earpiece and no suit, so he is plainly not one of the agents"
 )
 
