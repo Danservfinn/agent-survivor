@@ -189,6 +189,10 @@ class JuryDossierTest(unittest.TestCase):
         questions = [entry for entry in event["payload"]["cross_examination"]]
         self.assertEqual(len(questions), len(self.jury))
         self.assertTrue(all(entry["finalist"] == chosen for entry in questions))
+        # only what the jurors asked: no scripted line stored as a juror's words (2026-11-30)
+        texts = [line["text"] for line in event["payload"]["speaker_lines"]]
+        self.assertNotIn(tc.SCRIPTED_JURY_LINE, texts)
+        self.assertIn("Why did you break your promise?", texts)
 
 
 if __name__ == "__main__":

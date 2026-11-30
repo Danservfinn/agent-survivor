@@ -6580,19 +6580,21 @@ def _finale_rebuttal_event(conn, round_number: int, turn_id: int) -> dict[str, A
     )
 
 
+# A scripted juror line for test runs with no model calls. Until 2026-11-30 it opened
+# every live season's jury questions too, stored as if each juror had said it, and the
+# finalists and jurors read it later as a juror's words. A live season stores only what
+# the jurors asked.
+SCRIPTED_JURY_LINE = "I need to know which finalist owned their game instead of hiding behind the vote math."
+
+
 def _jury_questions_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
     jury = _jury_rows(conn)
     finalists = _active_agent_rows(conn)
     finalist_names = ", ".join(agent["pseudonym"] for agent in finalists)
-    lines = [
-        {
-            "agent_id": juror["agent_id"],
-            "text": f"I need to know which finalist owned their game instead of hiding behind the vote math.",
-        }
-        for juror in jury
-    ]
+    live = should_use_live_llm()
+    lines = [] if live else [{"agent_id": juror["agent_id"], "text": SCRIPTED_JURY_LINE} for juror in jury]
     live_metadata: list[dict[str, Any]] = []
-    if should_use_live_llm() and jury and finalists:
+    if live and jury and finalists:
         # cross-examination: each juror reads every finalist's verified record,
         # picks the finalist it wants to question, and that finalist answers live
         for juror in jury:
