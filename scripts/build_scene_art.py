@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     only = [s.strip() for s in args.only.split(",") if s.strip()] or None
 
     if args.dry_run:
-        for scene in scene_art.scenes(report, facts):
+        for scene in scene_art.season_scenes(report, facts):
             print(f"[{scene['id']}] {scene['title']}\n  caption: {scene['caption']}\n  prompt: {scene['prompt']}\n")
         return 0
 

@@ -94,3 +94,19 @@ class LogoReferenceTest(unittest.TestCase):
         marks = scene_art._lab_marks()
         self.assertIn("openai", marks)
         self.assertTrue(marks["openai"]["markup"].startswith("<path"))
+
+
+class RoundScenesTest(unittest.TestCase):
+    """Danny, 2026-11-30: every round of the season has a picture."""
+
+    def test_every_round_with_a_challenge_or_exit_has_one_scene(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        season = copy_season(Path(tmp.name))
+        report = build_season_report(season)
+        facts = season_insights.this_season(season, report)
+        found = scene_art.season_scenes(report, facts)
+        rounds = [r["round"] for r in report["rounds"] if r.get("eliminated_id") or r.get("challenge")]
+        self.assertEqual([s["round"] for s in found if s.get("round")], rounds)
+        for s in found:
+            self.assertTrue(s["caption"] and s["prompt"])

@@ -230,7 +230,7 @@ def check(markdown: str, facts: dict[str, Any], season_dir: Path | str, names: l
         if embed.group(1) == "scene":
             from .scene_art import SCENE_IDS
 
-            if embed.group(2).strip() not in SCENE_IDS:
+            if embed.group(2).strip() not in SCENE_IDS and not re.fullmatch(r"round-\d{1,2}", embed.group(2).strip()):
                 problems.append(f"there is no scene named {embed.group(2).strip()!r} ({', '.join(SCENE_IDS)})")
             continue
         for model in (m.strip() for m in embed.group(2).split(",") if m.strip()):

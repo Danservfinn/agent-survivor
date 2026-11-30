@@ -409,6 +409,123 @@ def _bind_logos(report: dict[str, Any], prompt: str, ids: list[str | None], logo
     return prompt
 
 
+def _vote_line(report: dict[str, Any], rnd: dict[str, Any]) -> str:
+    left = rnd.get("eliminated_id")
+    if not left:
+        return ""
+    if rnd.get("decided_by") == "fire":
+        return f" {_name(report, left)} lost the fire challenge."
+    return f" {_name(report, left)} was voted out" + (f", {rnd['tally_text']}." if rnd.get("tally_text") else ".")
+
+
+def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, Any]) -> dict[str, Any]:
+    """A picture for one round with no story scene of its own: its challenge, by type, else its council.
+    Every fact in the caption comes from the round's record."""
+    rn = rnd["round"]
+    ch = rnd.get("challenge") or {}
+    kind = ch.get("type") or ""
+    tribes = rnd.get("tribes") or {}
+    left = rnd.get("eliminated_id")
+    imm = (ch.get("immunity_ids") or [None])[0]
+    ballots = [v for v in rnd.get("votes") or [] if not v.get("is_revote")]
+    voters = sorted({v.get("voter_id") for v in ballots if v.get("voter_id")} - {left})
+    scene = {"id": f"round-{rn}", "title": f"Round {rn}"}
+    mole = next((m for m in facts.get("moles") or [] if m.get("round") == rn and m.get("agent_id") == left), None)
+    if mole:
+        scene.update(
+            caption=f"Round {rn}: each tribe hid a mole, told to make its own side lose. {tribes.get('losing_tribe') or 'One tribe'} lost, and "
+                    f"{mole['named_by']} of {_name(report, left)}'s {mole['tribemates']} tribemates named it as their mole." + _vote_line(report, rnd),
+            agents=[left] + voters, logo_agents=[left],
+            prompt=f"Dusk at a tribe's camp on the beach. Four agents stand in a half circle and point accusingly at {_agent(report, left)}, "
+                   f"who stands alone by the fire with empty hands. The other tribe watches from far down the beach.")
+    elif kind == "tribe_battlefields" and ch.get("member_splits"):
+        win, lose = tribes.get("winning_tribe"), tribes.get("losing_tribe")
+        same = len({tuple(v) for v in (ch["member_splits"].get(win) or {}).values()}) == 1
+        scene.update(
+            caption=f"Round {rn}, three battlefields: each player split 12 points over three fields, and the tribe's average decided each field. "
+                    + (f"Every {win} player made the same split. " if same else "")
+                    + f"{win} won {(ch.get('fields_won') or {}).get(win)} fields to {(ch.get('fields_won') or {}).get(lose)}." + _vote_line(report, rnd),
+            agents=[left] if left else [], logo_agents=[left] if left else [],
+            prompt=f"Two tribes face each other across a large sand-table map of three hills, each marked with a small bamboo flag. The tribe "
+                   f"with orange bandanas pushes identical piles of stones onto two of the hills in perfect unison; the blue-bandana tribe "
+                   f"spreads its stones unevenly, and among them stands {_agent(report, left)}, frowning.")
+    elif kind == "tribe_contact":
+        best = max(facts.get("contact") or [{}], key=lambda c: c.get("own_tribe_pct") or 0)
+        giver = best.get("giver_id")
+        scene.update(
+            caption=f"Round {rn}, Contact: one player gave a one-word clue for a secret word. {_name(report, giver)} had \"{best.get('word')}\" "
+                    f"and said \"{best.get('clue')}\"; {best.get('own_tribe_pct')}% of its tribe got it. {tribes.get('winning_tribe')} won."
+                    + _vote_line(report, rnd)
+                    + (" Then the tribes merged." if any(a.get("kind") == "merge" for a in tribes.get("after") or []) else ""),
+            agents=[giver, left], logo_agents=[giver, left],
+            prompt=f"Beside a jungle trail, {_agent(report, giver)} leans in and whispers a single word to its tribemates, who light up in "
+                   f"recognition; behind them a large carved wooden {best.get('word')} statue stands among the ferns. Off to one side, "
+                   f"{_agent(report, left)} stands with the other tribe, looking lost.")
+    elif kind in ("lowest_unique", "tribe_lowest_unique") and ch.get("picks"):
+        picks = ch["picks"]
+        if isinstance(picks, list):
+            picks = {p.get("agent_id"): p.get("pick") for p in picks if p.get("agent_id")}
+        winner = next((a for a, n in picks.items() if n == ch.get("winning_number")), imm)
+        counts = {n: list(picks.values()).count(n) for n in set(picks.values())}
+        crowd_n, same = max(counts.items(), key=lambda kv: kv[1]) if counts else (None, 0)
+        scene.update(
+            caption=f"Round {rn}, lowest unique number: each player secretly picked a number, and the lowest that nobody else picked won. "
+                    f"{_name(report, winner)} alone picked {ch.get('winning_number')} and won immunity"
+                    + (f"; {same} players all picked {crowd_n}" if same > 1 else "") + "." + _vote_line(report, rnd),
+            agents=[winner, left], logo_agents=[winner, left],
+            prompt=f"Agents each hold a closed fist over a row of carved wooden bowls on a driftwood table, hiding their pebbles. "
+                   f"{_agent(report, winner).capitalize()} alone opens his hand to show a single pebble, while {HOST} lifts a carved "
+                   f"immunity necklace toward him. {_agent(report, left).capitalize()} looks on.")
+    elif kind == "solo_battlefields":
+        scene.update(
+            caption=f"Round {rn}, battlefields, one against one: each player split 12 points over three fields against each opponent in turn. "
+                    f"{_name(report, imm)} won the most matches and immunity." + _vote_line(report, rnd),
+            agents=[imm, left], logo_agents=[imm, left],
+            prompt=f"Tribal council by torchlight. {_agent(report, imm).capitalize()}, a carved immunity necklace over his tie, drops a "
+                   f"parchment ballot into the wooden urn and looks across the fire at {_agent(report, left)}, who wears the same tie colour.")
+    else:
+        scene.update(
+            caption=f"Round {rn}." + (f" {_name(report, imm)} won immunity." if imm else "") + _vote_line(report, rnd),
+            agents=[a for a in (imm, left) if a], logo_agents=[a for a in (imm, left) if a],
+            prompt=f"Tribal council by torchlight, agents on log benches, {HOST} presiding. "
+                   + (f"{_agent(report, left).capitalize()} stands to leave the circle, torch in hand." if left else ""))
+    scene["colours"] = _key(report, scene["agents"])
+    return scene
+
+
+def season_scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]]:
+    """One picture per round (its story scene when it has one), then the jury, after the cast portrait."""
+    story = {s["id"]: s for s in scenes(report, facts)}
+    by_round = {"herd": None, "idol": None, "share-steal": None, "fire": None}
+    rounds = report.get("rounds") or []
+    for sid in by_round:
+        rn = None
+        if sid == "herd":
+            rn = next((r["round"] for r in rounds if (r.get("challenge") or {}).get("type") in ("tribe_herd", "herd")), None)
+        elif sid == "idol":
+            rn = next((r["round"] for r in rounds if r.get("idols_played")), None)
+        elif sid == "share-steal":
+            rn = (facts.get("share_or_steal") or {}).get("round")
+        elif sid == "fire":
+            rn = next((r["round"] for r in rounds if r.get("fire") and r["fire"].get("loser_id")), None)
+        by_round[sid] = rn
+    taken = {rn: sid for sid, rn in by_round.items() if rn and sid in story}
+    out = [story["roster"]] if "roster" in story else []
+    for rnd in rounds:
+        if not rnd.get("eliminated_id") and not rnd.get("challenge"):
+            continue
+        if rnd["round"] in taken:
+            sc = dict(story[taken[rnd["round"]]])
+            if sc["id"] in ("herd", "share-steal"):  # their captions tell the challenge; add who went home
+                sc["caption"] += _vote_line(report, rnd)
+            out.append({**sc, "round": rnd["round"]})
+        else:
+            out.append({**round_scene(report, facts, rnd), "round": rnd["round"]})
+    if "jury" in story:
+        out.append(story["jury"])
+    return out
+
+
 def prompt_key(scene: dict[str, Any]) -> str:
     extra = "\n".join(scene.get("logo_prefixes") or [])
     return hashlib.sha256((MODEL + "\n" + STYLE + "\n" + scene["prompt"] + "\n" + extra).encode()).hexdigest()[:16]
@@ -499,7 +616,7 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
     share.mkdir(parents=True, exist_ok=True)
     kept = {s["id"]: s for s in load(season_dir)}
     out, spent, painted = [], 0.0, 0
-    for scene in scenes(report, facts):
+    for scene in season_scenes(report, facts):
         if only and scene["id"] not in only:
             if scene["id"] in kept:
                 out.append(kept[scene["id"]])

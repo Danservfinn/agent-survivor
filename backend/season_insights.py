@@ -398,14 +398,15 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
             out["read_the_room"] = {"winner": names.get(row["winning_agent_id"]), "picks_to_read": payload.get("targets_each"), "winner_hits": ranked[0] if ranked else None, "next_best": ranked[1] if len(ranked) > 1 else None}
         if kind == "tribe_contact":
             out["contact"] = [
-                {"word": c["word"], "clue": c.get("clue"), "own_tribe_pct": round(100 * c["own_share"]), "other_tribe_pct": round(100 * c["other_share"])}
+                {"word": c["word"], "clue": c.get("clue"), "giver": names.get(c.get("giver"), c.get("giver")), "giver_id": c.get("giver"), "tribe": c.get("tribe"),
+                 "own_tribe_pct": round(100 * c["own_share"]), "other_tribe_pct": round(100 * c["other_share"])}
                 for c in payload.get("clues") or []
             ]
         mole = payload.get("mole")
         if mole:
             out["moles"] = [
                 {
-                    "model": names.get(aid, aid), "tribe": tribe, "caught": bool((mole.get("caught") or {}).get(tribe)),
+                    "model": names.get(aid, aid), "agent_id": aid, "round": row["round"], "tribe": tribe, "caught": bool((mole.get("caught") or {}).get(tribe)),
                     "named_by": sum(1 for named in (mole["namings"].get(tribe) or {}).values() if named == aid),
                     "tribemates": len(mole["namings"].get(tribe) or {}) - 1,
                     "points": next((int(str(b["result"]).split()[0]) for b in board if b["agent_id"] == aid and str(b.get("result", ""))[:1].isdigit()), None),
