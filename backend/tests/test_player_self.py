@@ -58,8 +58,11 @@ class PlayerSelfTest(_Base):
             self.conn.execute("INSERT INTO Votes (round, turn_index, voter_id, target_id, revealed) VALUES (1, 0, ?, ?, 1)", (voter, target))
         self.conn.execute("UPDATE Agents SET status = 'eliminated', elimination_round = 1 WHERE agent_id = ?", (juror,))
         history = tc.juror_history(self.conn, juror, finalist)
-        self.assertTrue(history["voted_you_out"])
-        self.assertEqual(history["promises_they_made_you"][0]["status"], "broken")
+        # rules v47: what a juror on the show could know. The finalist voted it out and broke
+        # its promise, but ballots are secret: the juror is told neither
+        self.assertNotIn("voted_you_out", history)
+        self.assertNotIn("rounds_they_voted_against_you", history)
+        self.assertEqual(history["promises_they_made_you"], [{"round": 1, "promised_vote": self.conn.execute("SELECT pseudonym FROM Agents WHERE agent_id = ?", (other,)).fetchone()[0]}])
         seen: list[str] = []
 
         def action(**kwargs):
@@ -68,8 +71,9 @@ class PlayerSelfTest(_Base):
 
         self._live(action)
         tc._resolve_jury_decision(self.conn, juror, f"jury_vote_{juror}")
-        self.assertIn("Your own history with each finalist", seen[0])
-        self.assertIn('"voted_you_out":true', seen[0])
+        self.assertIn("What you lived through with each finalist", seen[0])
+        self.assertIn("never saw how anyone else voted", seen[0])
+        self.assertNotIn("voted_you_out", seen[0])
 
     def test_players_are_told_to_speak_plainly(self) -> None:
         from backend import openrouter_client

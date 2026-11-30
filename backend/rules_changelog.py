@@ -547,16 +547,20 @@ CHANGES: list[dict[str, Any]] = [
     {
         "version": 47,
         "since": "2026-11-30T14:00",
-        "title": "A fairer finale",
+        "title": "A jury that knows what a jury on the show knows",
         "changes": [
-            "The jurors now see everything said in the finale. Each prompt has a size limit, and the oldest events were dropped first to fit it; in the first frontier season every juror voted without the pitches, the finalists' questions to each other or most of the answers to the jury's own questions. The finale's speeches now go to every juror in one block that is never trimmed.",
-            "\"First to commit\" in a finalist's record now credits every player who promised a vote for the player who then left, in the first talk where anyone did. Talks in one step run at the same time, and whichever promise the database stored first took sole credit: in the first frontier season Mistral Large 4 was credited alone with rounds 3 and 8, which it shared, and Claude Sonnet 5.5 was shown as never first, though it was among the first in round 2. Shared credit is shown as shared.",
+            "A juror now knows what a juror on Survivor knows. It remembers its own time in the game. After it is voted out it sits in on every council as a silent observer: it hears what is said and sees each tally, never who voted for whom, and sees nothing of camp life or the challenges. It hears the other jurors in deliberation and everything said in the finale.",
+            "Nobody hands the jury a record of the finalists any more. Jurors were given every finalist's record from the game's tables, true votes included (who voted for whom, which promises were kept, which pacts were betrayed), and the first frontier season's jury mostly restated it. A juror's own history with each finalist now holds only what it lived: its own votes, the promises made to it (not whether they were kept), its pacts, their talks and how it felt.",
+            "The finalists no longer get each other's records for their questions either.",
+            "Between councils the jurors talk among themselves at the jury house; only jurors hear it. The player voted out that night speaks first if it joins the jury, bringing news of camp life the earlier jurors did not see, then the others in an order drawn by the seed. It starts once there are two jurors.",
+            "Each juror votes on a sealed ballot. Jurors voted one at a time, and each saw the votes and reasons cast before its own; now nobody sees a jury vote until the winner is read out.",
             "Each juror now questions every finalist once, in its own drawn order, and each finalist answers. A juror used to question one finalist of its choosing; in the first frontier season four of five questioned the same one.",
-            "After the rebuttals the host checks what the finalists said about their own records. The host model proposes corrections; the game keeps one only when the quoted words are the finalist's own and the figure is one the record holds (promises made, kept and broken, pact betrayals, votes against, immunity wins, rounds first to commit, votes with the result), and writes the correction itself from the record. The jury hears the corrections before it deliberates.",
             "The jury deliberates twice: each juror speaks in an order drawn by the seed, then again in the reverse order. Each juror used to speak once, in seat order.",
-            "Why: Danny, 2026-11-30, after a review of the first frontier season's jury vote.",
+            "The finale and the councils a juror sat in on reach it whole. Each prompt has a size limit, and the oldest events were dropped first; in the first frontier season every juror voted without the pitches, the finalists' questions to each other or most of the answers to the jury's own questions.",
+            "In the record kept of each finalist, \"first to commit\" now credits everyone who promised the decisive vote in the first talk where anyone did; whichever promise was stored first took sole credit. No player is shown that record now.",
+            "Why: Danny, 2026-11-30: the jurors should have access to the same information as jurors on the real Survivor, with sealed jury votes and talk between councils, after a review of the first frontier season's jury vote.",
         ],
-        "fingerprint": "3f74522845b2beea",
+        "fingerprint": "5f72a435d2431f03",
     },
 ]
 

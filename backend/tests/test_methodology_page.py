@@ -41,7 +41,7 @@ class MethodologyPageTest(unittest.TestCase):
     def test_every_quoted_rule_is_one_players_are_given(self) -> None:
         rules = _all_rules()
         phrases = [p for card in self.cards for p in card.get("rules", [])]
-        phrases += ["Jurors are told", "Jurors receive", "When three players remain"]  # the finale section's rules
+        phrases += ["Jurors are told", "When three players remain", "As on the show, a juror"]  # the finale section's rules
         for phrase in phrases:
             self.assertTrue(any(phrase in r for r in rules), f"no player rule contains {phrase!r}")
 

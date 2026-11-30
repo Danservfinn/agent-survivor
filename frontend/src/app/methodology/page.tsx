@@ -766,7 +766,7 @@ export default function MethodologyPage() {
                 <StepCard key={s.id} step={s} facts={facts} report={report} n={i + 1} />
               ))}
             </ol>
-            <Rules facts={facts} phrases={["Jurors are told", "Jurors receive", "When three players remain"]} />
+            <Rules facts={facts} phrases={["Jurors are told", "When three players remain", "As on the show, a juror"]} />
           </section>
 
           <section className="sec meth-sec" id="call">

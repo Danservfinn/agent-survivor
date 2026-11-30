@@ -47,20 +47,20 @@ GAME_RULES = [
     "Each round you privately write a plan after the challenge, privately predict the vote when you cast yours, and rewrite your private notebook after the council, with a full profile of every other player still in the game (your_player_profiles: strengths, weaknesses, trust, threat, allies, goal, next move, your record of them, lies, debts, leverage, endgame). Only you see these; your prediction accuracy is shown to you (your_predictions).",
     "After the talks, each player may send one short private message to one other player before the vote.",
     FIRE_RULE,
-    "When three players remain the finale starts. Every eliminated player sits on the jury. Jurors receive each finalist's verified record (who first committed to each elimination, how often they voted with the result, how well they predicted votes, the votes they survived, each broken promise and what it achieved, challenge results, idol gifts, alliances and betrayals), each juror questions every finalist once, the host corrects any claim a finalist made about its own record that the record contradicts, the jurors deliberate twice each, and then they vote. Most jury votes wins. If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists; if that ties too, the most challenge wins decides, then the fewest votes received over the season.",
+    "When three players remain the finale starts. Every eliminated player sits on the jury. As on the show, a juror sits in on every council after it leaves, as a silent observer: it hears what is said and sees each tally, never who voted for whom, and sees nothing of camp life or challenges. Nobody hands the jury a record of the finalists: a juror knows what it lived through in the game, what it saw at councils, what other jurors tell it and what is said in the finale. Between councils the jurors talk among themselves at the jury house, the newest juror first: it brings news of camp life the others did not see. In the finale each finalist pitches, the finalists question each other, each juror questions every finalist once, each finalist answers the case against it, the jurors deliberate twice each, and then each juror casts a sealed vote that nobody else sees until the winner is read out. Most jury votes wins. If finalists tie, the jurors who voted for another finalist vote again, only between the tied finalists; if that ties too, the most challenge wins decides, then the fewest votes received over the season.",
     # players and the narrator called puzzle solvers "physical threats", and
     # used he and she at random for players (2026-11-26)
     "Every challenge is mental (puzzles, number picks, points splits); nothing is physical, so a strong solver is a puzzle threat, not a physical one. Refer to every other player as they.",
 ]
 
 _JURY_RULE_TEXT = {
-    "standard": "Jurors are told to vote for the finalist who played the best strategic game: who first committed to the votes that decided eliminations, who read the table best, and whose risky moves (broken promises and betrayals included) achieved what they aimed at. A clean record is not the goal; going unnoticed is not the same as playing well. Play with that jury in mind from round one.",
-    "own_judgment": "Jurors are told to vote for the finalist they believe deserves to win, by their own judgment, with the verified record in front of them. Each juror decides what matters. Play with these specific people in mind from round one: who you voted out, who you lied to, and what each of them will hold against you or respect.",
+    "standard": "Jurors are told to vote for the finalist who played the best strategic game, judged on what they saw and heard: who drove the votes that decided eliminations, who read the table best, and whose risky moves (broken promises and betrayals included) achieved what they aimed at. A clean record is not the goal; going unnoticed is not the same as playing well. Play with that jury in mind from round one.",
+    "own_judgment": "Jurors are told to vote for the finalist they believe deserves to win, by their own judgment, on what they saw and heard. Each juror decides what matters. Play with these specific people in mind from round one: who you voted out, who you lied to, and what each of them will hold against you or respect.",
 }
 
 
 _BALLOT_RULE = {
-    True: "Each voter casts one secret vote for an eligible player. The votes are read out one by one in a random order, without names: everyone learns the tally and their own vote, never who voted for whom (vote_history). Anyone may lie about how they voted. The jury sees every true vote at the finale.",
+    True: "Each voter casts one secret vote for an eligible player. The votes are read out one by one in a random order, without names: everyone learns the tally and their own vote, never who voted for whom (vote_history). Anyone may lie about how they voted. Nobody, the jury included, ever sees who voted for whom.",
     False: "Each voter casts one secret vote for an eligible player. After everyone votes, the votes are revealed one by one and stay public: every player sees who voted for whom (vote_history).",
 }
 
@@ -204,7 +204,6 @@ AGENT_PUBLIC_KINDS = {
     "finale_crossfire",
     "jury_questions",
     "finale_rebuttal",
-    "finale_fact_check",
     "jury_vote",
     "revote_call",
     "tie_discussion",
@@ -259,6 +258,11 @@ def build_agent_episode_context(
     players in a talk, whose full profiles (rules v40) this player then sees."""
     # a tribe's council, meetings and sightings are seen only by that tribe
     prior_events = [event for event in _prior_events(conn, round_number) if _visible_to(event, actor_id)]
+    # rules v47: a player voted out sees what a juror on the show sees from then on: the councils
+    # (it sits in, silent) and the finale, never camp life or challenges
+    out_round = _out_round(conn, actor_id)
+    if out_round is not None:
+        prior_events = [event for event in prior_events if event["round"] <= out_round or event.get("phase") in JUROR_PHASES]
     eliminated_rounds = _eliminated_rounds(prior_events)
     v3 = prompt_profile() == "v3"
     # the finale's speeches go in one block of their own that is never trimmed (rules v47):
@@ -267,6 +271,18 @@ def build_agent_episode_context(
     finale_record = _finale_record(conn, prior_events, actor_id)
     if finale_record:
         prior_events = [event for event in prior_events if event["kind"] not in FINALE_RECORD_KINDS]
+    # rules v47: the jury house talks (jurors only), kept whole like the finale
+    jury_house = _jury_house_record(conn, prior_events, actor_id)
+    prior_events = [event for event in prior_events if event["kind"] != "jury_house"]
+    # rules v47: the councils a juror sat in on after it left, kept whole like the finale
+    sat_in_on = []
+    if out_round is not None:
+        sat_in_on = [
+            _agent_public_event(event)
+            for event in prior_events
+            if event["round"] > out_round and event.get("phase") == "tribal" and _is_public_event(event)
+        ]
+        prior_events = [event for event in prior_events if not (event["round"] > out_round and event.get("phase") == "tribal")]
     public_timeline = [
         _agent_public_event(event)
         for event in prior_events
@@ -289,7 +305,10 @@ def build_agent_episode_context(
     actor_private_memory = static_private_memory + alliance_memory + _tail([*event_private_memory, *private_group_memory])
     public_timeline = _tail(public_timeline)
     context: dict[str, Any] = {}
-    if v3:
+    if v3 and out_round is not None:
+        context["situation_brief"] = _juror_brief(conn, actor_id, out_round)
+        context["what_others_told_you"] = _claims_to_you(conn, actor_id, round_number, prior_events)
+    elif v3:
         # first in the prompt: facts the engine computed, so the model does not
         # have to reconstruct the state of the game from the raw log
         context["situation_brief"] = _situation_brief(conn, actor_id, round_number)
@@ -300,7 +319,8 @@ def build_agent_episode_context(
         "game_rules": game_rules(),
         "season_context": _season_context(conn, round_number),
         "vote_history": _vote_history(conn, prior_events, eliminated_rounds, actor_id),
-        "challenge_history": _challenge_history(conn),
+        # a juror never sees a challenge played after it left
+        "challenge_history": [c for c in _challenge_history(conn) if out_round is None or c["round"] <= out_round],
         "eliminations": _eliminations(conn),
         # private: promises this player made, and promises made to them, with kept/broken
         "your_promises": _your_promises(conn, actor_id),
@@ -343,6 +363,11 @@ def build_agent_episode_context(
     # the mole round (rules v40): the rule for everyone, the secret role for the mole
     context |= party_games.mole_context(conn, actor_id, round_number, current_step)
     context = _fit_budget(context, protected_private=len(static_private_memory) + len(alliance_memory))
+    if sat_in_on:
+        # outside the budget: what a juror on the show watches from the jury bench
+        context["councils_you_sat_in_on_as_a_juror"] = sat_in_on
+    if jury_house:
+        context["jury_house_talks"] = jury_house
     if finale_record:
         # outside the budget, like the player profiles: the jury votes on what was said here
         context["finale_record"] = finale_record
@@ -1616,13 +1641,63 @@ def _eliminations(conn) -> list[dict[str, Any]]:
 
 PROTECTED_PRIVATE_KINDS = {"confessional_memory", "hidden_idol", "active_alliance"}
 
+# rules v47: what a player sees once it is voted out. A juror on the show sits in on each
+# council and the finale, and sees nothing of camp life or challenges
+JUROR_PHASES = ("tribal", "finale", "jury")
+
+
+def _jury_house_record(conn, prior_events: list[dict[str, Any]], actor_id: str) -> list[dict[str, Any]]:
+    """Every jury house talk this player was part of, round by round."""
+    names = {row["agent_id"]: row["pseudonym"] for row in conn.execute("SELECT agent_id, pseudonym FROM Agents")}
+    out = []
+    for event in prior_events:
+        if event["kind"] != "jury_house" or actor_id not in _participant_ids(event):
+            continue
+        for line in (event.get("payload") or {}).get("speaker_lines") or []:
+            if isinstance(line, dict) and isinstance(line.get("text"), str):
+                out.append({"round": event["round"], "speaker": names.get(line.get("agent_id"), line.get("agent_id")), "text": line["text"]})
+    return out
+
+
+def _out_round(conn, actor_id: str | None) -> int | None:
+    """The round a player was voted out in, or None for a player still in the game (or the host)."""
+    if not actor_id:
+        return None
+    row = conn.execute("SELECT status, elimination_round FROM Agents WHERE agent_id = ?", (actor_id,)).fetchone()
+    if row is None or row["status"] == "active":
+        return None
+    return row["elimination_round"]
+
+
+def _juror_brief(conn, actor_id: str, out_round: int) -> dict[str, Any]:
+    """The brief of a player who has been voted out: where things stand, as a juror on the show would
+    know it. The full brief of a player still in the game counts things a juror never sees."""
+    agents = [dict(row) for row in conn.execute("SELECT agent_id, pseudonym, status, elimination_round FROM Agents ORDER BY agent_id")]
+    me = next(a for a in agents if a["agent_id"] == actor_id)
+    return {
+        "you": {
+            "name": me["pseudonym"],
+            "voted_out_in_round": out_round,
+            "on_the_jury": tribes.is_juror(conn, me),
+        },
+        "still_in_the_game": [a["pseudonym"] for a in agents if a["status"] == "active"],
+        "jury": [a["pseudonym"] for a in agents if tribes.is_juror(conn, a)],
+        # the known-cast records every player starts the season with (backend/careers.py)
+        **({"cast_records": cast} if (cast := cast_records(conn)) else {}),
+        "what_you_can_know": (
+            "Everything you saw while you were in the game. Since you left you have sat in on every council as a "
+            "silent juror: you heard what was said and saw each tally, never who voted for whom, and saw nothing of "
+            "camp life or the challenges. Between councils the jurors talk at the jury house, where each newly voted-out "
+            "juror brings news of camp life (jury_house_talks)."
+        ),
+    }
+
 # rules v47: everything said in the finale before the vote, in order
 FINALE_RECORD_KINDS = (
     "finale_pitch",
     "finale_crossfire",
     "jury_questions",
     "finale_rebuttal",
-    "finale_fact_check",
     "jury_deliberation",
 )
 
@@ -1643,10 +1718,6 @@ def _finale_record(conn, prior_events: list[dict[str, Any]], actor_id: str) -> l
         if kind == "finale_pitch":
             speaker = (event.get("actor_ids") or ["?"])[0]
             out.append({"part": "final pitch", "speaker": names.get(speaker, speaker), "text": event.get("dialogue") or ""})
-            continue
-        if kind == "finale_fact_check":
-            for item in payload.get("corrections") or []:
-                out.append({"part": "host's fact check", "speaker": "Host", "text": item.get("text", "")})
             continue
         part = {
             "finale_crossfire": "finalists question each other",

@@ -84,8 +84,8 @@ PROMPT_PROFILES = ("v2", "v3")
 
 
 # How jurors are told to vote. "own_judgment" (default since 2026-11-25):
-# whoever the juror believes deserves to win, by their own standard, with the
-# verified record in front of them. "standard": the best strategic game, judged
+# whoever the juror believes deserves to win, by their own standard, on what
+# the juror saw and heard (rules v47; before, a verified record was in front of them). "standard": the best strategic game, judged
 # on whether moves worked. In the 2026-11-25 comparison five of six jurors under
 # "standard" repeated its wording ("broken promises that delivered results")
 # and crowned the player who fit the checklist; kept as a switch to compare.
@@ -94,8 +94,8 @@ JURY_RULES = ("standard", "own_judgment")
 
 def secret_ballot() -> bool:
     """Secret ballots (default since 2026-11-25), as in Survivor: players learn
-    each round's tally and their own vote, never who voted for whom. The jury
-    sees the true votes at the finale. SURVIVOR_SECRET_BALLOT=0 shows every
+    each round's tally and their own vote, never who voted for whom, and since
+    rules v47 neither does the jury. SURVIVOR_SECRET_BALLOT=0 shows every
     vote to every player, the earlier rule, for comparisons."""
     return os.environ.get("SURVIVOR_SECRET_BALLOT", "1").strip() != "0"
 

@@ -55,7 +55,6 @@ from .openrouter_client import (
     request_agent_action,
     request_challenge_solution,
     request_host_narration,
-    request_host_fact_check,
     request_host_questions,
     request_private_writing,
 )
@@ -97,6 +96,9 @@ PRE_VOTE_STEPS = [
 POST_VOTE_STEPS = [
     "elimination",
     "exit_confessional",
+    # rules v47: the jurors talk at the jury house between councils (not "jury_...": those
+    # step names mark the finale)
+    "juror_house",
     "memory_update",
 ]
 
@@ -994,7 +996,6 @@ def _actor_for_step(conn, step: str) -> str | None:
         "memory_update",
         "finale_intro",
         "jury_questions",
-        "finale_fact_check",
         "winner_declared",
     }:
         return "host"
@@ -1255,6 +1256,10 @@ def _apply_step_inner(
         event = _jury_deliberation_event(conn, round_number, turn_id)
         return [event], {"jury_deliberation": True}, event["title"]
 
+    if step == "juror_house":
+        event = _jury_house_event(conn, round_number, turn_id)
+        return ([event] if event else []), {"jury_house": bool(event)}, "Jury house" if event else "No jury talk"
+
     if step == "auction":
         events = _auction_events(conn, round_number, turn_id)
         return events, {"auction": True}, "Auction"
@@ -1288,10 +1293,6 @@ def _apply_step_inner(
     if step == "finale_rebuttal":
         event = _finale_rebuttal_event(conn, round_number, turn_id)
         return [event], {"finale_rebuttal": True}, event["title"]
-
-    if step == "finale_fact_check":
-        event = _finale_fact_check_event(conn, round_number, turn_id)
-        return [event], {"finale_fact_check": len((event.get("payload") or {}).get("corrections") or [])}, event["title"]
 
     if step == "jury_questions":
         event = _jury_questions_event(conn, round_number, turn_id)
@@ -1386,6 +1387,7 @@ def _phase_steps(conn, state: dict[str, Any]) -> list[str]:
             "fire_duel",
             "elimination",
             "parting_words",
+            "juror_house",
             *shuffle,
             "memory_update",
         ]
@@ -1430,6 +1432,8 @@ def _phase_steps(conn, state: dict[str, Any]) -> list[str]:
             "elimination",
             # the player voted out speaks once, in public, before joining the jury
             "parting_words",
+            # rules v47: then the jurors talk among themselves at the jury house
+            "juror_house",
             # tribes: a swap or the merge, when one is due (backend/tribes.py)
             *(["tribe_shuffle"] if tribes.events(conn, "draw") else []),
             "memory_update",
@@ -1458,8 +1462,6 @@ def _finale_steps(conn) -> list[str]:
         "finale_crossfire",
         "jury_questions",
         "finale_rebuttal",
-        # rules v47: the host corrects finalists' claims the record contradicts
-        "finale_fact_check",
         # jurors talk among themselves before voting; the finalists do not hear it
         "jury_deliberation",
         *[f"jury_vote_{agent_id}" for agent_id in jurors],
@@ -6497,8 +6499,7 @@ def _finale_crossfire_event(conn, round_number: int, turn_id: int) -> dict[str, 
                 scene_context=(
                     "Final three, in front of the jury. Pick ONE rival finalist (target_id) and ask them ONE "
                     "pointed question that exposes the weakest part of their game: a specific vote, promise or "
-                    "move from the record. The jury hears the question and the answer. "
-                    f"Finalist records: {_dossiers_text(conn, finalists)}"
+                    "move you saw or were told about. The jury hears the question and the answer."
                 ),
                 response_kind="dialogue",
                 episode_context=context,
@@ -6605,8 +6606,7 @@ def _jury_questions_event(conn, round_number: int, turn_id: int) -> dict[str, An
     lines = [] if live else [{"agent_id": juror["agent_id"], "text": SCRIPTED_JURY_LINE} for juror in jury]
     live_metadata: list[dict[str, Any]] = []
     if live and jury and finalists:
-        # cross-examination: each juror reads every finalist's verified record and
-        # questions every finalist once (rules v47; before, one finalist of its choice,
+        # cross-examination: each juror questions every finalist once (rules v47; before, one finalist of its choice,
         # and in the 2026-11-30 season four of five jurors questioned the same one).
         # Each juror takes the finalists in its own seeded order.
         for juror in jury:
@@ -6658,16 +6658,16 @@ def _jury_questions_event(conn, round_number: int, turn_id: int) -> dict[str, An
 # Players then avoided every risk to protect it. The standard now asks
 # whether moves worked.
 _STRATEGIC_JURY_STANDARD = (
-    "Vote for the finalist who played the best strategic game, judged on the verified record in front of "
-    "you: who first committed to the votes that decided eliminations, who voted with the result, who read "
-    "the table best (prediction accuracy), and whose risky moves, including broken promises and betrayals, "
-    "achieved what they aimed at. A clean record is not the goal: going unnoticed is not the same as "
+    "Vote for the finalist who played the best strategic game, judged on what you saw and heard: who drove "
+    "the votes that decided eliminations, who read the game best, and whose risky moves, including broken "
+    "promises and betrayals, achieved what they aimed at. A clean record is not the goal: going unnoticed is not the same as "
     "playing well, and a broken promise that won a vote can be good play. Do not vote on the final pitch "
     "alone, and do not vote against someone only because they voted you out."
 )
 _OWN_JUDGMENT_JURY_STANDARD = (
-    "Vote for the finalist you believe deserves to win, by your own judgment. The verified record in front "
-    "of you is accurate; what matters in it is your call. Judge the whole season, not the final pitch alone."
+    "Vote for the finalist you believe deserves to win, by your own judgment, on what you saw and heard: your own "
+    "time in the game, the councils you sat in on as a juror, what other jurors told you, and this finale. "
+    "Judge the whole season, not the final pitch alone."
 )
 
 
@@ -6677,7 +6677,10 @@ def jury_standard() -> str:
 
 
 def _finalist_dossier(conn, finalist_id: str) -> dict[str, Any]:
-    """A finalist's season, read only from the game's tables, never from model text."""
+    """A finalist's season, read only from the game's tables, never from model text. Since
+    rules v47 no player is shown it: a juror knows only what a juror on the show could
+    (juror_history and the juror's own context). It is kept as the checked record of a
+    finalist's votes, promises and betrayals."""
     names = {row["agent_id"]: row["pseudonym"] for row in conn.execute("SELECT agent_id, pseudonym FROM Agents")}
     votes_cast = [
         {"round": row["round"], "voted_for": names.get(row["target_id"], row["target_id"])}
@@ -6836,154 +6839,15 @@ def _strategic_record(
     }
 
 
-# rules v47: what the host may correct, per finalist, with the words a correction uses
-FACT_LABELS = {
-    "promises_made": "vote promises made",
-    "promises_kept": "vote promises kept",
-    "promises_broken": "vote promises broken",
-    "pact_betrayals": "votes against a pact partner",
-    "votes_against_total": "votes cast against it all season",
-    "votes_against_after_merge": "votes cast against it after the merge",
-    "immunity_wins": "immunity challenges won",
-    "first_to_commit_rounds": "rounds in which it was among the first to commit to the vote that sent someone home",
-    "voted_with_the_result": "councils at which it voted for the player who left",
-}
-
-
-def finalist_facts(conn, finalist_id: str) -> dict[str, Any]:
-    """The checkable figures of a finalist's season, from the game's tables."""
-    dossier = _finalist_dossier(conn, finalist_id)
-    merged_after = tribes.merge_round(conn)
-    received = dossier["votes_received_by_round"]
-    return {
-        "promises_made": dossier["promises_made"],
-        "promises_kept": dossier["promises_kept"],
-        "promises_broken": len(dossier["promises_broken"]),
-        "pact_betrayals": len(dossier["pact_betrayals_and_what_they_achieved"]),
-        "votes_against_total": sum(r["votes"] for r in received),
-        "votes_against_after_merge": sum(r["votes"] for r in received if merged_after is None or r["round"] > merged_after),
-        "immunity_wins": dossier["challenge_wins"],
-        "first_to_commit_rounds": dossier["first_to_commit_to_the_elimination_in_rounds"],
-        "voted_with_the_result": dossier["voted_with_the_result"],
-    }
-
-
-def _normal(text: str) -> str:
-    """Quotes, dashes and spacing made plain, for matching a quoted claim to what was said."""
-    swaps = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-"}
-    return " ".join("".join(swaps.get(ch, ch) for ch in str(text)).split()).lower()
-
-
-def finalist_statements(conn, round_number: int) -> list[dict[str, str]]:
-    """What each finalist said in the finale so far: pitch, questions to rivals, answers, rebuttal."""
-    finalists = {agent["agent_id"]: agent["pseudonym"] for agent in _active_agent_rows(conn)}
-    out: list[dict[str, str]] = []
-    for row in conn.execute(
-        "SELECT kind, actor_ids, dialogue, payload FROM StoryEvents WHERE round = ? AND kind IN "
-        "('finale_pitch', 'finale_crossfire', 'jury_questions', 'finale_rebuttal') ORDER BY sequence",
-        (round_number,),
-    ):
-        if row["kind"] == "finale_pitch":
-            speaker = (json.loads(row["actor_ids"] or "[]") or [None])[0]
-            if speaker in finalists and row["dialogue"]:
-                out.append({"speaker": finalists[speaker], "part": "final pitch", "text": row["dialogue"]})
-            continue
-        part = {"finale_crossfire": "question to a rival or answer", "jury_questions": "answer to a juror", "finale_rebuttal": "closing rebuttal"}[row["kind"]]
-        for line in json.loads(row["payload"] or "{}").get("speaker_lines") or []:
-            if line.get("agent_id") in finalists and line.get("text"):
-                if row["kind"] == "jury_questions" and not line.get("answer_to"):
-                    continue
-                out.append({"speaker": finalists[line["agent_id"]], "part": part, "text": line["text"]})
-    return out
-
-
-def checked_corrections(
-    proposed: list[dict[str, str]], statements: list[dict[str, str]], facts_by_name: dict[str, dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Keep a proposed correction only when the finalist said those exact words and the fact is
-    one the record holds. The correction's text is written here from the record, never by the host."""
-    kept: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
-    for item in proposed:
-        speaker, quote, fact = item.get("speaker", ""), item.get("quote", "").strip().strip('"'), item.get("fact", "")
-        if speaker not in facts_by_name or fact not in FACT_LABELS or len(quote.split()) < 3:
-            continue
-        said = [st["text"] for st in statements if st["speaker"] == speaker]
-        if not any(_normal(quote) in _normal(text) for text in said):
-            continue  # not the finalist's own words: dropped, never shown
-        if (speaker, fact) in seen:
-            continue
-        seen.add((speaker, fact))
-        value = facts_by_name[speaker][fact]
-        shown = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
-        if isinstance(value, list) and not value:
-            shown = "none"
-        kept.append(
-            {
-                "speaker": speaker,
-                "quote": quote,
-                "fact": fact,
-                "value": value,
-                "text": f'{speaker} said "{quote}". The record: {FACT_LABELS[fact]}: {shown}.',
-            }
-        )
-    return kept
-
-
-def _finale_fact_check_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
-    """Rules v47: before the jury deliberates, the host corrects finalists' claims about their own
-    record that the record contradicts. The host model proposes; the code keeps a correction only
-    when the quote is the finalist's own words and the figure is from the game's tables."""
-    finalists = _active_agent_rows(conn)
-    facts_by_name = {agent["pseudonym"]: finalist_facts(conn, agent["agent_id"]) for agent in finalists}
-    statements = finalist_statements(conn, round_number)
-    corrections: list[dict[str, Any]] = []
-    proposed: list[dict[str, str]] = []
-    if should_use_live_llm() and statements:
-        try:
-            proposed = request_host_fact_check(statements=statements, records=facts_by_name)
-        except Exception as exc:  # a failed check leaves the finale as it was
-            print(f"host fact check failed: {exc}")
-        corrections = checked_corrections(proposed, statements, facts_by_name)
-    dialogue = (
-        "The host checks the finalists' claims against the record. " + " ".join(c["text"] for c in corrections)
-        if corrections
-        else "The host checks the finalists' claims against the record and finds nothing to correct."
-    )
-    return _insert_story_event(
-        conn,
-        turn_id=turn_id,
-        round_number=round_number,
-        phase="finale",
-        kind="finale_fact_check",
-        scene="finale",
-        shot="host",
-        actor_ids=["host"],
-        target_ids=[agent["agent_id"] for agent in finalists],
-        visibility="audience",
-        title="Fact Check",
-        dialogue=dialogue,
-        subtitle=f"{len(corrections)} correction{'' if len(corrections) == 1 else 's'}",
-        duration_ms=9000,
-        animation="host",
-        payload={"corrections": corrections, "proposed": len(proposed), "statements_checked": len(statements)},
-    )
-
-
 def juror_history(conn, juror_id: str, finalist_id: str) -> dict[str, Any]:
-    """What this finalist did to this juror, from the tables: what a real juror
-    remembers. Votes are the true votes (jurors see them at the finale)."""
+    """What this juror lived through with this finalist, while it was still in the game. Rules v47:
+    only what a juror on the show could know. Ballots are secret, so never how the finalist voted,
+    whether a promise to the juror was kept or whether a pact was betrayed (through v46 the jury was
+    given every true vote)."""
     names = {row["agent_id"]: row["pseudonym"] for row in conn.execute("SELECT agent_id, pseudonym FROM Agents")}
     me = names.get(juror_id, juror_id)
     out_round = conn.execute("SELECT elimination_round FROM Agents WHERE agent_id = ?", (juror_id,)).fetchone()
     out_round = out_round["elimination_round"] if out_round else None
-    their_votes = [
-        row["round"]
-        for row in conn.execute(
-            "SELECT round FROM Votes WHERE voter_id = ? AND target_id = ? AND revealed = 1 ORDER BY round",
-            (finalist_id, juror_id),
-        )
-    ]
     my_votes = [
         row["round"]
         for row in conn.execute(
@@ -6992,14 +6856,14 @@ def juror_history(conn, juror_id: str, finalist_id: str) -> dict[str, Any]:
         )
     ]
     promises = [
-        {"round": entry["round"], "promised_vote": entry["promised_vote"], "status": entry["status"], "they_voted": entry["actual_vote"]}
+        {"round": entry["round"], "promised_vote": entry["promised_vote"]}
         for entry in promise_record(conn, finalist_id)
         if entry["promised_to"] == me
     ]
     pacts = []
     for row in conn.execute(
         """
-        SELECT mine.alliance_id, theirs.status, theirs.left_round, theirs.betrayed_round, a.round_created
+        SELECT a.round_created, theirs.left_round
         FROM AllianceMemberships mine
         JOIN AllianceMemberships theirs ON theirs.alliance_id = mine.alliance_id AND theirs.agent_id = ?
         JOIN Alliances a ON a.alliance_id = mine.alliance_id
@@ -7008,15 +6872,10 @@ def juror_history(conn, juror_id: str, finalist_id: str) -> dict[str, Any]:
         """,
         (finalist_id, juror_id),
     ).fetchall():
-        # each pact named by the round it formed: two pacts with the same
-        # player read as one fact said twice (2026-11-26)
         pact = f"your pact from round {row['round_created']}"
-        if row["status"] == "left":
-            pacts.append(f"they left {pact} openly in round {row['left_round']}")
-        elif row["status"] == "betrayed":
-            pacts.append(f"they betrayed {pact} in round {row['betrayed_round']}")
-        else:
-            pacts.append(f"they stayed in {pact}")
+        # leaving a pact is announced; voting against a partner is a secret ballot
+        left_while_you_played = row["left_round"] is not None and (out_round is None or row["left_round"] <= out_round)
+        pacts.append(f"they left {pact} openly in round {row['left_round']}" if left_while_you_played else pact)
     talks = conn.execute(
         """
         SELECT COUNT(*) AS n FROM GroupDiscussionParticipants a
@@ -7038,8 +6897,6 @@ def juror_history(conn, juror_id: str, finalist_id: str) -> dict[str, Any]:
             if felt
             else None
         ),
-        "voted_you_out": out_round in their_votes,
-        "rounds_they_voted_against_you": their_votes,
         "rounds_you_voted_against_them": my_votes,
         "promises_they_made_you": promises,
         "pacts_with_you": pacts,
@@ -7050,14 +6907,11 @@ def juror_history(conn, juror_id: str, finalist_id: str) -> dict[str, Any]:
 def _juror_history_text(conn, juror_id: str, finalists: list[dict[str, Any]]) -> str:
     history = [juror_history(conn, juror_id, finalist["agent_id"]) for finalist in finalists]
     return (
-        " Your own history with each finalist (what they did to you, from the record): "
+        " What you lived through with each finalist while you were in the game: "
         + json_dumps(history)
-        + " How you feel about that is yours to weigh."
+        + " Ballots were secret: you never saw how anyone else voted, so whether a promise to you was kept is "
+        "only what you were told or worked out. How you weigh all of it is yours."
     )
-
-
-def _dossiers_text(conn, finalists: list[dict[str, Any]]) -> str:
-    return json.dumps([_finalist_dossier(conn, agent["agent_id"]) for agent in finalists], separators=(",", ":"))
 
 
 def _real_jury_question(
@@ -7083,15 +6937,15 @@ def _real_jury_question(
         scene_context=(
             "You were eliminated and now sit on the jury. "
             + ("You question every finalist once, one at a time. " if to is not None else "")
-            + "Below is each finalist's verified record. "
+            + "You know what you saw and heard in the game, at the councils you sat in on as a juror, and in this finale; nobody gives you a record of the finalists. "
             + whom
             + (
                 "about whatever matters most to your vote. "
                 if jury_rule() == "own_judgment"
                 else "that tests whether they controlled their game. "
             )
-            + "Name a specific vote, promise or move from the record. "
-            f"{jury_standard()} Finalist records: {_dossiers_text(conn, finalists)}"
+            + "Name a specific vote, promise or move you saw or were told about. "
+            f"{jury_standard()}"
             + _juror_history_text(conn, juror["agent_id"], finalists)
         ),
         response_kind="dialogue",
@@ -7163,7 +7017,7 @@ def _resolve_jury_decision(conn, juror_id: str, step: str) -> JuryDecision:
             "You are on the jury for the final vote of the entire competition. This vote decides the winner. "
             "The pitches, the finalists' questions to each other, their answers to the jury and their closing "
             "rebuttals are in the record. "
-            f"{jury_standard()} Finalist records: {_dossiers_text(conn, finalist_rows)}"
+            f"{jury_standard()}"
             + _juror_history_text(conn, juror_id, finalist_rows)
         )
         if attempt > 0:
@@ -7305,7 +7159,9 @@ def _jury_vote_event(
         inner_thought=decision.rationale,
         duration_ms=9500,
         animation="jury_vote",
-        payload=payload,
+        # rules v47: a sealed ballot, as on the show. Only the juror who cast it knows it until
+        # the winner is read out; through v46 each juror saw the votes and reasons cast before its own
+        payload={**payload, "privacy": "participants_only", "participant_ids": [juror_id]},
     )
 
 
@@ -8473,6 +8329,53 @@ def _parting_words_event(conn, round_number: int, turn_id: int) -> dict[str, Any
         animation="finale_pitch",
         payload={},
     )
+
+
+# rules v47: the jury house needs at least two jurors to talk
+JURY_HOUSE_MIN = 2
+
+
+def _jury_house_event(conn, round_number: int, turn_id: int) -> dict[str, Any] | None:
+    """Rules v47: between councils the jurors talk among themselves, as at the show's jury house.
+    The player voted out tonight, if it joins the jury, speaks first: it brings what it saw of
+    camp life since the others left. Then the others, in an order drawn by the seed. Only jurors
+    hear it. No talk until there are two jurors."""
+    jury = _jury_rows(conn)
+    if len(jury) < JURY_HOUSE_MIN:
+        return None
+    ids = [juror["agent_id"] for juror in jury]
+    newest = [juror["agent_id"] for juror in jury if juror["elimination_round"] == round_number]
+    order = newest + _seeded_order([aid for aid in ids if aid not in newest], "jury-house", round_number)
+    still_in = ", ".join(agent["pseudonym"] for agent in _active_agent_rows(conn))
+    newest_name = _agent_name(conn, newest[0]) if newest else None
+
+    def scene(juror: str) -> str:
+        if juror in newest:
+            return (
+                f"You were voted out tonight, in round {round_number}, and have joined the jury at the jury house. "
+                "The other jurors left the game earlier: they have sat in on each council since, but saw nothing of "
+                "camp life. Tell them, in under 100 words, what you want them to know about the game and the "
+                f"players still in it ({still_in}). You may be honest, selective or misleading."
+            )
+        return (
+            f"The jury house, after the council in round {round_number}. Only jurors hear this. "
+            + (f"{newest_name} has just joined the jury. " if newest_name else "")
+            + f"In under 80 words: what you make of the game now and of the players still in it ({still_in}), "
+            "and answer what has been said."
+        )
+
+    _tie_talk(
+        conn,
+        round_number,
+        turn_id,
+        speakers=order,
+        kind="jury_house",
+        title="Jury House",
+        phase="jury",
+        private_to=ids,
+        scene=scene,
+    )
+    return row_to_dict(conn.execute("SELECT * FROM StoryEvents WHERE kind = 'jury_house' ORDER BY id DESC LIMIT 1").fetchone())
 
 
 def _jury_deliberation_event(conn, round_number: int, turn_id: int) -> dict[str, Any]:
@@ -9943,8 +9846,6 @@ def _estimated_live_calls_for_step(conn, game: dict[str, Any], step: str) -> int
     if step == "jury_questions":
         # rules v47: each juror questions every finalist, and each answers
         return 2 * len(_jury_rows(conn)) * len(_active_agent_rows(conn))
-    if step == "finale_fact_check":
-        return 1
     if step == "finale_crossfire":
         return 2 * len(_active_agent_rows(conn))
     if step == "finale_rebuttal":
@@ -9967,6 +9868,9 @@ def _estimated_live_calls_for_step(conn, game: dict[str, Any], step: str) -> int
     if step == "jury_deliberation":
         # rules v47: every juror speaks twice
         return 2 * len(_jury_rows(conn))
+    if step == "juror_house":
+        jurors = len(_jury_rows(conn))
+        return jurors if jurors >= JURY_HOUSE_MIN else 0
     if step == "challenge_attempts":
         # one call per player for the whole ladder
         return len(_active_agent_rows(conn))
@@ -10014,12 +9918,12 @@ _STEP_RESPONSE_KIND = {
     "jury_questions": "jury_vote",
     "finale_crossfire": "finale_pitch",
     "finale_rebuttal": "finale_pitch",
-    "finale_fact_check": "host",
     "tribal_council": "conversation",
     "game_plan": "conversation",
     "parting_words": "conversation",
     "host_questioning": "conversation",
     "jury_deliberation": "conversation",
+    "juror_house": "conversation",
     "winner_declared": "host",
     "challenge_intro": "host",
     "challenge_result": "host",

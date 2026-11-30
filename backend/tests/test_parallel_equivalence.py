@@ -193,15 +193,6 @@ class _Stub:
             {"to": "Nobody", "question": "x"}
         ]
 
-    def host_fact_check(self, **kwargs) -> list[dict]:
-        # rules v47: one proposed correction, quoting the first statement's opening words
-        self._record("host_fact_check", kwargs)
-        statements = kwargs["statements"]
-        if not statements:
-            return []
-        first = statements[0]
-        return [{"speaker": first["speaker"], "quote": " ".join(first["text"].split()[:5]), "fact": "promises_kept"}]
-
     def host_narration(self, **kwargs) -> HostNarration:
         h = self._record("host_narration", kwargs)
         return HostNarration(f"narr {h % 991}", "stub/host")
@@ -224,7 +215,7 @@ def _play_season(parallel: bool, delay: float = 0.0) -> tuple[list[str], dict[st
         tc, "request_host_event_text", side_effect=stub.host_text
     ), patch.object(tc, "request_host_narration", side_effect=stub.host_narration), patch.object(
         tc, "request_host_questions", side_effect=stub.host_questions
-    ), patch.object(tc, "request_host_fact_check", side_effect=stub.host_fact_check), patch.object(
+    ), patch.object(
         tc, "get_pricing_table", return_value=None
     ), patch.object(tc, "_assert_live_roster_compatible", return_value=None), patch(
         "builtins.print"

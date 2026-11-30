@@ -421,53 +421,6 @@ def request_host_questions(
     ]
 
 
-HOST_FACT_CHECK_BRIEF = """
-You are the host of a Survivor-style social strategy game, at the finale, before the jury votes. The
-finalists have pitched, questioned each other, answered the jury and given closing rebuttals. Your job is to
-correct any claim a finalist made about its own record that the verified record contradicts: a count of
-promises, votes, wins or betrayals, which rounds it moved first, or a description such as "almost no votes
-against me" when the record shows otherwise. Do not judge strategy, honesty or style, and do not correct
-opinions, plans or claims about other players' minds. Flag only a clear contradiction with a number or list in
-the record below; when in doubt, leave it. Most finales need no correction at all.
-""".strip()
-
-
-def request_host_fact_check(
-    *, statements: list[dict[str, str]], records: dict[str, dict[str, Any]], max_corrections: int = 6
-) -> list[dict[str, str]]:
-    """The host's fact check of the finalists' claims (rules v47): [{"speaker", "quote", "fact"}].
-    statements: [{"speaker": finalist name, "part": where it was said, "text": what it said}].
-    records: {finalist name: {fact key: value}}. The caller checks every quote and fact."""
-    settings = get_llm_settings()
-    api_key = os.environ.get("OPENROUTER_API_KEY")
-    if settings.provider == PROVIDER_OPENROUTER and not api_key:
-        raise RuntimeError("OPENROUTER_API_KEY is required for real OpenRouter calls")
-    prompt = (
-        f"{HOST_FACT_CHECK_BRIEF}\n\nVerified records, by finalist:\n{json.dumps(records, ensure_ascii=False)}\n\n"
-        f"What the finalists said:\n{json.dumps(statements, ensure_ascii=False)}\n\n"
-        f"List at most {max_corrections} corrections. For each: the finalist's name, the exact words it said (copied "
-        "character for character from its statement, at least four words), and the one record key that contradicts "
-        'them. Return strict JSON only: {"corrections": [{"speaker": "name", "quote": "exact words", "fact": "record key"}]} '
-        '(an empty list when nothing needs correcting).'
-    )
-    payload: dict[str, Any] = {
-        "model": _host_model_id(settings),
-        "messages": [
-            {"role": "system", "content": "You are a careful fact checker. Return only valid JSON. " + JSON_FORMAT_RULE},
-            {"role": "user", "content": prompt},
-        ],
-        "temperature": 0.1,
-        "max_tokens": 900,
-    }
-    reply = _parse_json_content(_message_content(_post_chat_completion(payload, api_key)))
-    items = reply.get("corrections") if isinstance(reply, dict) else None
-    return [
-        {"speaker": str(c.get("speaker") or ""), "quote": str(c.get("quote") or ""), "fact": str(c.get("fact") or "")}
-        for c in (items or [])[:max_corrections]
-        if isinstance(c, dict)
-    ]
-
-
 def request_host_narration(
     *,
     step: str,
@@ -1009,9 +962,11 @@ def _out_preamble(actor: dict[str, Any], step: str, response_kind: str, feelings
         return (
             f"You are {name}, a juror in an island social-strategy game. You were voted out and can no longer win; "
             "you now help decide who does. Finalists and other jurors may try to sway you: weigh what they say "
-            f"against the record.\n{OUT_RULES}\n\n"
+            "against what you saw and heard yourself. Like a juror on the show, you know your own time in the game, "
+            "the councils you sat in on since you left, what other jurors tell you and what is said in the finale; "
+            f"you never saw how anyone else voted.\n{OUT_RULES}\n\n"
             "Before you decide, think like a juror:\n"
-            "1. What did each finalist actually do, by the record?\n"
+            "1. What did each finalist do, as far as you saw, heard or can work out?\n"
             "2. Which moves decided the game, and who made them?\n"
             "3. What did each finalist do to you, and how much should that weigh?\n"
             f"4. What exactly do I need from this step?{feelings_question.replace('8.', '5.')}"

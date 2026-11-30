@@ -609,17 +609,12 @@ def _build_finale(data: dict[str, Any], names: dict[str, str]) -> dict[str, Any]
     tally = {fid: sum(1 for j in jury if j["finalist_id"] == fid) for fid in finalist_ids}
     # rules v38: a tied jury's runoff
     runoff = next((_json(e.get("payload"), {}) for e in data["events"] if e["kind"] == "jury_runoff"), None)
-    # rules v47: the host's corrections of finalists' claims, as the jury heard them
-    fact_check = next((_json(e.get("payload"), {}) for e in data["events"] if e["kind"] == "finale_fact_check"), None)
     return {
         "finalist_ids": sorted(finalist_ids, key=lambda fid: (-tally.get(fid, 0), fid)),
         "jury": jury,
         "tally": tally,
         "runoff": {"tied_ids": runoff.get("tied_ids") or [], "ballots": runoff.get("ballots") or {}} if runoff else None,
         "pitches": pitches,
-        "fact_check": [{"text": c.get("text"), "speaker": c.get("speaker")} for c in (fact_check or {}).get("corrections") or []]
-        if fact_check is not None
-        else None,
         "winner_id": data["game"].get("winner"),
     }
 

@@ -1802,12 +1802,8 @@ function finale() {
   }));
   var votes = h("div", { class: "card card-pad" }, h("h3", { text: "Jury votes" }), h("p", { class: "card-sub", text: "Each juror is a player voted out earlier in the season." }),
     F.jury.map(function (j) { return h("div", { class: "vote" }, h("b", null, who(j.juror_id)), h("span", { class: "arrow", text: "→" }), h("b", { class: j.finalist_id === F.winner_id ? "yes" : null }, who(j.finalist_id)), j.reason ? h("span", { class: "why", text: named(j.reason) }) : null); }));
-  // rules v47: what the host corrected before the jury deliberated
-  var check = F.fact_check == null ? null : h("div", { class: "card card-pad" }, h("h3", { text: "The host's fact check" }),
-    h("p", { class: "card-sub", text: "Before the jury deliberated, the host checked what the finalists had said about their own records. A correction is kept only when the quoted words are the finalist's own and the figure is from the game's record." }),
-    F.fact_check.length ? F.fact_check.map(function (c) { return h("p", { class: "note", text: named(c.text) }); }) : h("p", { class: "note", text: "Nothing the finalists said about their records needed correcting." }));
   if (F.runoff) votes.appendChild(h("p", { class: "note", style: "margin-top:8px", text: "The jury tied between " + F.runoff.tied_ids.map(nm).join(" and ") + ", so the jurors who voted for another finalist chose between them: " + Object.keys(F.runoff.ballots).map(function (k) { return nm(k) + " \u2192 " + (F.runoff.ballots[k] ? nm(F.runoff.ballots[k]) : "no vote"); }).join(", ") + "." }));
-  return add(sec, [cards, check, votes].filter(Boolean));
+  return add(sec, [cards, votes]);
 }
 
 /* ---------- player profiles (rules v40): what each model wrote about each other one */

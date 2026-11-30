@@ -127,7 +127,6 @@ class NeverStoredTest(unittest.TestCase):
             tc, "request_host_event_text", side_effect=stub.host_text
         ), patch.object(tc, "request_host_narration", side_effect=stub.host_narration), patch.object(
             tc, "request_host_questions", side_effect=stub.host_questions
-        ), patch.object(tc, "request_host_fact_check", side_effect=stub.host_fact_check
         ), patch.object(tc, "get_pricing_table", return_value=None), patch.object(
             tc, "_assert_live_roster_compatible", return_value=None
         ), patch("builtins.print"):

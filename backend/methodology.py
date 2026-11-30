@@ -260,6 +260,7 @@ def family_of(entry: dict[str, Any]) -> str | None:
         ("jury_questions", "jury_question"),
         ("finale_rebuttal", "rebuttal"),
         ("jury_deliberation", "deliberation"),
+        ("juror_house", "deliberation"),
         ("jury_vote_", "jury_vote"),
     )
     if step == "camp_talks":

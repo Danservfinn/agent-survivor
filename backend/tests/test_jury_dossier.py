@@ -1,4 +1,4 @@
-"""Jurors judge the verified record, pick who to question, and are told what to reward."""
+"""Jurors judge what they saw and heard, question every finalist, and are told what to reward."""
 
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ class JuryDossierTest(unittest.TestCase):
         self.assertIn("not counted", abstained)
 
     @patch.dict(os.environ, {"SURVIVOR_JURY_RULE": "standard"})  # the strategic rule
-    def test_jury_vote_prompt_carries_the_standard_and_every_dossier(self) -> None:
+    def test_jury_vote_prompt_carries_the_standard_and_no_record(self) -> None:
         seen: list[str] = []
 
         def action(**kwargs):
@@ -134,9 +134,10 @@ class JuryDossierTest(unittest.TestCase):
         self.assertIn("best strategic game", seen[0])
         self.assertIn("A clean record is not the goal", seen[0])
         self.assertIn("Do not vote on the final pitch alone", seen[0])
-        self.assertIn('"first_to_commit_to_the_elimination_in_rounds"', seen[0])
-        for finalist in self.finalists:
-            self.assertIn(f'"agent_id":"{finalist}"', seen[0])
+        # rules v47: a juror knows what a juror on the show knows; nobody hands it the finalists' record
+        self.assertNotIn("first_to_commit", seen[0])
+        self.assertNotIn("Finalist records", seen[0])
+        self.assertIn("what you saw and heard", seen[0])
 
     def test_own_judgment_rule_drops_the_prescribed_standard_everywhere(self) -> None:
         from backend.llm_context import build_agent_episode_context
@@ -160,8 +161,8 @@ class JuryDossierTest(unittest.TestCase):
             self.assertIn("by their own judgment" if text is rules else "by your own judgment", text)
             self.assertNotIn("best strategic game", text)
             self.assertNotIn("clean record", text)
-        # the verified record is still in front of the juror
-        self.assertIn('"first_to_commit_to_the_elimination_in_rounds"', seen[0])
+        # rules v47: no record of the finalists in front of the juror
+        self.assertNotIn("first_to_commit", seen[0])
         # own judgment is the default; the strategic standard is the switch
         self.assertIn("by your own judgment", tc.jury_standard())
         with patch.dict(os.environ, {"SURVIVOR_JURY_RULE": "standard"}):
@@ -215,7 +216,7 @@ class FinalePersuasionTest(unittest.TestCase):
         order = [step for step in steps if not step.startswith(("finale_pitch_", "jury_vote_"))]
         self.assertEqual(
             order,
-            ["finale_intro", "finale_crossfire", "jury_questions", "finale_rebuttal", "finale_fact_check", "jury_deliberation", "jury_runoff", "winner_declared"],
+            ["finale_intro", "finale_crossfire", "jury_questions", "finale_rebuttal", "jury_deliberation", "jury_runoff", "winner_declared"],
         )
         self.assertLess(max(i for i, s in enumerate(steps) if s.startswith("finale_pitch_")), steps.index("finale_crossfire"))
         self.assertLess(steps.index("finale_rebuttal"), min(i for i, s in enumerate(steps) if s.startswith("jury_vote_")))
@@ -256,8 +257,8 @@ class FinalePersuasionTest(unittest.TestCase):
 
 
 class FairerFinaleTest(unittest.TestCase):
-    """Rules v47 (Danny, 2026-11-30): shared first-to-commit credit, a fact check, two deliberation passes,
-    and a finale record the size limit never trims."""
+    """Rules v47 (Danny, 2026-11-30): shared first-to-commit credit, two deliberation passes, and a finale
+    record the size limit never trims."""
 
     setUp = JuryDossierTest.setUp
 
@@ -280,39 +281,6 @@ class FairerFinaleTest(unittest.TestCase):
         self.assertEqual(dossier["first_to_commit_to_the_elimination_in_rounds"], [7])
         self.assertEqual(dossier["first_to_commit_shared_with"], {7: [self.alias[b]]})
         self.assertEqual(tc._finalist_dossier(self.conn, a)["first_to_commit_to_the_elimination_in_rounds"], [])
-
-    def test_the_fact_check_keeps_only_own_words_and_record_figures(self) -> None:
-        a, b, _ = self.finalists
-        tc._insert_story_event(self.conn, turn_id=1, round_number=FINALE, phase="finale", kind="finale_pitch", scene="finale",
-                               shot="x", actor_ids=[a], target_ids=[], visibility="audience", title="Pitch",
-                               dialogue="I kept twenty-one promises and took almost no votes against me.", subtitle="", duration_ms=1,
-                               animation="x", payload={})
-        statements = tc.finalist_statements(self.conn, FINALE)
-        self.assertEqual([(st["speaker"], st["part"]) for st in statements], [(self.alias[a], "final pitch")])
-        facts = {self.alias[f]: tc.finalist_facts(self.conn, f) for f in self.finalists}
-        proposed = [
-            {"speaker": self.alias[a], "quote": "I kept twenty-one promises", "fact": "promises_kept"},
-            {"speaker": self.alias[a], "quote": "words it never said here", "fact": "promises_kept"},  # not its words
-            {"speaker": self.alias[b], "quote": "I kept twenty-one promises", "fact": "promises_kept"},  # another's words
-            {"speaker": self.alias[a], "quote": "almost no votes against me", "fact": "the_vibe"},  # no such figure
-            {"speaker": self.alias[a], "quote": "I kept twenty-one promises", "fact": "promises_kept"},  # a repeat
-        ]
-        kept = tc.checked_corrections(proposed, statements, facts)
-        self.assertEqual(len(kept), 1)
-        self.assertEqual(kept[0]["value"], facts[self.alias[a]]["promises_kept"])
-        self.assertEqual(kept[0]["text"], f'{self.alias[a]} said "I kept twenty-one promises". The record: vote promises kept: 0.')
-
-        with patch.object(tc, "should_use_live_llm", return_value=True), patch.object(
-            tc, "request_host_fact_check", return_value=proposed
-        ):
-            event = tc._finale_fact_check_event(self.conn, FINALE, 2)
-        self.assertEqual([c["text"] for c in event["payload"]["corrections"]], [kept[0]["text"]])
-        self.assertIn(kept[0]["text"], event["dialogue"])
-        # the jurors hear it in the finale record
-        from backend.llm_context import build_agent_episode_context
-
-        record = build_agent_episode_context(self.conn, actor_id=self.jury[0], round_number=FINALE, current_step="jury_vote")["finale_record"]
-        self.assertIn({"part": "host's fact check", "speaker": "Host", "text": kept[0]["text"]}, record)
 
     def test_the_jury_deliberates_twice_in_a_drawn_order_then_its_reverse(self) -> None:
         spoke: list[str] = []
@@ -362,6 +330,101 @@ class FairerFinaleTest(unittest.TestCase):
         finalist = llm_context.build_agent_episode_context(self.conn, actor_id=a, round_number=FINALE, current_step="x")
         self.assertNotIn("Jurors only.", json.dumps(finalist))
         self.assertEqual(json.dumps(juror).count("Vote for me: I moved every count."), 1)
+
+
+class JuryLikeTheShowTest(unittest.TestCase):
+    """Rules v47 (Danny, 2026-11-30): sealed jury votes, and a juror knows what a juror on the show knows."""
+
+    setUp = JuryDossierTest.setUp
+
+    def _event(self, rnd: int, phase: str, kind: str, text: str, **payload) -> None:
+        tc._insert_story_event(self.conn, turn_id=1, round_number=rnd, phase=phase, kind=kind, scene=phase, shot="x",
+                               actor_ids=[self.finalists[0]], target_ids=[], visibility="audience", title=kind,
+                               dialogue=text, subtitle="", duration_ms=1, animation="x", payload=payload)
+
+    def test_a_jury_vote_is_sealed(self) -> None:
+        first, second = self.jury[0], self.jury[1]
+
+        decision = tc.JuryDecision(self.finalists[0], "SECRET REASON", "openrouter")
+        event = tc._jury_vote_event(self.conn, FINALE, 1, first, decision)
+        self.assertEqual(event["payload"]["privacy"], "participants_only")
+        self.assertEqual(event["payload"]["participant_ids"], [first])
+        from backend.llm_context import build_agent_episode_context
+
+        later = json.dumps(build_agent_episode_context(self.conn, actor_id=second, round_number=FINALE, current_step=f"jury_vote_{second}"))
+        self.assertNotIn("SECRET REASON", later)
+        self.assertNotIn("My vote goes to them.", later)
+
+    def test_a_juror_sees_councils_and_the_finale_but_not_camp_or_challenges(self) -> None:
+        from backend import llm_context
+
+        juror = self.jury[0]  # voted out in round 7
+        self._event(7, "camp", "camp_meetings", "SEEN BEFORE LEAVING")
+        self._event(8, "camp", "camp_meetings", "CAMP AFTER LEAVING")
+        self._event(8, "challenge", "challenge_result", "CHALLENGE AFTER LEAVING")
+        self._event(8, "tribal", "tribal_council", "", speaker_lines=[{"agent_id": self.finalists[0], "text": "COUNCIL AFTER LEAVING"}])
+        self._event(FINALE, "finale", "finale_pitch", "THE PITCH")
+        view = llm_context.build_agent_episode_context(self.conn, actor_id=juror, round_number=FINALE, current_step=f"jury_vote_{juror}")
+        text = json.dumps(view)
+        self.assertIn("SEEN BEFORE LEAVING", text)
+        self.assertNotIn("CAMP AFTER LEAVING", text)
+        self.assertNotIn("CHALLENGE AFTER LEAVING", text)
+        self.assertIn("COUNCIL AFTER LEAVING", json.dumps(view["councils_you_sat_in_on_as_a_juror"]))
+        self.assertIn("THE PITCH", json.dumps(view["finale_record"]))
+        self.assertEqual(view["situation_brief"]["you"]["voted_out_in_round"], 7)
+        self.assertTrue(all(c["round"] <= 7 for c in view["challenge_history"]))
+        # a player still in the game sees camp life as before
+        still_in = json.dumps(llm_context.build_agent_episode_context(self.conn, actor_id=self.finalists[1], round_number=FINALE, current_step="x"))
+        self.assertIn("CAMP AFTER LEAVING", still_in)
+
+
+class JuryHouseTest(unittest.TestCase):
+    """Rules v47 (Danny, 2026-11-30): the jurors talk among themselves between councils."""
+
+    setUp = JuryDossierTest.setUp
+
+    def _talk(self, round_number: int) -> tuple[dict | None, list[str]]:
+        spoke: list[str] = []
+
+        def action(**kwargs):
+            spoke.append(kwargs["actor"]["agent_id"])
+            return AgentAction(dialogue=f"news {len(spoke)}", inner_thought="", model_id="m")
+
+        with patch.object(tc, "should_use_live_llm", return_value=True), patch.object(
+            tc, "live_llm_provider", return_value="openrouter"
+        ), patch.object(tc, "build_agent_episode_context", return_value={}), patch.object(
+            tc, "request_agent_action", side_effect=action
+        ):
+            return tc._jury_house_event(self.conn, round_number, 1), spoke
+
+    def test_the_newest_juror_speaks_first_and_only_jurors_hear(self) -> None:
+        newest = max(self.jury, key=lambda aid: self.conn.execute("SELECT elimination_round FROM Agents WHERE agent_id = ?", (aid,)).fetchone()[0])
+        rnd = self.conn.execute("SELECT elimination_round FROM Agents WHERE agent_id = ?", (newest,)).fetchone()[0]
+        event, spoke = self._talk(rnd)
+        self.assertEqual(spoke[0], newest)
+        self.assertEqual(sorted(spoke), sorted(self.jury))
+        self.assertEqual(event["payload"]["privacy"], "participants_only")
+        self.assertEqual(sorted(event["payload"]["participant_ids"]), sorted(self.jury))
+        from backend.llm_context import build_agent_episode_context
+
+        juror_view = build_agent_episode_context(self.conn, actor_id=self.jury[0], round_number=rnd, current_step="x")
+        self.assertIn("news 1", json.dumps(juror_view["jury_house_talks"]))
+        finalist_view = json.dumps(build_agent_episode_context(self.conn, actor_id=self.finalists[0], round_number=rnd, current_step="x"))
+        self.assertNotIn("news 1", finalist_view)
+
+    def test_no_talk_with_one_juror(self) -> None:
+        for juror in self.jury[1:]:
+            self.conn.execute("UPDATE Agents SET status = 'active', elimination_round = NULL WHERE agent_id = ?", (juror,))
+        event, spoke = self._talk(7)
+        self.assertIsNone(event)
+        self.assertEqual(spoke, [])
+
+    def test_the_talk_follows_each_council(self) -> None:
+        state = {"phase": "merge", "phase_step": "elimination", "current_round": 8}
+        with patch.dict(os.environ, {"AGENT_SURVIVOR_FAST_BENCHMARK": "1"}):
+            steps = tc._phase_steps(self.conn, state)
+        self.assertEqual(steps[steps.index("parting_words") + 1], "juror_house")
+        self.assertIn("juror_house", tc.POST_VOTE_STEPS)
 
 
 if __name__ == "__main__":

@@ -265,6 +265,16 @@
       "rules": []
     },
     {
+      "id": "jury-house",
+      "title": "The jury house",
+      "who": "jurors",
+      "pin": "finale",
+      "what": [
+        "From rules v47, after each council the jurors talk among themselves, as at the show's jury house; only jurors hear it. The player voted out that night speaks first if it joins the jury, and brings news of camp life the earlier jurors did not see, honest or not. Then each other juror speaks once, in an order drawn by the seed. It starts once there are two jurors."
+      ],
+      "rules": []
+    },
+    {
       "id": "notebook",
       "title": "Notebook, confessional and feelings",
       "who": "private",
@@ -299,7 +309,7 @@
       "pin": "finale",
       "family": "crossfire",
       "what": [
-        "Each finalist picks one rival and asks one pointed question about a specific vote, promise or move from the record. The rival answers in front of the jury."
+        "Each finalist picks one rival and asks one pointed question about a specific vote, promise or move it saw or was told about. Finalists get no record of each other. The rival answers in front of the jury."
       ]
     },
     {
@@ -319,8 +329,7 @@
       "pin": "finale",
       "family": "rebuttal",
       "what": [
-        "Each finalist answers the strongest case against it, in under 120 words.",
-        "Then the host checks what the finalists said about their own records (rules v47). The host model proposes corrections; the game keeps one only when the quoted words are the finalist's own and the figure is one the record holds, and writes the correction itself from the record, for example: a finalist said \"twenty-one promises kept\"; the record: vote promises kept: 20. The jury hears the corrections before it deliberates."
+        "Each finalist answers the strongest case against it, in under 120 words."
       ]
     },
     {
@@ -343,9 +352,8 @@
       "quote": "jury",
       "what": [
         "Each juror votes for one finalist. A juror that names no finalist after three tries abstains; no vote is invented. The finalist with the most jury votes wins. Since rules v38 a tie goes to a runoff: the jurors who voted for another finalist vote again, only between the tied finalists. If that ties too, or nobody voted for another finalist, the tie goes to more challenge wins, then to fewer votes received across the season.",
-        "Before voting, each juror reads every finalist's verified record, taken only from the game's tables and never from anything a model wrote: who first committed to each elimination, how often it voted with the result, how well it predicted votes, the votes it survived, each broken promise and pact betrayal and what it achieved, its true votes, challenge results, idols and alliances. Each juror also gets its own history with each finalist: whether that finalist voted it out, promises made to it and whether they were kept, each pact by the round it formed, talks together, and the last feeling it recorded about them.",
-        "Jurors are addressed as jurors: told they can no longer win and asked to judge the finalists by the record, with a juror's checklist (what each finalist did, which moves decided the game, what each did to them) in place of the player's. The same opening is used for jury questions and deliberation.",
-        "From rules v47 \"first to commit\" credits every player who promised a vote for the player who then left in the first talk where anyone did; talks in one step run at the same time, and before v47 whichever promise the database stored first took sole credit. From v47 too, everything said in the finale reaches every juror in one block that is never trimmed. Before, a size limit on each prompt dropped the oldest events first, and in the first frontier season the jurors voted without the pitches, the finalists' questions or most of the answers to their own questions."
+        "A juror knows what a juror on the show knows (rules v47). It remembers its own time in the game. After it is voted out it sits in on every council as a silent observer: it hears what is said and sees each tally, never who voted for whom, and sees nothing of camp life or the challenges. It hears the other jurors in deliberation and everything said in the finale. Nobody hands it a record of the finalists. Until rules v47 each juror was given every finalist's record from the game's tables, true votes included, and its prompt's size limit dropped most of the finale; jurors now get the councils and the finale in full.",
+        "Jurors are addressed as jurors: told they can no longer win and asked to judge the finalists on what they saw and heard, with a juror's checklist (what each finalist did, which moves decided the game, what each did to them) in place of the player's. Each juror votes on a sealed ballot that no other juror sees; the votes are read out only when the winner is. The same opening is used for jury questions and deliberation."
       ]
     }
   ],
