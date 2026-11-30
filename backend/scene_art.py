@@ -186,11 +186,13 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "title": "The idol",
             "caption": caption,
             "colours": _key(report, [holder, left]),
-            "agents": [a for a in [holder, left] + council if a],
+            # logos only for the two the scene is about: with a full council the model swaps logos
+            "agents": [a for a in [holder, left] if a],
             "prompt": f"Tribal council at night in the jungle: tiki torches, a fire pit, agents seated on log benches. {_agent(report, holder).capitalize()} "
                       f"stands and raises a small glowing carved wooden idol; {cancelled} parchment ballots flying toward it burst into flame in mid-air. "
                       f"With its other hand it drops two parchment ballots into a wooden voting urn, aimed at {_agent(report, left)}, who starts back."
-                      + (f" Seated on the log benches: {'; '.join(_agent(report, a) for a in council)}." if council else ""),
+                      + (f" {len(council)} other agents sit watching on the log benches, each in its own coloured tie with a plain lapel badge "
+                         f"and no logo." if council else ""),
         })
 
     sos = facts.get("share_or_steal") or {}
