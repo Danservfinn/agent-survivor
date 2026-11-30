@@ -1171,7 +1171,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "earlier_index": _earlier_index(season_dir),
         # illustrations of key scenes, when an operator has painted them (scripts/build_scene_art.py)
         "scenes": [
-            {k: sc.get(k) for k in ("id", "title", "caption", "file", "model")}
+            {k: sc.get(k) for k in ("id", "title", "caption", "colours", "file", "model", "key")}
             for sc in scene_art.load(season_dir)
         ],
         # every season stands alone: no figures pooled from other seasons (they live on /history)

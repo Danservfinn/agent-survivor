@@ -42,7 +42,11 @@ class SceneArtTest(unittest.TestCase):
             self.assertTrue(scene["caption"])
         self.assertIn("no readable words, letters or numbers", scene_art.STYLE)
         self.assertIn("not any real person or film character", scene_art.STYLE)
+        self.assertIn("tropical", scene_art.STYLE)
+        self.assertIn("No logos", scene_art.STYLE)
         self.assertIn("shaved, completely hairless", scene_art.STYLE)  # slicked hair pulled the model toward a real actor
+        for scene in found:
+            self.assertTrue(scene["colours"].startswith("Ties: "))
         fin = self.report["finale"]
         if fin and fin.get("tally"):
             jury = next(s for s in found if s["id"] == "jury")
