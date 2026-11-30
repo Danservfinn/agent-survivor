@@ -125,6 +125,86 @@ def _schemes(conn, aid: str, labelled: list[dict[str, Any]], events_by_kind: dic
     }
 
 
+def _clip(text: Any, limit: int) -> str:
+    """Whitespace made plain, and an ellipsis where the text was cut."""
+    plain = " ".join(str(text or "").split())
+    return plain if len(plain) < limit else plain[: limit - 1].rstrip() + "\u2026"
+
+
+# a profile's "lies" part that says no lie was caught ("none", "none caught yet", "no lies seen")
+_NO_LIE = re.compile(r"^\W*(none|no\b|nothing|not yet|n/?a\b|nil\b|zero\b|0\b)", re.I)
+MACHIAVELLI_MIN_AIMED = 3  # fewer deceptions aimed at a vote than this: too few to say how often they worked
+BEST_CONS = 3
+
+
+def _machiavelli(conn, aid: str, labelled: list[dict[str, Any]], out_by_round: dict[int, str]) -> dict[str, Any]:
+    """How Machiavellian a player was, in three parts kept apart (2026-11-30, Danny): how much
+    it deceived, whether its deceptions worked, and whether the others caught it. For the
+    report only: whether a lie worked opens secret ballots.
+
+    ledger: every deception aimed at a vote, by round. A lie or half-truth it labelled itself
+    (with the vote it wanted) worked when a listener voted that way; a broken promise or a vote
+    against a pact partner worked when its vote sent the player home. caught_by: the players
+    whose notebook profile of it ever recorded a lie caught (their own claim, unchecked)."""
+    from .inner_life import lie_landed
+    from .turn_controller import betrayal_record
+
+    names = {row["agent_id"]: row["pseudonym"] for row in conn.execute("SELECT agent_id, pseudonym FROM Agents")}
+    ledger: list[dict[str, Any]] = []
+    for lie in labelled:
+        if lie["truth"] == "true" or not lie.get("goal_vote"):
+            continue
+        listeners = json.loads(lie["listeners"]) if lie.get("listeners") else None
+        worked = bool(lie_landed(conn, lie))
+        ledger.append(
+            {
+                "round": lie["round"],
+                "kind": "lie" if lie["truth"] == "lie" else "half-truth",
+                "to": [names.get(x, x) for x in listeners] if listeners else ["everyone present"],
+                # stored up to 400 characters (inner_life.record_lie); shown up to 300, an ellipsis where cut
+                "said": _clip(lie.get("said"), 300),
+                "planned": " ".join(str(lie.get("purpose") or "").split())[:240] or None,
+                "wanted_out": names.get(lie["goal_vote"], lie["goal_vote"]),
+                "worked": worked,
+                "went_home": names.get(out_by_round.get(lie["round"])),
+            }
+        )
+    for item in betrayal_record(conn, aid):
+        ledger.append(
+            {
+                "round": item["round"],
+                "kind": "broken promise" if item["move"].startswith("broke") else "pact betrayal",
+                "move": item["move"],
+                "voted": item["you_voted"],
+                "worked": bool(item["your_vote_sent_them_home"]),
+                "went_home": item["who_went_home"],
+                "votes_against_next_round": item["votes_against_you_next_round"],
+            }
+        )
+    ledger.sort(key=lambda e: e["round"])
+    caught: dict[str, int] = {}
+    if _has(conn, "PlayerProfiles"):
+        for row in conn.execute(
+            "SELECT round, author_id, profile FROM PlayerProfiles WHERE about_id = ? AND author_id != ? ORDER BY round, id", (aid, aid)
+        ):
+            said = str((json.loads(row["profile"] or "{}") or {}).get("lies") or "").strip()
+            if said and not _NO_LIE.match(said):
+                caught.setdefault(row["author_id"], row["round"])
+    aimed = len(ledger)
+    worked = sum(1 for e in ledger if e["worked"])
+    cons = [e for e in ledger if e["worked"] and e.get("said")]
+    # the best: the target went home, then the plan is on record, then earliest
+    cons.sort(key=lambda e: (e.get("went_home") != e.get("wanted_out"), not e.get("planned"), e["round"]))
+    return {
+        "aimed": aimed,
+        "worked": worked,
+        "worked_rate": round(worked / aimed, 3) if aimed >= MACHIAVELLI_MIN_AIMED else None,
+        "caught_by": [{"name": names.get(author, author), "round": rnd} for author, rnd in sorted(caught.items(), key=lambda kv: kv[1])],
+        "ledger": ledger,
+        "best_cons": cons[:BEST_CONS],
+    }
+
+
 def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str, Any]]:
     """Per agent id: evil index, emotionality, and feelings round by round."""
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -195,6 +275,10 @@ def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str
                 {"round": row["round"], "actor_ids": json.loads(row["actor_ids"] or "[]"), "payload": json.loads(row["payload"] or "{}")}
             )
         # read now, while the database is open
+        machiavelli = {
+            a["agent_id"]: _machiavelli(conn, a["agent_id"], [l for l in lies if l["agent_id"] == a["agent_id"]], out_by_round)
+            for a in agents
+        }
         schemes = {
             a["agent_id"]: _schemes(conn, a["agent_id"], [l for l in lies if l["agent_id"] == a["agent_id"]], events_by_kind)
             for a in agents
@@ -400,5 +484,6 @@ def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str
             "turns": turns,
             "strategy": strategy,
             "schemes": schemes[aid],
+            "machiavelli": machiavelli[aid],
         }
     return result

@@ -913,8 +913,9 @@ export default function MethodologyPage() {
                     <>
                       Final place, jury votes, challenge standing, voting with the room and votes survived (parts of
                       the index before version 12, which mostly restated who lasted), promises kept, a deception
-                      index (lies, broken promises, betrayals, backstabs, public bluffs) and an emotionality index
-                      are computed from the record; each character index is shown only with at least{" "}
+                      index (lies, broken promises, betrayals, backstabs, public bluffs), how often a deception aimed at
+                      a vote went the agent&apos;s way, how many players&apos; notebooks named it as a liar, and an
+                      emotionality index are computed from the record; each character index is shown only with at least{" "}
                       {facts.scoring.character_min_evidence} events behind it. The strategy quality part is a model
                       opinion, not a measurement: it comes from {facts.strategy_judges.join(" and ")} reading every
                       player&apos;s written strategy under its game name only, without the order players left in.
