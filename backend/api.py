@@ -499,7 +499,14 @@ def api_live_season_history() -> dict:
                     "live_calls": billed["calls"] if billed else (report.get("caps") or {}).get("estimated_live_calls"),
                     "cost_basis": "billed" if billed else "estimated",
                     "cap_reached": (report.get("caps") or {}).get("cap_reached"),
-                    "interrupted": report.get("interrupted"),
+                    # where it broke off, never why: an operator's stop note is internal
+                    # (the note of the 2026-11-30 stop named bots and was served here)
+                    "interrupted": (
+                        {k: report["interrupted"].get(k) for k in ("step", "model_id")}
+                        if isinstance(report.get("interrupted"), dict)
+                        else None
+                    ),
+                    "ended_as": report.get("ended_as"),
                     "index_version": card.get("index_version"),
                     "game": card.get("game"),
                     "rows": card.get("rows"),

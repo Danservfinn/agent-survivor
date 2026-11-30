@@ -9,6 +9,9 @@ export type ScoreRow = {
   alias?: string | null;
   model_id?: string | null;
   place: number;
+  /** best and worst place still possible; they differ only for a player still in an unfinished season */
+  place_low?: number | null;
+  place_high?: number | null;
   is_winner: boolean;
   challenge_accuracy: number;
   challenge_correct: number;
@@ -99,7 +102,15 @@ export function ScoreTable({
           <tbody>
             {sorted.map((r) => (
               <tr key={r.agent_id} className={r.agent_id === selectedId ? "bench-selected" : undefined}>
-                <td className="finish">{r.is_winner ? <span className="badge">winner</span> : ordinal(r.place)}</td>
+                <td className="finish">
+                  {r.is_winner ? (
+                    <span className="badge">winner</span>
+                  ) : r.place_low != null && r.place_high != null && r.place_low !== r.place_high ? (
+                    <span title="Still in the game when the season stopped; no place was decided">still in</span>
+                  ) : (
+                    ordinal(r.place)
+                  )}
+                </td>
                 <td>
                   <span className="mdl">
                     <span className="mdot" style={{ background: orgColor(r.model_id) }} />

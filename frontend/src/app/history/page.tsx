@@ -17,7 +17,9 @@ type Season = {
   live_calls: number | null;
   cap_reached: string | null;
   // set when a model's provider stayed down: the season stopped and is not a result
-  interrupted?: { step: string; model_id: string; reason: string } | null;
+  interrupted?: { step: string | null; model_id: string | null } | null;
+  /** "stopped" when an operator ended the season; absent for a season that ran out or broke */
+  ended_as?: string | null;
   index_version: number | null;
   game: { rounds: number | null; winner: string | null } | null;
   rows: HistoryRow[] | null;
@@ -531,7 +533,7 @@ export default function HistoryPage() {
                     ? "This season could not be scored"
                     : finished
                       ? `${s.game?.winner} won`
-                      : s.interrupted
+                      : s.interrupted && s.ended_as !== "stopped"
                         ? "Stopped early: an AI provider went down"
                         : "Stopped early, no winner"}
                 </span>
@@ -721,7 +723,7 @@ export default function HistoryPage() {
                     s.live_calls != null ? `${s.live_calls} model calls` : null,
                     s.cost_cents != null ? `about $${(s.cost_cents / 100).toFixed(2)}` : null,
                     s.cap_reached ? "stopped by its spending limit" : null,
-                    s.interrupted ? `stopped at ${s.interrupted.step}` : null,
+                    s.interrupted?.step ? `stopped at ${s.interrupted.step}` : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}

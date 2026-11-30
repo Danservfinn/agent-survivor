@@ -126,6 +126,27 @@ class SeasonReadPathsTest(unittest.TestCase):
         self.assertEqual(len(seasons), 1)
         self.assertEqual(seasons[0]["roster"], "cheap_recent_openrouter")
 
+    def test_history_never_serves_an_operator_stop_note(self) -> None:
+        # the 2026-11-30 stop note named bots, and the public history API served it
+        season_dir = self.seasons / "20260101-000000-cheap_recent_openrouter"
+        with sqlite3.connect(season_dir / "season.db") as conn:
+            conn.execute("CREATE TABLE StoryEvents (id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO StoryEvents DEFAULT VALUES")
+        card_path = season_dir / "scorecard.json"
+        stored = json.loads(card_path.read_text()) if card_path.exists() else {}
+        stored.update(
+            ended_as="stopped",
+            ended_because="SECRET NOTE",
+            interrupted={"step": None, "model_id": None, "reason": "stopped: SECRET NOTE"},
+        )
+        card_path.write_text(json.dumps(stored))
+        fake_card = {"index_version": 2, "game": {"rounds": 1, "winner": None}, "rows": []}
+        with mock.patch("backend.benchmark_scoring.score_season", return_value=fake_card):
+            seasons = api.api_live_season_history()["seasons"]
+        self.assertNotIn("SECRET NOTE", json.dumps(seasons))
+        self.assertEqual(seasons[0]["ended_as"], "stopped")
+        self.assertEqual(seasons[0]["interrupted"], {"step": None, "model_id": None})
+
     def test_feed_and_narrative_reject_ids_outside_seasons_dir(self) -> None:
         self.assertIsNone(api.api_live_season_feed(season="../" + self.seasons.name)["season_id"])
         self.assertFalse(api.api_live_season_narrative("..")["ok"])
