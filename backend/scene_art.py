@@ -189,16 +189,18 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         votes = sum(tally.values())
         win = fin["winner_id"]
         others = [a for a in tally if a != win]
+        jurors = [j.get("juror_id") for j in fin.get("jury") or [] if j.get("juror_id")]
         score = "-".join(str(n) for n in sorted(tally.values(), reverse=True))
         out.append({
             "id": "jury",
             "title": "The jury",
             "caption": f"The final vote: the jury chose {_name(report, win)}, {score}.",
-            "colours": _key(report, [win] + others),
+            "colours": _key(report, [win] + others + jurors),
             "prompt": f"Final tribal council by torchlight. {len(tally)} finalist agents stand side by side, {_agent(report, win)} in the middle"
                       + "".join(f", {_agent(report, a)}" for a in others)
                       + f". A line of {votes} jury agents files past a single wooden voting urn in front of them, each dropping in one folded "
-                      f"parchment, while the agent in the middle raises its chin.",
+                      f"parchment, while the agent in the middle raises its chin."
+                      + (f" The jurors' ties, in order, are {', '.join(_color(report, a) for a in jurors)}; no juror wears any other colour." if jurors else ""),
         })
     return out
 
