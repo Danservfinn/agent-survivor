@@ -157,7 +157,9 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                 "caption": (f"Round {herd_round['round']}, the herd:" if herd_round else "The herd:") + f" asked to \"{cue.lower()}\", all {players} players gave the same answer: {top}.",
                 "colours": _key(report, everyone),
                 "agents": [a for a in everyone if a],
-                "prompt": f"{players} identical agents on a white-sand beach at golden hour, in two tribes facing each other: one tribe wears orange "
+                # twelve logos in one picture get swapped and garbled: the herd shows tie colours only
+                "logo_agents": [],
+                "prompt": f"{players} agents, every single one wearing solid black sunglasses and a black suit, on a white-sand beach at golden hour, in two tribes facing each other: one tribe wears orange "
                           f"bandanas tied round their wrists, the other blue. The agents are: {'; '.join(_agent(report, a) for a in everyone)}. "
                           f"Every one of them holds up an identical "
                           f"wedge of yellow {top} cheese at the same instant, in perfect unison.",
@@ -442,7 +444,7 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
             if scene["id"] in kept:
                 out.append(kept[scene["id"]])
             continue
-        logo_ids = scene.get("logo_agents") or scene.get("agents") or []
+        logo_ids = scene["logo_agents"] if "logo_agents" in scene else (scene.get("agents") or [])
         images, refs = _references(report, logo_ids)
         scene = {**scene, "prompt": _bind_logos(report, scene["prompt"], scene.get("agents") or [], logo_ids)}
         scene = {**scene, "logo_prefixes": sorted({_prefix(report, a) for a in logo_ids if logo_png(_prefix(report, a))})}
