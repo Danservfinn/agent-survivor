@@ -90,7 +90,7 @@ def _write_season_report(season_dir: Path) -> None:
             season_dir,
             contact_url=os.environ.get("SURVIVOR_REPORT_CONTACT_URL"),
             site_url=os.environ.get("SURVIVOR_PUBLIC_URL"),
-            handle=os.environ.get("SURVIVOR_X_HANDLE"),
+            handle=None,  # no X handle on the report (Danny, 2026-11-30)
         )
     except Exception as exc:
         print(f"season report failed for {season_dir.name}: {exc}")

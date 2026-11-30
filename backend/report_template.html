@@ -665,7 +665,9 @@ function hero() {
   var nVotes = S.votes_held != null ? S.votes_held : councils.length, nFire = S.fire_rounds || 0;
   var facts = [S.players + " models", "rounds " + S.first_round + " to " + S.last_round,
     nVotes + (nVotes === 1 ? " vote" : " votes") + (nFire ? " and " + (nFire === 1 ? "a fire challenge" : nFire + " fire challenges") : "")];
-  if (S.model_calls) {
+  if (S.model_calls && S.billed_usd == null) {
+    facts.push(S.model_calls + " model calls");
+  } else if (S.model_calls) {
     facts.push(S.model_calls + " model calls, $" + S.billed_usd.toFixed(2) + " billed in all"
       + (S.contestant_est_cost_usd != null && S.other_billed_usd != null ? " ($" + S.contestant_est_cost_usd.toFixed(2) + " for the players, $" + S.other_billed_usd.toFixed(2) + " for the host)" : ""));
   } else if (S.contestant_calls) facts.push(S.contestant_calls + " contestant calls");
@@ -747,7 +749,7 @@ function letterGuide() {
         h("a", { href: (LINKS.site || "") + "/methodology", text: "Methodology" }), ".")),
     h("div", { class: "card card-pad cast" },
       h("h2", { text: "The cast" }),
-      h("p", { class: "guide-sum", text: cap(NUM_WORD(cast.length)) + (S.billed_usd != null && S.billed_usd / cast.length < 0.5 ? " low-cost" : "") + " models from " + makerCount(cast) + " makers. The whole season cost $" + (S.billed_usd != null ? S.billed_usd.toFixed(2) : "–") + " in model calls. Each played under the tree name in brackets, and none knew which model any other player was." }),
+      h("p", { class: "guide-sum", text: cap(NUM_WORD(cast.length)) + (S.billed_usd != null && S.billed_usd / cast.length < 0.5 ? " low-cost" : "") + " models from " + makerCount(cast) + " makers." + (S.billed_usd != null ? " The whole season cost $" + S.billed_usd.toFixed(2) + " in model calls." : "") + " Each played under the tree name in brackets, and none knew which model any other player was." }),
       h("details", { class: "cast-fold", open: window.innerWidth > 860 }, h("summary", { text: "All " + NUM_WORD(cast.length) + ", with their tree names" }),
       h("ul", { class: "cast-list" }, cast.map(function (m) {
         return h("li", null, mdot(m), h("a", { href: "#model-" + m.agent_id, text: m.model }), m.alias ? h("span", { class: "alias", text: " (" + m.alias + ")" }) : null,
@@ -814,7 +816,7 @@ function partSummary(key) {
   if (key === "leaderboard") return M.length + " models in finishing order, with the Survivor Index and the figures behind it" + (top ? "; highest index: " + top.model + ", " + f1(top.survivor_index) : "") + ".";
   if (key === "finale" && D.finale) return "The finalists' closing pitches, and how each juror voted and why.";
   if (key === "moments") return (D.moments || []).length + " moments picked by fixed rules, each with its evidence.";
-  if (key === "insights") return "Charts: where each index came from, cost, each challenge move, and who voted with whom.";
+  if (key === "insights") return "Charts: where each index came from, each challenge move, and who voted with whom.";
   if (key === "rounds") return "Each round's challenge, every vote with its reason, and the last words of the player who left.";
   if (key === "character") return "How ruthless and how emotional each model was, how the judges scored its strategy, its lies and its feelings round by round.";
   if (key === "profiles") return "The private profile each player kept on every other player, and how its trust and threat moved.";
@@ -1326,14 +1328,14 @@ function costChart() {
 var CHART = {
   "index-parts": ["What each index is made of", function () { return composition(); }],
   "profile": ["Profile", function () { return radar(); }],
-  "index-cost": ["Index against cost", function () { return scatter(); }],
-  "cost": ["Cost, ranked", function () { return costChart(); }],
+  "index-cost": hasCost ? ["Index against cost", function () { return scatter(); }] : null,
+  "cost": hasCost ? ["Cost, ranked", function () { return costChart(); }] : null,
   "challenges": ["Challenge record", function () { return ladder(); }],
   "blocs": ["Who voted with whom", function () { return voteMap(); }]
 };
 function insights() {
-  var sec = section("insights", "04", "Insights", "Where each score came from, what it cost, what each model did in each challenge and who voted with whom.");
-  var grid = h("div", { class: "grid2" }, Object.keys(CHART).filter(function (k) { return !PLACED["chart-" + k]; }).map(function (k) { return CHART[k][1](); }));
+  var sec = section("insights", "04", "Insights", "Where each score came from" + (hasCost ? ", what it cost" : "") + ", what each model did in each challenge and who voted with whom.");
+  var grid = h("div", { class: "grid2" }, Object.keys(CHART).filter(function (k) { return CHART[k] && !PLACED["chart-" + k]; }).map(function (k) { return CHART[k][1](); }));
   return add(sec, [grid]);
 }
 

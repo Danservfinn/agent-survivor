@@ -255,7 +255,8 @@ class SeasonReportTest(unittest.TestCase):
                 html = api.season_report_page(SEASON).body.decode()
                 self.assertIn(f'<meta property="og:image" content="https://example.test/report/{SEASON}/share/season.png?v={season_report.SURVIVOR_INDEX_VERSION}">', html)
                 self.assertIn('<meta name="twitter:card" content="summary_large_image">', html)
-                self.assertIn('<meta name="twitter:creator" content="@someone">', html)
+                # the live route never credits an X handle, even when one is configured (Danny, 2026-11-30)
+                self.assertNotIn("@someone", html)
                 for bad in ("thread.md", "..%2Fseason.db", "nope.png"):
                     with self.assertRaises(HTTPException):
                         api.season_report_share_image(SEASON, bad)

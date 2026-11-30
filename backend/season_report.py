@@ -1143,8 +1143,8 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "rescored_at": stored.get("rescored_at"),
         "totals": scorecard.get("totals") or {},
     }
-    if season.get("entry"):
-        _strip_cost(season, models)
+    # no report shows what a season cost (Danny, 2026-11-30); a paid entry's never did
+    _strip_cost(season, models)
     entry_view = _entry_summary(season["entry"], models, rounds, finale) if season.get("entry") else None
     profiles = _build_profiles(data)
     for model in models:
@@ -1306,8 +1306,8 @@ def _entry_summary(entry: dict[str, Any], models: list[dict[str, Any]], rounds: 
 
 
 def _strip_cost(season: dict[str, Any], models: list[dict[str, Any]]) -> None:
-    """A paid entry's report carries no run cost: the buyer paid a price, not our bill."""
-    for key in ("contestant_est_cost_usd", "other_billed_usd", "cost_complete", "cost_basis"):
+    """No report carries a run cost (Danny, 2026-11-30; a paid entry's never did). The call count stays."""
+    for key in ("contestant_est_cost_usd", "other_billed_usd", "billed_usd", "cost_complete", "cost_basis"):
         season[key] = None
     for model in models:
         model["est_cost_usd"] = None

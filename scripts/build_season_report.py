@@ -46,7 +46,7 @@ def main() -> int:
     parser.add_argument("--out", help="write only the HTML page to this path")
     parser.add_argument("--contact-url", default=os.environ.get("SURVIVOR_REPORT_CONTACT_URL"))
     parser.add_argument("--site-url", default=os.environ.get("SURVIVOR_PUBLIC_URL"))
-    parser.add_argument("--handle", default=os.environ.get("SURVIVOR_X_HANDLE"), help="X handle credited on the page and the share images")
+    parser.add_argument("--handle", default=None, help="X handle credited on the page and the share images")
     parser.add_argument("--no-cards", action="store_true", help="skip the share images (they need a local Chrome)")
     parser.add_argument("--no-video", action="store_true", help="skip the season clip (it needs `cd video && npm ci`)")
     parser.add_argument("--rescore", action="store_true", help="rescore every stored season under the current index and rebuild its stored files")

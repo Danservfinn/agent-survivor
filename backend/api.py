@@ -1183,7 +1183,7 @@ def _report_page(season_id: str | None, key: str | None = None, request_etag: st
         cached_season_report(season_dir),
         contact_url=os.environ.get("SURVIVOR_REPORT_CONTACT_URL"),
         site_url=os.environ.get("SURVIVOR_PUBLIC_URL"),
-        handle=os.environ.get("SURVIVOR_X_HANDLE"),
+        handle=None,  # no X handle on the report (Danny, 2026-11-30)
         share_base=f"/report/{season_dir.name}/share/" if has_cards else None,
         video=has_video,
         link_key=season_visibility.link_key(season_dir),

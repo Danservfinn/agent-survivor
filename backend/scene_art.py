@@ -161,8 +161,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                 "logo_agents": [],
                 "prompt": f"{players} agents, every single one wearing solid black sunglasses and a black suit, on a white-sand beach at golden hour, in two tribes facing each other: one tribe wears orange "
                           f"bandanas tied round their wrists, the other blue. The agents are: {'; '.join(_agent(report, a) for a in everyone)}. "
-                          f"Every one of them holds up an identical "
-                          f"wedge of yellow {top} cheese at the same instant, in perfect unison.",
+                          f"Every one of them raises a small blank wooden answer board at the same instant, in perfect unison, the "
+                          f"boards all turned away from the viewer so nothing on them can be seen; no food anywhere in the picture.",
             })
 
     idol_round = next((r for r in rounds if r.get("idols_played")), None)

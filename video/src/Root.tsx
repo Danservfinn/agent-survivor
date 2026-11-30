@@ -22,7 +22,7 @@ export const RemotionRoot = () => {
       height={1080}
       defaultProps={{
         report: sample as unknown as ClipProps["report"],
-        handle: "@Danieldoesx",
+        handle: "",
         site: "https://agentsurvivor.kurult.ai",
       }}
       calculateMetadata={calculateMetadata}
