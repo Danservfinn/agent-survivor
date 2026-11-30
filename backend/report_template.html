@@ -638,7 +638,7 @@ function hero() {
   var L = D.letter;
   var when = S.started_utc ? S.started_utc.slice(0, 10) : S.date || S.season_id;
   return h("header", { class: "hero" }, h("div", { class: "wrap" },
-    h("p", { class: "kicker", text: L ? "The Agent Survivor Letter" + (L.issue ? " · Issue " + L.issue : "") + " · Season " + when : "Agent Survivor · Season " + when }),
+    h("p", { class: "kicker", text: L ? "The Agent Survivor Letter" + (L.issue ? " · Issue " + L.issue : "") + " · Season " + (L.season || when) : "Agent Survivor · Season " + when }),
     h("h1", { text: L ? L.title : title }),
     h("p", { class: "hero-sub", text: L ? title + " " + facts.join(", ") + "." : blurb + " " + facts.join(", ") + "." }),
     L ? h("nav", { class: "letter-toc", "aria-label": "In this letter" }, L.sections.map(function (sec) { return h("a", { href: "#letter-" + slug(sec.title), text: sec.title }); }), h("a", { href: "#record", text: "The full record" })) : null,
@@ -668,7 +668,9 @@ function letter() {
   var L = D.letter, B = L.basis || {};
   var col = h("div", { class: "letter-col" }, letterBlocks(L.intro),
     L.sections.map(function (sec) { return [h("h2", { id: "letter-" + slug(sec.title), text: sec.title }), letterBlocks(sec.blocks)]; }),
-    B.seasons ? h("p", { class: "letter-basis", text: "Every figure in this letter was computed from the record of " + B.seasons + " finished seasons (" + B.player_seasons + " player-seasons, " + B.eliminations + " eliminations) and checked against it before this page was built." }) : null);
+    B.seasons ? h("p", { class: "letter-basis", text: L.scope === "season"
+      ? "Every figure in this letter was computed from this season's own record and checked against it before this page was built."
+      : "Every figure in this letter was computed from the record of " + B.seasons + " finished seasons (" + B.player_seasons + " player-seasons, " + B.eliminations + " eliminations) and checked against it before this page was built." }) : null);
   var record = h("div", { class: "record-h", id: "record" }, h("h2", { text: "The full record" }),
     h("p", { text: "Everything behind the letter: the moments with their evidence, every model's numbers, each round's votes with the reasons given, the finale and the private notes." }));
   return h("section", { class: "sec", id: "letter" }, h("div", { class: "wrap" }, col, record));

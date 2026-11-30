@@ -230,6 +230,7 @@ def pooled(seasons: list[dict[str, Any]]) -> dict[str, Any]:
         "voted_out": len(voted_out), "saw_it_coming": sum(c["named_self"] for c in voted_out),
         "sure_85_plus": rate([c for c in sure if c["conf"] >= 0.85]),
         "sure_under_50": rate([c for c in sure if c["conf"] < 0.5]),
+        "thresholds_pct": [85, 50],
         "by_model": {
             m: {"says": round(100 * statistics.mean(c["conf"] for c in rows)), "right": _pct(sum(c["ok"] for c in rows), len(rows)), "calls": len(rows)}
             for m, rows in sorted(by_model.items()) if len(rows) >= MIN_CALLS
@@ -339,7 +340,7 @@ def pooled(seasons: list[dict[str, Any]]) -> dict[str, Any]:
     facts["order_repeats"] = {"all": repeat(()), "without_early_leavers": repeat(tuple(early_leavers)), "early_leavers": early_leavers}
 
     lie_rates = {m: _pct(sum(p["lies"] for p in rows), sum(p["lines"] for p in rows)) for m, rows in careers.items() if sum(p["lines"] for p in rows)}
-    facts["shaded_lines"] = {"models": len(lie_rates), "at_12_or_under": sum(1 for v in lie_rates.values() if v <= 12)}
+    facts["shaded_lines"] = {"models": len(lie_rates), "at_12_or_under": sum(1 for v in lie_rates.values() if v <= 12), "threshold_pct": 12}
     facts["careers"] = {}
     for model, rows in sorted(careers.items()):
         finals = [p for p in rows if p["finalist"]]
@@ -408,6 +409,14 @@ def this_season(season_dir: Path, report: dict[str, Any]) -> dict[str, Any]:
                 }
                 for tribe, aid in (mole.get("moles") or {}).items()
             ]
+    out["players"] = {
+        m["model"]: {
+            "place": m.get("place"), "out_round": m.get("eliminated_round"), "votes_received": m.get("votes_received") or 0,
+            "votes_survived": m.get("votes_survived") or 0, "jury_votes": m.get("jury_votes") or 0, "immunity_wins": m.get("immunity_wins") or 0,
+            "votes_read_right": m.get("predictions_right") or 0, "votes_read_of": m.get("predictions_of") or 0,
+        }
+        for m in report.get("models") or []
+    }
     out["vote_reading_pct"] = {
         m["model"]: round(100 * m["predictions_right"] / m["predictions_of"]) for m in report.get("models") or [] if m.get("predictions_of")
     }
@@ -440,10 +449,16 @@ def mole_record(seasons_dir: Path) -> dict[str, int]:
     return {"games": games, "moles": played, "caught": caught, "stopped_games": stopped_games, "caught_in_stopped_games": stopped_caught, "moles_in_stopped_games": 2 * stopped_games}
 
 
-def collect(seasons_dir: Path | str, season_dir: Path | str, report: dict[str, Any]) -> dict[str, Any]:
+def collect(seasons_dir: Path | str, season_dir: Path | str, report: dict[str, Any], *, scope: str = "pool") -> dict[str, Any]:
+    """scope "pool": every finished season with this roster; "season": this season alone
+    (a letter written as a single season, e.g. Season 1, may use only its own figures)."""
     seasons_dir, season_dir = Path(seasons_dir), Path(season_dir)
-    seasons = [_season(folder, rep) for folder, rep in pool(seasons_dir, season_dir, report)]
+    pairs = pool(seasons_dir, season_dir, report)
+    if scope == "season":
+        pairs = [(folder, rep) for folder, rep in pairs if folder.resolve() == season_dir.resolve()]
+    seasons = [_season(folder, rep) for folder, rep in pairs]
     facts = pooled(seasons) if seasons else {}
     facts["this_season"] = this_season(season_dir, report)
-    facts["mole_record"] = mole_record(seasons_dir)
+    if scope == "pool":
+        facts["mole_record"] = mole_record(seasons_dir)
     return facts

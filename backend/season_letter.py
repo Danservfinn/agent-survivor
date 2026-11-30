@@ -114,9 +114,16 @@ def parse(markdown: str) -> dict[str, Any]:
         issue = int(meta.get("issue", ""))
     except ValueError:
         issue = None
+    try:
+        season = int(meta.get("season", ""))
+    except ValueError:
+        season = None
     return {
         "title": meta.get("title") or "The season letter",
         "issue": issue,
+        "season": season,
+        # "season": figures from this season alone; "pool" (default): every finished season with its roster
+        "scope": "season" if meta.get("scope") == "season" else "pool",
         "intro": _blocks(intro),
         "sections": [{"title": s["title"], "blocks": _blocks(s["lines"])} for s in sections],
     }
@@ -202,7 +209,7 @@ def for_report(season_dir: Path | str, seasons_dir: Path | str, report: dict[str
     if not source.exists():
         return None
     markdown = source.read_text()
-    facts = season_insights.collect(seasons_dir, season_dir, report)
+    facts = season_insights.collect(seasons_dir, season_dir, report, scope=parse(markdown)["scope"])
     problems = check(markdown, facts, season_dir, list((report.get("names") or {}).values()))
     if problems:
         print(f"season letter for {Path(season_dir).name} left out of the report:")

@@ -146,6 +146,24 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(career["seasons"], 1)
             self.assertEqual(len(career["places"]), 1)
 
+    def test_a_single_season_letter_uses_only_its_own_season(self) -> None:
+        other = self.season.parent / "20261101-000000-cheap_recent_openrouter"
+        import shutil
+
+        shutil.copytree(self.season, other)
+        (other / "report.json").write_text(json.dumps(build_season_report(other)))  # a pooled season is read from its report
+        report = build_season_report(self.season)
+        pooled = season_insights.collect(self.season.parent, self.season, report)
+        alone = season_insights.collect(self.season.parent, self.season, report, scope="season")
+        self.assertEqual((pooled["basis"]["seasons"], alone["basis"]["seasons"]), (2, 1))
+        self.assertNotIn("mole_record", alone)  # a record across seasons has no place in a one-season letter
+        (self.letters / f"{self.season.name}.md").write_text(
+            f"---\ntitle: First\nissue: 1\nseason: 1\nscope: season\n---\nSeason 1 had {alone['basis']['player_seasons']} players.\n"
+        )
+        letter = build_season_report(self.season)["letter"]
+        self.assertEqual((letter["season"], letter["scope"]), (1, "season"))
+        self.assertEqual(letter["basis"]["seasons"], 1)
+
     def test_an_unfinished_or_other_roster_season_is_not_pooled(self) -> None:
         other = self.season.parent / "20261101-000000-deepseek_test"
         other.mkdir()
