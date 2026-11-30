@@ -157,7 +157,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                       f"{_agent(report, win)} behind the middle box"
                       + "".join(f", {_agent(report, a)} behind another" for a in tally if a != win)
                       + f". Exactly {votes} jury agents stand in a line facing them, and every one of them reaches toward the middle box and drops a "
-                      f"glowing green token into it, so it overflows with light. Nobody puts anything into the side boxes: they stay empty, closed and dark.",
+                      f"glowing green token into it, so it overflows with light. The two side boxes are padlocked shut and dark, and no hand or token is near them.",
         })
     return out
 
