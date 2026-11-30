@@ -66,8 +66,8 @@ STYLE = (
 HOST = (
     "the Host, an original character (not any real person or television presenter): a human man in his early fifties, "
     "a full head of thick, wavy jet-black hair worn a little long and swept back to the collar, clean-shaven with no "
-    "beard or stubble, dark heavy eyebrows, deep-set eyes, sun-tanned, a broad warm grin when he speaks and a serious, "
-    "searching look at council; a faded blue short-sleeved linen button-up shirt, open at the collar, khaki shorts and "
+    "beard or stubble, dark heavy eyebrows, deep-set eyes, sun-tanned, always smiling: a broad, warm, "
+    "knowing grin in every picture, even at council; a faded blue short-sleeved linen button-up shirt, open at the collar, khaki shorts and "
     "leather sandals; no sunglasses, "
     "no earpiece and no suit, so he is plainly not one of the agents"
 )
