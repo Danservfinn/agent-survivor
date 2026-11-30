@@ -47,7 +47,7 @@ STYLE = (
     "hangs slightly loose (not muscular, not broad), in the style of a "
     "1990s government G-man, natural skin tone, short mid-brown military crew cut (not slicked back) with a strongly "
     "receding hairline (a high, bare forehead and deep bald temples, the remaining hair cropped short), a soft, rounded jaw and a small, rounded, receding chin that slopes back toward the neck, clean-shaven, a thin pale scar through one eyebrow that is always visible; narrow, fully opaque black "
-    "rectangular sunglasses that hide the eyes completely; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach. The "
+    "rectangular sunglasses that hide the eyes completely; a coiled earpiece; an immaculate black suit and white shirt, absurdly formal on the beach; every agent's suit is black, never any other colour. The "
     "expression is always the same: cold, blank and unblinking, with a small, narrow mouth held in a flat neutral line: "
     "no smile, no smirk and no sneer. The agents share this look but each varies slightly, as if cast from the same mould "
     "with small differences (build, age, face shape, complexion) and one piece of tropical island flair of its own, worn "
@@ -330,6 +330,29 @@ def _references(report: dict[str, Any], ids: list[str | None]) -> tuple[list[byt
     return images, text
 
 
+def _bind_logos(report: dict[str, Any], prompt: str, ids: list[str | None]) -> str:
+    """Name each agent's logo where the agent is described, so the model cannot swap two agents' logos
+    (the first painting put Z.AI's logo on DeepSeek's agent and the reverse)."""
+    n, seen = 0, {}
+    for aid in ids:
+        prefix = _prefix(report, aid)
+        if not aid or prefix in seen:
+            continue
+        if logo_png(prefix):
+            n += 1
+            seen[prefix] = f"lab logo badge: reference image {n}"
+        elif prefix in LOGO_TEXT:
+            seen[prefix] = f"lab logo badge: {LOGO_TEXT[prefix]}"
+        else:
+            seen[prefix] = "a plain badge in its tie colour"
+    for aid in dict.fromkeys(a for a in ids if a):
+        tag = f"the agent in the {_color(report, aid)} tie ("
+        prompt = prompt.replace(tag, tag + seen.get(_prefix(report, aid), "") + ", ")
+        cap = tag[0].upper() + tag[1:]
+        prompt = prompt.replace(cap, cap + seen.get(_prefix(report, aid), "") + ", ")
+    return prompt
+
+
 def prompt_key(scene: dict[str, Any]) -> str:
     extra = "\n".join(scene.get("logo_prefixes") or [])
     return hashlib.sha256((MODEL + "\n" + STYLE + "\n" + scene["prompt"] + "\n" + extra).encode()).hexdigest()[:16]
@@ -410,6 +433,7 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
                 out.append(kept[scene["id"]])
             continue
         images, refs = _references(report, scene.get("agents") or [])
+        scene = {**scene, "prompt": _bind_logos(report, scene["prompt"], scene.get("agents") or [])}
         scene = {**scene, "logo_prefixes": sorted({_prefix(report, a) for a in scene.get("agents") or [] if logo_png(_prefix(report, a))})}
         key = prompt_key(scene)
         old = kept.get(scene["id"])
