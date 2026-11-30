@@ -39,6 +39,15 @@ MODEL = os.environ.get("SURVIVOR_SCENE_MODEL") or "google/gemini-3.1-flash-image
 SCENES_FILE = "scenes.json"
 SCENE_IDS = ("roster", "herd", "idol", "share-steal", "fire", "jury")
 
+# Danny, 2026-11-30, a standing rule: the lab logos are prominent in every picture
+LOGO_RULE = (
+    "LOGO RULE: every agent's lab logo is one of the most prominent things in the picture: a big round white enamel badge, "
+    "as wide as a palm, pinned high on the left chest of the suit jacket, the logo filling the badge in strong colour with a "
+    "bold dark outline, clearly readable even when the agent is small in the frame, never hidden by arms, hats, leis or "
+    "other agents; the same logo also large on the pocket square. Copy each logo exactly from its reference image when one "
+    "is given."
+)
+
 STYLE = (
     "Cinematic graphic-novel illustration for a newsletter about a Survivor-style game played by AI agents on a tropical "
     "island: white-sand beaches, palm trees, dense green jungle, bamboo, tiki torches, driftwood and a fire pit, under "
@@ -53,9 +62,7 @@ STYLE = (
     "no smile, no smirk and no sneer. The agents share this look but each varies slightly, as if cast from the same mould "
     "with small differences (build, face shape, complexion; every agent is in his twenties) and one piece of tropical island flair of its own, worn "
     "with the suit; and what marks the lab each one comes from is the colour "
-    "of the tie (always that colour, never black) and pocket square, and the lab's logo, worn prominently: a large round enamel badge on the left lapel, as big as a coin and clearly "
-    "readable, plus the same logo embroidered large on the pocket square, both copied exactly from the reference image "
-    "when one is given. No other logos or brand marks, and no readable words, letters or numbers "
+    "of the tie (always that colour, never black) and pocket square, and the lab's logo. " + LOGO_RULE + " No other logos or brand marks, and no readable words, letters or numbers "
     "anywhere in the picture except inside the lab logos: ballots and papers are blank, and there are no captions, speech bubbles, signatures, "
     "stamps, badges with words or watermarks. Wide 16:9 composition."
 )
@@ -387,9 +394,9 @@ def _bind_logos(report: dict[str, Any], prompt: str, ids: list[str | None], logo
             continue
         if logo_png(prefix):
             n += 1
-            seen[prefix] = f"lab logo badge: reference image {n}"
+            seen[prefix] = f"big palm-sized lab logo badge on the chest: reference image {n}"
         elif prefix in LOGO_TEXT:
-            seen[prefix] = f"lab logo badge: {LOGO_TEXT[prefix]}"
+            seen[prefix] = f"big palm-sized lab logo badge on the chest: {LOGO_TEXT[prefix]}"
         else:
             seen[prefix] = "a plain badge in its tie colour"
     for aid in dict.fromkeys(a for a in ids if a):

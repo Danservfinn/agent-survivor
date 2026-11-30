@@ -45,6 +45,9 @@ class SceneArtTest(unittest.TestCase):
         self.assertIn("tropical", scene_art.STYLE)
         self.assertIn("No other logos", scene_art.STYLE)  # only the lab's own logo, on its pin
         self.assertIn("G-man business cut", scene_art.STYLE)
+        # standing rule (Danny, 2026-11-30): the lab logos are prominent in every picture
+        self.assertIn(scene_art.LOGO_RULE, scene_art.STYLE)
+        self.assertIn("as wide as a palm", scene_art.LOGO_RULE)
         for scene in found:
             self.assertTrue(scene["colours"].startswith("Ties: "))
         fin = self.report["finale"]
