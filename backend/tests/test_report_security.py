@@ -26,7 +26,7 @@ class ScriptPolicyTest(unittest.TestCase):
         header = season_report.report_csp(header=True)
         # the page script, and Cloudflare's analytics beacon (2026-11-30), which may report only to Cloudflare
         self.assertIn(f"script-src {digest} https://static.cloudflareinsights.com; script-src-attr 'none'", header)
-        self.assertIn("connect-src https://cloudflareinsights.com;", header)
+        self.assertIn("connect-src 'self' https://cloudflareinsights.com;", header)
         self.assertNotIn("'unsafe-inline'; img", header.split("script-src", 1)[1].split(";", 1)[0])
         self.assertIn("frame-ancestors 'none'", header)
         self.assertNotIn("frame-ancestors", season_report.report_csp(header=False))

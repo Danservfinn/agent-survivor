@@ -1521,9 +1521,10 @@ def script_hash(template: str | None = None) -> str:
 
 # Cloudflare Web Analytics (Danny, 2026-11-30): Cloudflare inserts its beacon into pages on
 # agentsurvivor.com. The page's own script stays the only inline script; the beacon is the
-# one outside script allowed, and it may send its measurements to Cloudflare only.
+# one outside script allowed, and it may send its measurements only to Cloudflare or the site itself.
 ANALYTICS_SCRIPT = "https://static.cloudflareinsights.com"
-ANALYTICS_BEACON = "https://cloudflareinsights.com"
+# on a proxied zone the beacon reports to the site's own /cdn-cgi/rum (seen 2026-11-30), elsewhere to Cloudflare
+ANALYTICS_BEACON = "'self' https://cloudflareinsights.com"
 
 
 def report_csp(*, header: bool = True, template: str | None = None) -> str:
