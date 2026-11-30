@@ -204,7 +204,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "colours": _key(report, [holder, left]),
             # logos only for the two the scene is about: with a full council the model swaps logos
             "agents": [a for a in [holder, left] if a],
-            "prompt": f"Tribal council at night in the jungle: tiki torches, a fire pit, agents seated on log benches. {_agent(report, holder).capitalize()} "
+            "prompt": f"Tribal council at night in the jungle: tiki torches, a fire pit, agents seated on log benches. To one side stands "
+                      f"{HOST}, watching closely with a long bamboo torch snuffer in his hand. {_agent(report, holder).capitalize()} "
                       f"stands and raises a small glowing carved wooden idol; {cancelled} parchment ballots flying toward it burst into flame in mid-air. "
                       f"With its other hand it drops two parchment ballots into a wooden voting urn, aimed at {_agent(report, left)}, who starts back."
                       + (f" {len(council)} other agents sit watching on the log benches, each in its own coloured tie with a plain lapel badge "
@@ -264,7 +265,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "colours": _key(report, [win] + others + jurors),
             "agents": [a for a in [win] + others + jurors if a],
             "logo_agents": [a for a in [win] + others if a],
-            "prompt": f"Final tribal council by torchlight. {len(tally)} finalist agents, in black suits and black sunglasses like every agent, stand side by side, {_agent(report, win)} in the middle"
+            "prompt": f"Final tribal council by torchlight. Behind the voting urn stands {HOST}, presiding. {len(tally)} finalist agents, in black suits and black sunglasses like every agent, stand side by side, {_agent(report, win)} in the middle"
                       + "".join(f", {_agent(report, a)}" for a in others)
                       + f". A line of {votes} jury agents files past a single wooden voting urn in front of them, each dropping in one folded "
                       f"parchment, while the agent in the middle raises its chin."
