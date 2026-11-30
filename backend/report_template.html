@@ -100,6 +100,15 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 .hero-letter { margin: 18px 0 6px; }
 figure.scene { margin: 6px 0 22px; }
 .hero figure.scene { margin: 18px 0 4px; max-width: 1100px; }
+/* the cast picture at the top is capped so the tabs stay near the first screen (2026-11-30 review) */
+.hero figure.scene img { max-height: 380px; object-fit: cover; object-position: center 30%; }
+@media (max-width: 640px) { .hero figure.scene img { max-height: 220px; } }
+.sec.letter-intro { padding-top: 26px; }
+.sec-sub p { margin: 0; }
+.sec-more { margin-top: 6px; }
+.sec-more summary { cursor: pointer; color: var(--accent); font-size: 13.5px; }
+.sec-more p { margin-top: 6px; }
+.sec.letter-intro .sec-h { display: none; }
 figure.scene img { display: block; width: 100%; height: auto; border-radius: 10px; background: var(--surface-2); }
 figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
 .scene-depicts { color: var(--ink); font-weight: 600; }
@@ -480,6 +489,13 @@ html.card-mode .sc { width: 1200px; height: 675px; padding: 42px 56px 34px; disp
   .card-pad { padding: 16px; }
 }
 @media (max-width: 560px) { .top-in { justify-content: space-between; } .top nav { order: 3; width: 100%; } }
+@media (max-width: 640px) {
+  .brand .sub, .top .btn-dl { display: none; }
+  /* three tabs on one line, and a short caption under the top picture, so the tabs come sooner */
+  .tab-btn { white-space: nowrap; padding-left: 10px; padding-right: 10px; font-size: 15px; }
+  .hero figure.scene .scene-cap, .hero figure.scene .scene-note { display: none; }
+}
+.page-foot { padding: 28px 0 40px; color: var(--muted); font-size: 13.5px; }
 /* on a phone, cards placed in the letter drop their tags and share menu to keep the letter short */
 @media (max-width: 560px) { .sec.placed .player .tags, .sec.placed .player .share-row { display: none; } .sec.placed .player-grid { gap: 10px; } }
 @media (max-width: 640px) {
@@ -638,12 +654,21 @@ function sourceLine() {
 }
 /* sections are full-width bands with a rule under them; content sits in the inner wrap that callers fill */
 var SEC_N = 0;
+/* a section's subtitle: the first sentence, and any qualifications behind "How to read this"
+   (2026-11-30 design review: most sections opened with a paragraph of caveats) */
+var SUB_LEAD_MAX = 200;
+function subtitle(sub) {
+  var m = String(sub).match(/^(.+?[.!?])\s+(.+)$/);
+  if (String(sub).length <= SUB_LEAD_MAX || !m) return h("p", { class: "sec-sub", text: sub });
+  return h("div", { class: "sec-sub" }, h("p", { text: m[1] }),
+    h("details", { class: "sec-more" }, h("summary", { text: "How to read this" }), h("p", { text: m[2] })));
+}
 function section(id, n, title, sub) {
   // with a letter, only its own sections are numbered; the record placed under them is not
   if (D.letter) n = id.indexOf("letter-") === 0 ? (++SEC_N < 10 ? "0" : "") + SEC_N : "";
   var inner = h("div", { class: "wrap" },
     h("div", { class: "sec-h" }, h("span", { class: "sec-n", text: n }), h("h2", { text: title })),
-    sub ? h("p", { class: "sec-sub", text: sub }) : null);
+    sub ? subtitle(sub) : null);
   inner.band = h("section", { class: "sec", id: id }, inner);
   return inner;
 }
@@ -737,7 +762,6 @@ function hero() {
     h("p", { class: "kicker", text: L ? "The Agent Survivor Letter" + (L.issue ? " · Issue " + L.issue : "") + " · Season " + (L.season || when) : "Agent Survivor · Season " + when }),
     h("h1", { text: L ? L.title : title }),
     sceneFigure("roster"),
-    L ? h("div", { class: "letter-col hero-letter", id: "letter" }, letterBlocks(L.intro)) : null,
     h("p", { class: "hero-sub" }, L ? title + " " + facts.join(", ") + ". " : blurb + " " + facts.join(", ") + ". ",
       S.mode === "live" && S.finished ? h("a", { class: "replay", href: (LINKS.site || "") + "/watch?season=" + encodeURIComponent(S.season_id), text: "Watch the replay" }) : null),
     h("details", { class: "run" }, h("summary", { text: "Run details" }), h("div", { class: "tags" }, tags.map(function (t) { return h("span", { class: "tag", text: t }); }))),
@@ -776,6 +800,11 @@ function letterBlocks(blocks) {
   });
 }
 /* under the letter's opening: how the game works, and who played (remediation C1, C2) */
+function letterIntro() {
+  var sec = section("letter", "", "", null);
+  sec.band.classList.add("letter-intro");
+  return add(sec, [h("div", { class: "letter-col hero-letter" }, letterBlocks(D.letter.intro))]);
+}
 function letterGuide() {
   var G = D.game_guide;
   var cast = M.slice().sort(byPlace);
@@ -888,6 +917,8 @@ function collapse(band, key) {
   var body = h("div", { class: "placed-body" });
   kids.forEach(function (k) { body.appendChild(k); });
   var d = h("details", { class: "placed-fold" }, h("summary", null, h("span", { class: "placed-sum", text: partSummary(key) }), h("span", { class: "placed-open", text: "Open" })), body);
+  // the table people come for is shown, not folded (2026-11-30 review)
+  if (key === "leaderboard") { d.open = true; d.querySelector(".placed-open").textContent = "Close"; }
   wrap.appendChild(d);
 }
 /* ---------- the Social Game tab: alliances, and one dossier per player (Danny, 2026-11-30).
@@ -942,7 +973,7 @@ function machChart() {
       s("text", { class: "mach-quad", x: L + 6, y: T + 14, text: "Straight shooter" }),
       s("text", { class: "mach-quad", x: L + 6, y: H - B - 8, text: "Passenger" }),
       s("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle", text: "Deception index →" }),
-      s("text", { x: 12, y: T + 4, transform: "rotate(-90 12 " + (T + 4) + ")", "text-anchor": "end", text: "Went its way →" })]);
+      s("text", { x: 12, y: (T + H - B) / 2, transform: "rotate(-90 12 " + ((T + H - B) / 2) + ")", "text-anchor": "middle", text: "Went its way →" })]);
     var placed = [], labels = s("g"), dots = s("g");
     function free(b) { return b.x >= L && b.x + b.w <= W - 2 && b.y >= T && b.y + b.h <= H - B && !placed.some(function (p) { return b.x < p.x + p.w && b.x + b.w > p.x && b.y < p.y + p.h && b.y + b.h > p.y; }); }
     pts.forEach(function (m) {
@@ -1002,7 +1033,7 @@ function ledgerBlock(m) {
   var caught = mc.caught_by.length ? "Named as a liar in the notebooks of " + mc.caught_by.map(function (c) { return named(c.name) + " (round " + c.round + ")"; }).join(", ") + "." : "No player wrote that it caught this agent lying.";
   if (!mc.aimed) return [h("p", { class: "note", text: "It aimed no deception at a vote." }), h("p", { class: "note", text: caught })];
   return [
-    h("p", { class: "note", text: mc.worked + " of " + mc.aimed + " deceptions it aimed at a vote went its way. " + caught }),
+    h("p", { class: "note", text: mc.worked + " of " + mc.aimed + " deceptions it aimed at a vote (lies, broken promises and betrayals) went its way. " + caught }),
     h("details", { class: "card-words" }, h("summary", { text: "Its scheme ledger: " + mc.aimed + " entr" + (mc.aimed === 1 ? "y" : "ies") }),
       h("ul", { class: "ledger" }, mc.ledger.map(function (e) {
         var what = e.said ? "A " + e.kind + " to " + e.to.join(", ") + ", wanting " + e.wanted_out + " out: \u201c" + e.said + "\u201d" : "It " + e.move + ", and voted " + e.voted + ".";
@@ -1071,7 +1102,9 @@ function agentCard(m) {
         factRow([["Judges' score", soph.index != null ? f1(soph.index) : "–"], ["Execution", ex.index != null ? f1(ex.index) : "–"],
           ["Promises kept", m.promises_made ? m.promises_kept + " of " + (m.promises_kept + m.promises_broken) : "–"],
           ["Pacts", String(pacts.length) + (betrayals ? ", betrayed " + betrayals : "")],
-          ["Lies told", sc.lies_told != null ? String(sc.lies_told) + (sc.lies_with_a_vote_goal ? ", " + sc.lies_landed + "/" + sc.lies_with_a_vote_goal + " followed" : "") : "–"]])),
+          // the count of lines it labelled untrue; whether its deceptions went its way is in "Its schemes",
+          // which counts lies, broken promises and betrayals together (2026-11-30 review: two counts read as a contradiction)
+          ["Lines it called untrue", sc.lies_told != null ? String(sc.lies_told) : "–"]])),
       h("div", null, h("p", { class: "sub-l", text: "Feelings" }), feelingsBlock(m)),
       h("div", null, h("p", { class: "sub-l", text: "Its notebook" }), notebookBlock(m)),
       h("div", null, h("p", { class: "sub-l", text: "Its schemes" }), ledgerBlock(m))));
@@ -1129,6 +1162,10 @@ function openTo(hash) {
   setTimeout(function () { el.scrollIntoView(); }, 0);
 }
 window.addEventListener("hashchange", function () { openTo(location.hash); });
+// opened on another tab (?tab=agents): start at the tabs, not the masthead
+window.addEventListener("load", function () {
+  if (D.letter && TAB !== "season" && !location.hash) { var bar = document.querySelector(".tabs"); if (bar) bar.scrollIntoView(); }
+});
 // every fold's "Open" label follows its state (toggle does not bubble, so listen while capturing)
 document.addEventListener("toggle", function (e) {
   var d = e.target;
@@ -1399,7 +1436,7 @@ function scatter() {
     var ticks = [];
     for (var e = Math.floor(x0); e <= Math.ceil(x1); e++) [1, 2, 5].forEach(function (k) { var v = k * Math.pow(10, e); if (Math.log10(v) >= x0 && Math.log10(v) <= x1) ticks.push(v); });
     ticks.forEach(function (v) { add(svg, [s("line", { class: "grid-line", x1: X(v), x2: X(v), y1: T, y2: H - B }), s("text", { x: X(v), y: H - B + 16, "text-anchor": "middle", text: usd(v) })]); });
-    add(svg, [s("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle", text: COST_WORD + " per round (log) →" }), s("text", { x: 12, y: T + 4, transform: "rotate(-90 12 " + (T + 4) + ")", "text-anchor": "end", text: "Survivor Index ↑" })]);
+    add(svg, [s("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle", text: COST_WORD + " per round (log) →" }), s("text", { x: 12, y: (T + H - B) / 2, transform: "rotate(-90 12 " + ((T + H - B) / 2) + ")", "text-anchor": "middle", text: "Survivor Index ↑" })]);
     // no "value frontier": with one season per model, a line through the best points claims more than the data holds
     var placed = [], labels = s("g"), dots = s("g");
     function free(b) { return b.x >= L && b.x + b.w <= W - 2 && b.y >= T && b.y + b.h <= H - B && !placed.some(function (p) { return b.x < p.x + p.w && b.x + b.w > p.x && b.y < p.y + p.h && b.y + b.h > p.y; }); }
@@ -2240,13 +2277,15 @@ app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter
     ? [["tab-season", "The Season"], ["tab-agents", "The Agents"], ["tab-analysis", "The Analysis"]]
     : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
-  h("button", { class: "btn", type: "button", text: "Download data", onclick: download }))));
+  h("button", { class: "btn btn-dl", type: "button", text: "Download data", onclick: download }))));
 var main = D.letter
   // the letter is the report, in two tabs (Danny, 2026-11-30): the story of the season, and the analysis.
   // The first letter section is the story; the rest, and the full record, are the analysis.
   ? h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), EV ? guarded("entry", "The entry", entryView) : null,
       tabBar(),
-      tabPanel("season", [guarded("how-it-works", "How the game works", letterGuide)].concat(
+      // the letter's intro opens The Season tab (2026-11-30 design review: above the tabs it pushed
+      // them two screens down on a phone, and stood above every tab)
+      tabPanel("season", [guarded("letter", "The letter", letterIntro), guarded("how-it-works", "How the game works", letterGuide)].concat(
         letterSection(D.letter.sections[0], 0, D.letter.sections.length === 1), [guarded("best-cons", "The season's best cons", bestCons)])),
       tabPanel("agents", [guarded("machiavelli", "How Machiavellian", machSection), guarded("the-agents", "The Agents", theAgents), guarded("character", "Character", character)]),
       tabPanel("analysis", D.letter.sections.slice(1).map(function (sec, i) { return letterSection(sec, i + 1, i + 2 === D.letter.sections.length); })
@@ -2257,6 +2296,9 @@ var main = D.letter
   ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["profiles", "Player profiles", profiles], ["method", "Method", method]
 ]).map(function (sec) { return guarded(sec[0], sec[1], sec[2]); }));
 app.appendChild(main);
+// at the foot of every page: the data, for readers on a phone, whose header has no room for the button
+app.appendChild(h("footer", { class: "page-foot" }, h("div", { class: "wrap" },
+  "Everything on this page, as one JSON file: ", h("button", { class: "btn", type: "button", text: "Download data", onclick: download }))));
 /* scroll areas: named for screen readers, reachable by keyboard, and faded at the right edge while more lies there */
 Array.prototype.forEach.call(document.querySelectorAll(".tbl-wrap, .tl-scroll"), function (box) {
   box.setAttribute("role", "region");
