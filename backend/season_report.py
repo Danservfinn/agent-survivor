@@ -1519,14 +1519,22 @@ def script_hash(template: str | None = None) -> str:
     return "'sha256-" + base64.b64encode(digest).decode("ascii") + "'"
 
 
+# Cloudflare Web Analytics (Danny, 2026-11-30): Cloudflare inserts its beacon into pages on
+# agentsurvivor.com. The page's own script stays the only inline script; the beacon is the
+# one outside script allowed, and it may send its measurements to Cloudflare only.
+ANALYTICS_SCRIPT = "https://static.cloudflareinsights.com"
+ANALYTICS_BEACON = "https://cloudflareinsights.com"
+
+
 def report_csp(*, header: bool = True, template: str | None = None) -> str:
     """The report page's policy. The same policy goes in the page itself (a meta
     tag, which browsers enforce even when a proxy replaces the header, and which
     covers saved copies and the share-card renderer); only the header can carry
     frame-ancestors."""
     policy = (
-        f"default-src 'none'; script-src {script_hash(template)}; script-src-attr 'none'; style-src 'unsafe-inline'; "
-        "img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'"
+        f"default-src 'none'; script-src {script_hash(template)} {ANALYTICS_SCRIPT}; script-src-attr 'none'; "
+        f"style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src {ANALYTICS_BEACON}; "
+        "base-uri 'none'; form-action 'none'"
     )
     return policy + "; frame-ancestors 'none'" if header else policy
 

@@ -24,7 +24,10 @@ class ScriptPolicyTest(unittest.TestCase):
         digest = season_report.script_hash(template)
         self.assertRegex(digest, r"^'sha256-[A-Za-z0-9+/=]{44}'$")
         header = season_report.report_csp(header=True)
-        self.assertIn(f"script-src {digest}; script-src-attr 'none'", header)
+        # the page script, and Cloudflare's analytics beacon (2026-11-30), which may report only to Cloudflare
+        self.assertIn(f"script-src {digest} https://static.cloudflareinsights.com; script-src-attr 'none'", header)
+        self.assertIn("connect-src https://cloudflareinsights.com;", header)
+        self.assertNotIn("'unsafe-inline'; img", header.split("script-src", 1)[1].split(";", 1)[0])
         self.assertIn("frame-ancestors 'none'", header)
         self.assertNotIn("frame-ancestors", season_report.report_csp(header=False))
 
