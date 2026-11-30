@@ -680,7 +680,7 @@ def _build_models(
     reliability = report_facts.reliability(data, prompt_entries or [], aliases)
     # one cost basis for the whole season: what the provider billed when the
     # prompt log kept it, else the list-price estimate
-    measured = report_facts.measured_cost(prompt_entries or [], aliases, table)
+    measured = report_facts.measured_cost(prompt_entries or [], aliases, table, {a["agent_id"]: a.get("model_id") for a in data["agents"]})
     first_round = rounds[0]["round"] if rounds else None
     last_round = rounds[-1]["round"] if rounds else None
     finalists = set((finale or {}).get("finalist_ids") or [])
@@ -1131,6 +1131,12 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "billed_usd": (prompt_log.totals(season_dir) or {}).get("billed_usd"),
         # the hero's figure is the sum of the per-model figures, on their one basis
         "contestant_est_cost_usd": round(sum(known_costs), 4) if known_costs else None,
+        # the rest of the bill: the host's calls (and anything charged to no player), so the parts add up
+        "other_billed_usd": (
+            round((prompt_log.totals(season_dir) or {}).get("billed_usd") - sum(known_costs), 4)
+            if known_costs and (prompt_log.totals(season_dir) or {}).get("billed_usd") is not None and models and models[0]["cost_basis"] == "measured"
+            else None
+        ),
         "cost_complete": bool(known_costs) and len(known_costs) == len(models),
         "cost_basis": models[0]["cost_basis"] if models else None,
         "recorded_at": stored.get("generated_at"),
@@ -1294,7 +1300,7 @@ def _entry_summary(entry: dict[str, Any], models: list[dict[str, Any]], rounds: 
 
 def _strip_cost(season: dict[str, Any], models: list[dict[str, Any]]) -> None:
     """A paid entry's report carries no run cost: the buyer paid a price, not our bill."""
-    for key in ("contestant_est_cost_usd", "cost_complete", "cost_basis"):
+    for key in ("contestant_est_cost_usd", "other_billed_usd", "cost_complete", "cost_basis"):
         season[key] = None
     for model in models:
         model["est_cost_usd"] = None

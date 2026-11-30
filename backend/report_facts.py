@@ -193,16 +193,33 @@ def reliability(data: dict[str, Any], prompt_entries: list[dict[str, Any]], alia
 # ------------------------------------------------------------------- cost
 
 
-def measured_cost(prompt_entries: list[dict[str, Any]], aliases: dict[str, str], table: dict[str, dict[str, float]]) -> dict[str, float] | None:
+def measured_cost(
+    prompt_entries: list[dict[str, Any]],
+    aliases: dict[str, str],
+    table: dict[str, dict[str, float]],
+    model_of: dict[str, str] | None = None,
+) -> dict[str, float] | None:
     """Per player, the model fees of its own calls as the provider reported
     them (`usage.cost`), else its recorded tokens at list price. None when the
-    prompt log holds no usage for any call (seasons before usage was kept)."""
+    prompt log holds no usage for any call (seasons before usage was kept).
+
+    A player's private writing (notes, profiles, memory) is logged without a
+    `player` field. When `model_of` ({agent_id: model id}) is given, a call with
+    no player is charged to the player whose model made it, if exactly one
+    player in the season runs that model; the host's calls stay unattributed."""
     by_alias = {alias: aid for aid, alias in aliases.items() if alias}
+    owners: dict[str, list[str]] = {}
+    for aid, model in (model_of or {}).items():
+        if model:
+            owners.setdefault(model, []).append(aid)
     totals: dict[str, float] = {}
     any_usage = False
     for entry in prompt_entries:
         usage = entry.get("usage")
         aid = by_alias.get(entry.get("player") or "")
+        if aid is None and not entry.get("player"):
+            only = owners.get(entry.get("model") or "") or []
+            aid = only[0] if len(only) == 1 else None
         if not isinstance(usage, dict) or aid is None:
             continue
         any_usage = True

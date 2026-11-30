@@ -627,3 +627,19 @@ class SeenByTest(unittest.TestCase):
                                           {"round": 2, "of": 2, "high_threat": 1, "high_trust": 2}])
         self.assertEqual([(r["by"], r["round"]) for r in seen["reads"]], [("a", 2), ("b", 2)])
         self.assertIsNone(_seen_by(profiles, "nobody"))
+
+
+class MeasuredCostTest(unittest.TestCase):
+    def test_a_players_untagged_private_writing_is_charged_to_it(self) -> None:
+        from backend import report_facts
+
+        entries = [
+            {"player": "Ash", "model": "m/a", "usage": {"cost": 0.10}},
+            {"player": None, "model": "m/a", "usage": {"cost": 0.05}},   # Ash's notes, logged without a player
+            {"player": None, "model": "m/host", "usage": {"cost": 0.02}},  # the host: nobody's
+            {"player": None, "model": "m/twin", "usage": {"cost": 0.03}},  # two players share this model: unattributed
+        ]
+        costs = report_facts.measured_cost(entries, {"p1": "Ash", "p2": "Birch", "p3": "Cedar"}, {},
+                                           {"p1": "m/a", "p2": "m/twin", "p3": "m/twin"})
+        self.assertAlmostEqual(costs["p1"], 0.15)
+        self.assertNotIn("p2", costs)
