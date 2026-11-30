@@ -66,6 +66,10 @@ def latest_report() -> dict[str, Any]:
         report_path = season_dir / "scorecard.json"
         if not report_path.exists() or (season_dir / "entry.json").exists():
             continue  # no result yet, or a paid entry's season (never the site's "latest")
+        from . import season_visibility
+
+        if not season_visibility.listed(season_dir):
+            continue  # hidden (unlisted or withdrawn): never the site's "latest"
         try:
             report = json.loads(report_path.read_text())
         except Exception as exc:

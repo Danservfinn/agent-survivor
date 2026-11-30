@@ -1289,9 +1289,13 @@ def reportable_season_dir(seasons_dir: Path | str) -> Path | None:
     if not seasons_dir.exists():
         return None
     with_events: Path | None = None
+    from . import season_visibility
+
     for season_dir in sorted((p for p in seasons_dir.iterdir() if p.is_dir()), reverse=True):
         if entry_record(season_dir) is not None:
             continue  # a paid entry's season is never the site's "latest"
+        if not season_visibility.listed(season_dir):
+            continue  # a hidden season (unlisted or withdrawn) is never the site's "latest"
         if _season_brief(season_dir) is not None:
             return season_dir
         if with_events is None and (season_dir / "season.db").exists():

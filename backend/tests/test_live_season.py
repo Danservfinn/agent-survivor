@@ -99,6 +99,18 @@ class SeasonReadPathsTest(unittest.TestCase):
         )
         self.assertEqual(live_season.latest_report()["season_id"], "20260101-000000")
 
+    def test_a_hidden_season_is_never_the_latest(self) -> None:
+        from backend import season_report, season_visibility
+
+        hidden = self.seasons / "20260404-000000-cheap_recent_openrouter"
+        hidden.mkdir()
+        (hidden / "scorecard.json").write_text(json.dumps({"ok": True, "season_id": "20260404-000000"}))
+        with mock.patch.object(season_visibility, "purge_edge_cache", return_value={"ok": True}):
+            season_visibility.set_state(hidden, "unlisted")
+        self.assertEqual(live_season.latest_report()["season_id"], "20260101-000000")
+        with mock.patch.object(season_report, "_season_brief", side_effect=lambda p: {"rules": "x"} if (p / "scorecard.json").exists() else None):
+            self.assertEqual(season_report.reportable_season_dir(self.seasons).name, "20260101-000000-cheap_recent_openrouter")
+
     def test_latest_report_with_no_scorecards(self) -> None:
         with mock.patch.object(live_season, "SEASONS_DIR", self.seasons / "missing"):
             self.assertFalse(live_season.latest_report()["ok"])
