@@ -122,7 +122,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(report["letter"]["basis"]["seasons"], 1)
         html = render_report_html(report)
         self.assertRegex(html, r'"letter":\s*\{"title":\s*"Test"')
-        self.assertIn("function letter()", html)
+        self.assertIn("function letterSection(", html)
 
     def test_a_letter_with_a_number_the_data_does_not_back_is_left_out(self) -> None:
         self.write("In this season 98765 votes were cast.")
@@ -145,6 +145,20 @@ class ReportTest(unittest.TestCase):
         for career in facts["careers"].values():
             self.assertEqual(career["seasons"], 1)
             self.assertEqual(len(career["places"]), 1)
+
+    def test_a_letter_places_parts_of_the_report_and_the_check_ignores_the_markers(self) -> None:
+        markdown = "---\ntitle: T\n---\nHi.\n\n## Section\n\nText.\n\n{{embed: players Model 8B, Other 4.2}}\n\n{{embed: moments}}\n"
+        blocks = season_letter.parse(markdown)["sections"][0]["blocks"]
+        self.assertEqual(blocks[1:], [
+            {"type": "embed", "name": "players", "models": ["Model 8B", "Other 4.2"]},
+            {"type": "embed", "name": "moments", "models": []},
+        ])
+        facts = {"this_season": {}}
+        # digits in a model name inside a marker are not figures the letter states
+        self.assertEqual(season_letter.check(markdown, facts, self.season, ["Model 8B", "Other 4.2"]), [])
+        problems = season_letter.check(markdown.replace("moments", "momentz").replace("Other 4.2", "Ghost"), facts, self.season, ["Model 8B", "Other 4.2"])
+        self.assertTrue(any("momentz" in p for p in problems))
+        self.assertTrue(any("Ghost" in p for p in problems))
 
     def test_a_single_season_letter_uses_only_its_own_season(self) -> None:
         other = self.season.parent / "20261101-000000-cheap_recent_openrouter"

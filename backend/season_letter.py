@@ -30,6 +30,11 @@ from typing import Any
 from . import season_insights
 
 LETTERS_DIR = Path(__file__).resolve().parent / "letters"
+# A line `{{embed: <part>}}` (or `{{embed: players <model>, <model>}}`) places that part
+# of the report under the letter's text at that point: the letter is the report, and
+# each section carries the record that backs it. Parts not placed follow, as "The record".
+EMBEDS = ("leaderboard", "moments", "players", "finale", "rounds", "insights", "character", "profiles", "method")
+_EMBED = re.compile(r"^\{\{\s*embed:\s*([a-z]+)\s*(.*?)\s*\}\}$")
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 _QUOTE = re.compile(r'"([^"\n]{3,400})"')
 _LINK = re.compile(r"\[([^\]]+)\]\((https://[^\s)]+|#[\w-]+)\)")
@@ -78,6 +83,12 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
 
     for line in lines:
         stripped = line.strip()
+        embed = _EMBED.match(stripped)
+        if embed:
+            flush()
+            models = [m.strip() for m in embed.group(2).split(",") if m.strip()]
+            blocks.append({"type": "embed", "name": embed.group(1), "models": models})
+            continue
         if not stripped:
             flush()
         elif stripped.startswith("- "):
@@ -186,7 +197,22 @@ def season_text(season_dir: Path | str) -> str:
 def check(markdown: str, facts: dict[str, Any], season_dir: Path | str, names: list[str] | None = None) -> list[str]:
     """What stops this letter from being published; empty when nothing does."""
     problems: list[str] = []
-    text = _plain(_LINK.sub(lambda m: m.group(1), markdown.split("\n---", 1)[-1]))
+    body = markdown.split("\n---", 1)[-1]
+    known = set(names or [])
+    kept_lines = []
+    for line in body.splitlines():
+        embed = _EMBED.match(line.strip())
+        if not embed:
+            kept_lines.append(line)
+            continue
+        if embed.group(1) not in EMBEDS:
+            problems.append(f"the report has no part named {embed.group(1)!r} to place ({', '.join(EMBEDS)})")
+        for model in (m.strip() for m in embed.group(2).split(",") if m.strip()):
+            if embed.group(1) != "players":
+                problems.append(f"only players takes model names ({line.strip()})")
+            elif known and model not in known:
+                problems.append(f"no player named {model!r} in this season")
+    text = _plain(_LINK.sub(lambda m: m.group(1), "\n".join(kept_lines)))
     # model names carry digits (GPT-6 Luna, DeepSeek V4.1 Flash): they are names, not figures
     for name in sorted(set(names or []) | set((facts.get("careers") or {})), key=len, reverse=True):
         text = text.replace(name, " ")

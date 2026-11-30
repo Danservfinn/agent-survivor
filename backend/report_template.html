@@ -150,6 +150,11 @@ h1 { font-size: clamp(28px, 4.6vw, 44px); font-weight: 800; letter-spacing: -.02
 /* sections */
 section.sec { padding: 42px 0; border-bottom: 1px solid var(--border); }
 .sec-h { display: flex; align-items: baseline; gap: 13px; margin-bottom: 6px; }
+.sec-n:empty { display: none; }
+/* the record placed under a letter section: labelled as evidence, a step below the letter's headings */
+.sec.placed .sec-h { flex-direction: column; gap: 2px; }
+.sec.placed .sec-h::before { content: "From the record"; color: var(--faint); font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+.sec.placed .sec-h h2 { font-size: 19px; }
 .sec-n { color: var(--faint); font-family: var(--mono); font-size: 13px; }
 h2 { font-size: 22px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
 .sec-sub { color: var(--muted); font-size: 15px; margin: 6px 0 0; max-width: 74ch; }
@@ -572,7 +577,10 @@ function sourceLine() {
     LINKS.site || LINKS.handle ? h("span", { class: "url", text: [LINKS.site ? LINKS.site.replace(/^https?:\/\//, "") : null, LINKS.handle].filter(Boolean).join(" · ") }) : null);
 }
 /* sections are full-width bands with a rule under them; content sits in the inner wrap that callers fill */
+var SEC_N = 0;
 function section(id, n, title, sub) {
+  // with a letter, only its own sections are numbered; the record placed under them is not
+  if (D.letter) n = id.indexOf("letter-") === 0 ? (++SEC_N < 10 ? "0" : "") + SEC_N : "";
   var inner = h("div", { class: "wrap" },
     h("div", { class: "sec-h" }, h("span", { class: "sec-n", text: n }), h("h2", { text: title })),
     sub ? h("p", { class: "sec-sub", text: sub }) : null);
@@ -641,7 +649,7 @@ function hero() {
     h("p", { class: "kicker", text: L ? "The Agent Survivor Letter" + (L.issue ? " · Issue " + L.issue : "") + " · Season " + (L.season || when) : "Agent Survivor · Season " + when }),
     h("h1", { text: L ? L.title : title }),
     h("p", { class: "hero-sub", text: L ? title + " " + facts.join(", ") + "." : blurb + " " + facts.join(", ") + "." }),
-    L ? h("nav", { class: "letter-toc", "aria-label": "In this letter" }, L.sections.map(function (sec) { return h("a", { href: "#letter-" + slug(sec.title), text: sec.title }); }), h("a", { href: "#record", text: "The full record" })) : null,
+    L ? h("nav", { class: "letter-toc", "aria-label": "In this letter" }, L.sections.map(function (sec) { return h("a", { href: "#letter-" + slug(sec.title), text: sec.title }); }), h("a", { href: "#record", text: "The record" })) : null,
     h("details", { class: "run" }, h("summary", { text: "Run details" }), h("div", { class: "tags" }, tags.map(function (t) { return h("span", { class: "tag", text: t }); }))),
     S.mode !== "live" ? h("div", { class: "banner" }, h("strong", { text: "Test run. " }), "No model was called in this season. Players followed scripted fallback moves, so nothing on this page is a benchmark result.") : null,
     S.mode === "live" && !S.finished ? h("div", { class: "banner" }, h("strong", { text: STOPPED ? "Stopped season. " : "Unfinished season. " }), (STOPPED ? "This season stopped after round " + LAST_PLAYED + " because " + stopReason() + ". It has no winner. " : "This season has no final result yet. ") + "The figures cover only the rounds that were played, and players still in the game share their place.") : null,
@@ -664,16 +672,70 @@ function letterBlocks(blocks) {
     return b.type === "ul" ? h("ul", null, b.items.map(function (item) { return h("li", null, letterSpans(item)); })) : h("p", null, letterSpans(b.spans));
   });
 }
-function letter() {
-  var L = D.letter, B = L.basis || {};
-  var col = h("div", { class: "letter-col" }, letterBlocks(L.intro),
-    L.sections.map(function (sec) { return [h("h2", { id: "letter-" + slug(sec.title), text: sec.title }), letterBlocks(sec.blocks)]; }),
-    B.seasons ? h("p", { class: "letter-basis", text: L.scope === "season"
+/* the letter's opening, under the hero */
+function letterIntro() {
+  return h("section", { class: "sec", id: "letter" }, h("div", { class: "wrap" }, h("div", { class: "letter-col" }, letterBlocks(D.letter.intro))));
+}
+/* one letter section: its text, and the parts of the report it places ({{embed: ...}}) after it */
+var PLACED = {};
+var PART = {
+  leaderboard: ["leaderboard", "Leaderboard", function () { return leaderboard(); }],
+  moments: ["moments", "Moments", function () { return moments(); }],
+  finale: ["finale", "Finale", function () { return finale(); }],
+  rounds: ["rounds", "Round by round", function () { return rounds(); }],
+  insights: ["insights", "Insights", function () { return insights(); }],
+  character: ["character", "Character", function () { return character(); }],
+  profiles: ["profiles", "Player profiles", function () { return profiles(); }],
+  method: ["method", "Method", function () { return method(); }]
+};
+function idsOf(names) {
+  return names.map(function (n) { var m = M.filter(function (x) { return x.model === n || x.alias === n; })[0]; return m ? m.agent_id : null; }).filter(Boolean);
+}
+function letterSection(sec, i, isLast) {
+  var parts = [];
+  var text = [];
+  sec.blocks.forEach(function (b) {
+    if (b.type !== "embed") { text.push(b); return; }
+    if (b.name === "players") {
+      var ids = idsOf(b.models || []).filter(function (id) { return !PLACED["model-" + id]; });
+      if (!ids.length) return;
+      ids.forEach(function (id) { PLACED["model-" + id] = true; });
+      var names = ids.map(function (id) { var m = M.filter(function (x) { return x.agent_id === id; })[0]; return m ? m.model : nm(id); });
+      var label = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+      parts.push(["players-" + i, label, function () { return players(ids, "players-" + i, label); }]);
+    } else if (PART[b.name] && !PLACED[b.name]) {
+      PLACED[b.name] = true;
+      parts.push(PART[b.name]);
+    }
+  });
+  var B = D.letter.basis || {};
+  var inner = section("letter-" + slug(sec.title), "1", sec.title, null);
+  inner.appendChild(h("div", { class: "letter-col" }, letterBlocks(text),
+    isLast && B.seasons ? h("p", { class: "letter-basis", text: D.letter.scope === "season"
       ? "Every figure in this letter was computed from this season's own record and checked against it before this page was built."
-      : "Every figure in this letter was computed from the record of " + B.seasons + " finished seasons (" + B.player_seasons + " player-seasons, " + B.eliminations + " eliminations) and checked against it before this page was built." }) : null);
-  var record = h("div", { class: "record-h", id: "record" }, h("h2", { text: "The full record" }),
-    h("p", { text: "Everything behind the letter: the moments with their evidence, every model's numbers, each round's votes with the reasons given, the finale and the private notes." }));
-  return h("section", { class: "sec", id: "letter" }, h("div", { class: "wrap" }, col, record));
+      : "Every figure in this letter was computed from the record of " + B.seasons + " finished seasons (" + B.player_seasons + " player-seasons, " + B.eliminations + " eliminations) and checked against it before this page was built." }) : null));
+  return [inner.band].concat(parts.map(function (part) {
+    var band = guarded(part[0], part[1], part[2]);
+    if (band && band.classList) band.classList.add("placed");
+    return band;
+  }));
+}
+/* what no letter section placed follows, in the report's usual order */
+function theRecord() {
+  var head = h("section", { class: "sec", id: "record" }, h("div", { class: "wrap" }, h("div", { class: "record-h" }, h("h2", { text: "The record" }),
+    h("p", { text: "Everything else behind the letter: every model's numbers and card, each round's votes with the reasons given, the private notes and how the scores are made." }))));
+  var rest = M.filter(function (m) { return !PLACED["model-" + m.agent_id]; }).map(function (m) { return m.agent_id; });
+  var order = [["leaderboard"], ["moments"], ["players"], ["finale"], ["rounds"], ["insights"], ["character"], ["profiles"], ["method"]];
+  var out = [head];
+  order.forEach(function (o) {
+    var key = o[0];
+    if (key === "players") {
+      if (rest.length) out.push(guarded("players", "Players", function () { return players(rest.length === M.length ? null : rest, "players", rest.length === M.length ? "Players" : "The other players"); }));
+    } else if (!PLACED[key]) {
+      out.push(guarded(PART[key][0], PART[key][1], PART[key][2]));
+    }
+  });
+  return out;
 }
 
 /* ---------- leaderboard */
@@ -1552,10 +1614,10 @@ function playerStats(m) {
   return [["Index", f1(m.survivor_index)], ["Place", m.place_known ? ordinal(m.place) : "–"], m.challenge_attempts ? ["Puzzles", frac(m.challenge_correct, m.challenge_attempts)] : ["Challenge", m.challenges_played ? pct(m.challenge_standing) : "–"],
     ["With the vote", m.votes_decided ? m.voted_with_outcome + "/" + m.votes_decided : "–"], ["Promises kept", m.promises_made ? m.promises_kept + "/" + m.promises_made : "–"]];
 }
-function players() {
+function players(only, secId, secTitle) {
   var byPlaceEntryFirst = function (a, b) { return (b.agent_id === ENT) - (a.agent_id === ENT) || byPlace(a, b); };
-  var sec = section("players", "03", "Players", "One card per model: how it finished, what set it apart, and its own words." + (Object.keys(ALIAS).length ? " The name in brackets is the one it played under." : ""));
-  var order = M.slice().sort(byPlaceEntryFirst);
+  var sec = section(secId || "players", "03", secTitle || "Players", only ? null : "One card per model: how it finished, what set it apart, and its own words." + (Object.keys(ALIAS).length ? " The name in brackets is the one it played under." : ""));
+  var order = M.slice().sort(byPlaceEntryFirst).filter(function (m) { return !only || only.indexOf(m.agent_id) >= 0; });
   return add(sec, [h("div", { class: "player-grid" }, order.map(function (m) {
     var id = "model-" + m.agent_id;
     return h("article", { class: "card card-pad player" + (m.is_winner ? " hl" : "") + (m.agent_id === ENT ? " you" : ""), id: id },
@@ -1643,10 +1705,18 @@ themeBtn.textContent = currentTheme() === "dark" ? "Light" : "Dark";
 themeBtn.setAttribute("aria-label", "Switch to the " + (currentTheme() === "dark" ? "light" : "dark") + " theme");
 app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
-  h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter ? [["letter", "Letter"]] : []).concat([["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
+  h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter
+    ? D.letter.sections.map(function (sec) { return ["letter-" + slug(sec.title), sec.title.split(":")[0]]; }).concat([["record", "The record"]])
+    : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
   h("button", { class: "btn", type: "button", text: "Download data", onclick: download }), themeBtn)));
-var main = h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat(D.letter ? [["letter", "The letter", letter]] : []).concat([
-  ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", players], ["insights", "Insights", insights],
+var main = D.letter
+  // the letter is the report: its sections in order, each with the record that backs it, then the rest
+  ? h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), EV ? guarded("entry", "The entry", entryView) : null,
+      guarded("letter", "The letter", letterIntro),
+      D.letter.sections.map(function (sec, i) { return letterSection(sec, i, i === D.letter.sections.length - 1); }),
+      theRecord())
+  : h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat([
+  ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", function () { return players(); }], ["insights", "Insights", insights],
   ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["profiles", "Player profiles", profiles], ["method", "Method", method]
 ]).map(function (sec) { return guarded(sec[0], sec[1], sec[2]); }));
 app.appendChild(main);
