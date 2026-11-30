@@ -12,8 +12,10 @@ two parts built from the same facts:
 
 The look (Danny, 2026-11-29): the players are "agents" in a green-lit
 digital-noir world, an original homage to the suited agents of 1999 cyberpunk
-cinema. Every agent is the same faceless mannequin (blank head, narrow dark
-glasses, earpiece, black suit) told apart only by a small leaf pin of the tree it played as
+cinema. Every agent is a clone of one original character, the Agent: shaved
+head, gaunt grey face, a scar through one eyebrow, narrow black glasses and a
+cold, contemptuous stare (Danny wanted the glasses and the expression), told
+apart only by a small leaf pin of the tree it played as
 (Larch, Birch, Laurel ...). No named film character, no real actor's likeness,
 no film logos or frames: the models have no faces, and the game never shows
 them a model name.
@@ -41,10 +43,12 @@ STYLE = (
     "Cinematic illustration for a newsletter about a strategy game played by AI agents. Digital-noir look: "
     "everything tinted sickly green, hard overhead light, deep shadows, faint vertical streams of falling green "
     "code glyphs in the background, slight film grain, graphic-novel shading. Every player is an anonymous agent "
-    "(not any real person or film character): a featureless mannequin with a smooth, blank, egg-like head, no hair, "
-    "no eyes, nose or mouth, only narrow rectangular dark sunglasses resting on the blank face and a coiled earpiece; "
-    "black suit, white shirt, black tie. The agents are identical except for a small enamel lapel pin shaped like the "
-    "leaf of a tree. No human faces anywhere, no logos, and no readable words, letters or numbers anywhere in the "
+    "(not any real person or film character), an original design called simply the Agent: a shaved, completely hairless "
+    "head; a gaunt, angular face with ash-grey skin, high sharp cheekbones and a thin pale scar running down through one "
+    "eyebrow; narrow black rectangular sunglasses; a coiled earpiece; black suit, white shirt, black tie, silver tie clip. "
+    "The expression is always the same: cold, contemptuous and unblinking, chin slightly raised, mouth pressed into a thin "
+    "line with the faintest disdainful sneer. All agents are identical clones of the Agent except for a small enamel lapel "
+    "pin shaped like the leaf of a tree. No logos, and no readable words, letters or numbers anywhere in the "
     "picture. Wide 16:9 composition."
 )
 
