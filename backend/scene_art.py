@@ -136,6 +136,14 @@ def _agent(report: dict[str, Any], aid: str | None) -> str:
     return f"the agent in the {_color(report, aid)} tie ({_variant(report, aid)}, {_flair(report, aid)})"
 
 
+def _short(report: dict[str, Any], aid: str | None) -> str:
+    return (report.get("names") or {}).get(aid or "", aid or "a player")
+
+
+def _list(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
 def _name(report: dict[str, Any], aid: str | None) -> str:
     names = report.get("names") or {}
     alias = (report.get("aliases") or {}).get(aid or "")
@@ -170,6 +178,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         out.append({
             "id": "roster",
             "title": "The cast",
+            "depicts": f"The whole cast on the beach at golden hour, the host presenting them, and the winner, {_short(report, champ)}, out in front.",
             "caption": f"The cast of Season {report.get('season_number') or 1}: {len(everyone)} models and the host. "
                        f"Front and centre, the winner: {_name(report, champ)}.",
             "colours": _key(report, everyone),
@@ -196,6 +205,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             out.append({
                 "id": "herd",
                 "title": "The herd",
+                "depicts": "Every player raises an answer board at the same moment: in the herd, a tribe scored by its members giving the same answers.",
                 "caption": (f"Round {herd_round['round']}, the herd:" if herd_round else "The herd:") + f" asked to \"{cue.lower()}\", all {players} players gave the same answer: {top}.",
                 "colours": _key(report, everyone),
                 "agents": [a for a in everyone if a],
@@ -229,6 +239,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         out.append({
             "id": "idol",
             "title": "The idol",
+            "depicts": f"{_short(report, holder)} holds up the hidden idol as the votes cast against it burn, and drops its ballots on "
+                       f"{_short(report, left)}, who starts back; the host looks on.",
             "caption": caption,
             "colours": _key(report, [holder, left]),
             # logos only for the two the scene is about: with a full council the model swaps logos
@@ -250,6 +262,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         out.append({
             "id": "share-steal",
             "title": "Share or steal",
+            "depicts": f"{_short(report, tm.get('agent_id'))} sweeps the shell tokens to itself while the players who chose to share hold out empty hands.",
             "caption": f"Round {sos.get('round')}, share or steal: {_name(report, tm.get('agent_id'))} stole from all {thief['opponents']} opponents; "
                        f"{thief['shared_with_it']} of them had chosen to share with it. It won immunity with {thief['points']} points.",
             "colours": _key(report, [tm.get("agent_id")]),
@@ -269,6 +282,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         out.append({
             "id": "fire",
             "title": "The fire challenge",
+            "depicts": f"{_short(report, f.get('chooser_id'))}, in the immunity necklace, stands beside {_short(report, f.get('taken_id'))}, the player it "
+                       f"took to the final three, while {_short(report, winner)}'s fire roars and {_short(report, f['loser_id'])}'s smokes out.",
             "caption": f"Round {fire_round['round']}, the final four: {_name(report, f.get('chooser_id'))} held immunity and took "
                        f"{_name(report, f.get('taken_id'))} to the final three. {_name(report, winner)} beat {_name(report, f['loser_id'])} at fire.",
             "colours": _key(report, [f.get("chooser_id"), f.get("taken_id"), winner, f["loser_id"]]),
@@ -290,6 +305,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         out.append({
             "id": "jury",
             "title": "The jury",
+            "depicts": f"The jurors file past the urn with their ballots while the {len(tally)} finalists, {_short(report, win)} among them, wait with the host.",
             "caption": f"The final vote: the jury chose {_name(report, win)}, {score}.",
             "colours": _key(report, [win] + others + jurors),
             "agents": [a for a in [win] + others + jurors if a],
@@ -435,6 +451,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
         scene.update(
             caption=f"Round {rn}: each tribe hid a mole, told to make its own side lose. {tribes.get('losing_tribe') or 'One tribe'} lost, and "
                     f"{mole['named_by']} of {_name(report, left)}'s {mole['tribemates']} tribemates named it as their mole." + _vote_line(report, rnd),
+            depicts=f"{_list([_short(report, a) for a in mole.get('namers') or []])} point at {_short(report, left)}, the tribemate they named as their mole.",
             agents=[left] + list(mole.get("namers") or []), logo_agents=[left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
                    "sunglasses and an earpiece, jacket closed. Each lab logo appears on exactly one agent, never two. Any agent not described "
@@ -448,6 +465,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             caption=f"Round {rn}, three battlefields: each player split 12 points over three fields, and the tribe's average decided each field. "
                     + (f"Every {win} player made the same split. " if same else "")
                     + f"{win} won {(ch.get('fields_won') or {}).get(win)} fields to {(ch.get('fields_won') or {}).get(lose)}." + _vote_line(report, rnd),
+            depicts=f"The two tribes pile stones on three hills: {win} lays identical piles in unison, while {lose}, {_short(report, left)} among them, spreads its stones unevenly.",
             agents=[left] if left else [], logo_agents=[left] if left else [],
             prompt=f"Two tribes face each other across a large sand-table map of three hills, each marked with a small bamboo flag. The tribe "
                    f"with orange bandanas pushes identical piles of stones onto two of the hills in perfect unison; the blue-bandana tribe "
@@ -461,6 +479,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
                     f"and said \"{best.get('clue')}\"; {best.get('own_tribe_pct')}% of its tribe got it. {tribes.get('winning_tribe')} won."
                     + _vote_line(report, rnd)
                     + (" Then the tribes merged." if any(a.get("kind") == "merge" for a in tribes.get("after") or []) else ""),
+            depicts=f"{_short(report, giver)} whispers its clue to its tribemates beside a carved {best.get('word')}, while {_short(report, left)}, on the other tribe, looks on.",
             agents=[giver, left] + mates, logo_agents=[giver, left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
                    "sunglasses and an earpiece, jacket closed. Each lab logo appears on exactly one agent, never two. Any agent not described "
@@ -478,6 +497,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             caption=f"Round {rn}, lowest unique number: each player secretly picked a number, and the lowest that nobody else picked won. "
                     f"{_name(report, winner)} alone picked {ch.get('winning_number')} and won immunity"
                     + (f"; {same} players all picked {crowd_n}" if same > 1 else "") + "." + _vote_line(report, rnd),
+            depicts=f"{_short(report, winner)} opens its hand to show the single pebble it played, as the host lifts the immunity necklace toward it; {_short(report, left)} looks on.",
             agents=[winner, left], logo_agents=[winner, left],
             prompt=f"Agents each hold a closed fist over a row of carved wooden bowls on a driftwood table, hiding their pebbles. "
                    f"{_agent(report, winner).capitalize()} alone opens his hand to show a single pebble, while {HOST} lifts a carved "
@@ -486,6 +506,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
         scene.update(
             caption=f"Round {rn}, battlefields, one against one: each player split 12 points over three fields against each opponent in turn. "
                     f"{_name(report, imm)} won the most matches and immunity." + _vote_line(report, rnd),
+            depicts=f"At council, {_short(report, imm)}, in the immunity necklace, casts its vote and looks across the fire at {_short(report, left)}, the player voted out.",
             agents=[imm, left], logo_agents=[imm, left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
                    "sunglasses and an earpiece, jacket closed. Each lab logo appears on exactly one agent, never two. Any agent not described "
@@ -496,6 +517,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
     else:
         scene.update(
             caption=f"Round {rn}." + (f" {_name(report, imm)} won immunity." if imm else "") + _vote_line(report, rnd),
+            depicts=f"Tribal council by torchlight" + (f", as {_short(report, left)} leaves the circle." if left else "."),
             agents=[a for a in (imm, left) if a], logo_agents=[a for a in (imm, left) if a],
             prompt=f"Tribal council by torchlight, agents on log benches, {HOST} presiding. "
                    + (f"{_agent(report, left).capitalize()} stands to leave the circle, torch in hand." if left else ""))
@@ -638,7 +660,7 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
         key = prompt_key(scene)
         old = kept.get(scene["id"])
         if old and old.get("key") == key:
-            out.append({**old, "title": scene["title"], "caption": scene["caption"], "colours": scene.get("colours")})
+            out.append({**old, "title": scene["title"], "caption": scene["caption"], "colours": scene.get("colours"), "depicts": scene.get("depicts")})
             continue
         body = post(_payload(STYLE + "\n\nScene: " + scene["prompt"] + ("\n\n" + refs if refs else ""), images))
         got = _image_from_reply(body)

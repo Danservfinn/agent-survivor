@@ -102,7 +102,8 @@ figure.scene { margin: 6px 0 22px; }
 .hero figure.scene { margin: 18px 0 4px; max-width: 1100px; }
 figure.scene img { display: block; width: 100%; height: auto; border-radius: 10px; background: var(--surface-2); }
 figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
-.scene-cap { color: var(--ink); }
+.scene-depicts { color: var(--ink); font-weight: 600; }
+.scene-cap { color: var(--muted); }
 .scene-note { color: var(--faint); }
 .hero-letter p:last-child { margin-bottom: 0; }
 .replay { font-weight: 600; white-space: nowrap; }
@@ -118,6 +119,16 @@ figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
 .cast-list .cast-org { display: none; }
 .card-words > summary, .cast-fold > summary { cursor: pointer; color: var(--accent); font-size: 14px; margin: 8px 0 4px; }
 .cast-fold[open] > summary { display: none; }
+.roster-tribe { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; margin: 12px 0 6px; color: var(--muted); }
+.roster-tribe.ember { color: #c2410c; }
+.roster-tribe.tide { color: #0369a1; }
+.tabs { border-bottom: 1px solid var(--border); padding-top: 14px; position: sticky; top: var(--top-h, 56px); z-index: 40; background: var(--ground); }
+.tabs .wrap { display: flex; gap: 6px; }
+.tab-btn { all: unset; cursor: pointer; padding: 10px 18px; font-weight: 700; font-size: 16px; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.tab-btn[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+@media (pointer: coarse) { .tab-btn { min-height: 44px; display: inline-flex; align-items: center; } }
+@media print { .tabs { display: none; } .tab-panel[hidden] { display: block !important; } }
 .guide-fold > summary { cursor: pointer; color: var(--accent); margin: 0 0 12px; }
 .guide-fold[open] > summary { margin-bottom: 10px; }
 .cast-list li { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -728,7 +739,9 @@ function sceneFigure(id) {
   return h("figure", { class: "scene", id: "scene-" + sc.id },
     // the prompt's key versions the address, so a repainted scene is never served from a cache
     h("img", { src: SHARE + sc.file + (sc.key ? "?v=" + encodeURIComponent(sc.key) : IMGV), alt: "Illustration: " + sc.caption, loading: "lazy", width: "1400", height: "788" }),
-    h("figcaption", null, h("span", { class: "scene-cap", text: sc.caption }), sc.colours ? h("span", { class: "scene-note", text: " " + sc.colours }) : null,
+    // what the picture shows, then what the record says, then the tie key
+    h("figcaption", null, sc.depicts ? h("span", { class: "scene-depicts", text: sc.depicts + " " }) : null,
+      h("span", { class: "scene-cap", text: sc.caption }), sc.colours ? h("span", { class: "scene-note", text: " " + sc.colours }) : null,
       h("span", { class: "scene-note", text: " Illustration by an image model" + (sc.model ? " (" + sc.model.split("/").pop() + ")" : "") + ": the scene is from the record; the picture is not." })));
 }
 function letterBlocks(blocks) {
@@ -750,13 +763,25 @@ function letterGuide() {
       h("p", { class: "guide-more" }, "The full rules, how each score is made and what changed between seasons: ",
         h("a", { href: (LINKS.site || "") + "/methodology", text: "Methodology" }), ".")),
     h("div", { class: "card card-pad cast" },
-      h("h2", { text: "The cast" }),
+      h("h2", { text: "Roster" }),
       h("p", { class: "guide-sum", text: cap(NUM_WORD(cast.length)) + (S.billed_usd != null && S.billed_usd / cast.length < 0.5 ? " low-cost" : "") + " models from " + makerCount(cast) + " makers." + (S.billed_usd != null ? " The whole season cost $" + S.billed_usd.toFixed(2) + " in model calls." : "") + " Each played under the tree name in brackets, and none knew which model any other player was." }),
       h("details", { class: "cast-fold", open: window.innerWidth > 860 }, h("summary", { text: "All " + NUM_WORD(cast.length) + ", with their tree names" }),
-      h("ul", { class: "cast-list" }, cast.map(function (m) {
-        return h("li", null, mdot(m), h("a", { href: "#model-" + m.agent_id, text: m.model }), m.alias ? h("span", { class: "alias", text: " (" + m.alias + ")" }) : null,
-          h("span", { class: "cast-org", text: m.org || "" }));
-      }))))));
+      rosterGroups(cast).map(function (g) {
+        return [g.tribe ? h("p", { class: "roster-tribe " + (g.cls || ""), text: g.tribe }) : null,
+          h("ul", { class: "cast-list" }, g.members.map(function (m) {
+            return h("li", null, mdot(m), h("a", { href: "#model-" + m.agent_id, text: m.model }), m.alias ? h("span", { class: "alias", text: " (" + m.alias + ")" }) : null,
+              h("span", { class: "cast-org", text: m.org || "" }));
+          }))];
+      })))));
+}
+/* the roster by starting tribe (round 1), each tribe in finishing order; one group when the season had no tribes */
+function rosterGroups(cast) {
+  var first = (D.rounds[0] && D.rounds[0].tribes && D.rounds[0].tribes.members) || null;
+  if (!first) return [{ tribe: null, members: cast }];
+  var inTribe = function (m) { return Object.keys(first).some(function (t) { return first[t].indexOf(m.agent_id) >= 0; }); };
+  return Object.keys(first).sort().map(function (tribe) {
+    return { tribe: tribe + ", starting tribe", cls: tribe.toLowerCase(), members: cast.filter(function (m) { return first[tribe].indexOf(m.agent_id) >= 0; }) };
+  }).concat([{ tribe: null, members: cast.filter(function (m) { return !inTribe(m); }) }]).filter(function (g) { return g.members.length; });
 }
 function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
 function makerCount(list) { var seen = {}; list.forEach(function (m) { if (m.org) seen[m.org] = 1; }); return NUM_WORD(Object.keys(seen).length); }
@@ -840,11 +865,48 @@ function collapse(band, key) {
   var d = h("details", { class: "placed-fold" }, h("summary", null, h("span", { class: "placed-sum", text: partSummary(key) }), h("span", { class: "placed-open", text: "Open" })), body);
   wrap.appendChild(d);
 }
-/* a link to anything inside a closed part opens it first */
+/* the two tabs: the season's story, and the analysis */
+var TABS = [["season", "The Season"], ["analysis", "The Analysis"]];
+var TAB = /[?&]tab=analysis\b/.test(location.search) ? "analysis" : "season";
+function tabBar() {
+  return h("div", { class: "tabs" }, h("div", { class: "wrap", role: "tablist", "aria-label": "Report" }, TABS.map(function (t, k) {
+    return h("button", { class: "tab-btn", type: "button", role: "tab", id: "tabbtn-" + t[0], "aria-controls": "tab-" + t[0],
+      "aria-selected": String(TAB === t[0]), tabindex: TAB === t[0] ? "0" : "-1", text: t[1],
+      onclick: function () { showTab(t[0], true); },
+      onkeydown: function (e) {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        var next = TABS[(k + 1) % TABS.length][0];
+        showTab(next, true); document.getElementById("tabbtn-" + next).focus();
+      } });
+  })));
+}
+function tabPanel(id, kids) {
+  var panel = h("div", { class: "tab-panel", id: "tab-" + id, role: "tabpanel", "aria-labelledby": "tabbtn-" + id }, kids);
+  panel.hidden = TAB !== id;
+  return panel;
+}
+function showTab(id, scroll) {
+  TAB = id;
+  TABS.forEach(function (t) {
+    var b = document.getElementById("tabbtn-" + t[0]), p = document.getElementById("tab-" + t[0]);
+    if (b) { b.setAttribute("aria-selected", String(t[0] === id)); b.setAttribute("tabindex", t[0] === id ? "0" : "-1"); }
+    if (p) p.hidden = t[0] !== id;
+  });
+  try {
+    var q = new URLSearchParams(location.search);
+    if (id === "analysis") q.set("tab", "analysis"); else q.delete("tab");
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q.toString() : "") + location.hash);
+  } catch (e) { /* the tab still switches */ }
+  window.dispatchEvent(new Event("resize"));  // charts measure their width when shown
+  if (scroll) { var bar = document.querySelector(".tabs"); if (bar && bar.getBoundingClientRect().top < 0) bar.scrollIntoView(); }
+}
+/* a link to anything inside a closed part opens it first, and its tab */
 function openTo(hash) {
   if (!hash || hash.length < 2) return;
   var el = document.getElementById(decodeURIComponent(hash.slice(1)));
   if (!el) return;
+  var panel = el.closest(".tab-panel") || (el.classList && el.classList.contains("tab-panel") ? el : null);
+  if (panel && panel.hidden) showTab(panel.id.slice(4), false);
   for (var d = el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
   setTimeout(function () { el.scrollIntoView(); }, 0);
 }
@@ -1942,15 +2004,18 @@ app.appendChild(h("div", { id: "live", class: "sr", "aria-live": "polite" }));
 app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
   h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
   h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter
-    ? D.letter.sections.map(function (sec) { return ["letter-" + slug(sec.title), sec.title.split(":")[0]]; }).concat([["record", "The record"]])
+    ? [["tab-season", "The Season"], ["tab-analysis", "The Analysis"], ["record", "The record"]]
     : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"], ["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]]).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),
   h("button", { class: "btn", type: "button", text: "Download data", onclick: download }))));
 var main = D.letter
-  // the letter is the report: its sections in order, each with the record that backs it, then the rest
+  // the letter is the report, in two tabs (Danny, 2026-11-30): the story of the season, and the analysis.
+  // The first letter section is the story; the rest, and the full record, are the analysis.
   ? h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), EV ? guarded("entry", "The entry", entryView) : null,
-      guarded("how-it-works", "How the game works", letterGuide),
-      D.letter.sections.map(function (sec, i) { return letterSection(sec, i, i === D.letter.sections.length - 1); }),
-      theRecord())
+      tabBar(),
+      tabPanel("season", [guarded("how-it-works", "How the game works", letterGuide)].concat(
+        letterSection(D.letter.sections[0], 0, D.letter.sections.length === 1))),
+      tabPanel("analysis", D.letter.sections.slice(1).map(function (sec, i) { return letterSection(sec, i + 1, i + 2 === D.letter.sections.length); })
+        .reduce(function (a, b) { return a.concat(b); }, []).concat(theRecord())))
   : h("main", { id: "main", tabindex: "-1" }, guarded("top", "Summary", hero), (EV ? [["entry", "The entry", entryView]] : []).concat([
   ["moments", "Moments", moments], ["leaderboard", "Leaderboard", leaderboard], ["players", "Players", function () { return players(); }], ["insights", "Insights", insights],
   ["character", "Character", character], ["rounds", "Round by round", rounds], ["finale", "Finale", finale], ["profiles", "Player profiles", profiles], ["method", "Method", method]
