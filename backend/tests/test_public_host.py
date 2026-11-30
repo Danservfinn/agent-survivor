@@ -34,6 +34,10 @@ class PublicHostTest(unittest.TestCase):
         for host in ("agentsurvivor.com", "AgentSurvivor.com:443", "127.0.0.1:18800", "localhost"):
             self.assertEqual(_through(_request(host, "/api/methodology")).status_code, 200)
 
+    def test_the_twilio_opt_in_image_is_served_where_twilio_was_told(self) -> None:
+        self.assertEqual(_through(_request("agentsurvivor.kurult.ai", "/twilio-optin.png")).status_code, 200)
+        self.assertTrue((api.FRONTEND_DIST.parent / "public" / "twilio-optin.png").is_file())
+
     def test_stripes_webhook_and_health_are_never_redirected(self) -> None:
         for host in ("agentsurvivor.kurult.ai", "www.agentsurvivor.com"):
             for path in ("/api/entries/stripe-webhook", "/health"):

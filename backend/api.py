@@ -158,8 +158,11 @@ app.add_middleware(
 # name get a permanent redirect to the same path here, so links already shared keep working.
 PUBLIC_HOST = "agentsurvivor.com"
 _FORMER_HOSTS = ("www.agentsurvivor.com",)
-# Stripe does not follow redirects, so its webhook is answered on any host.
-_NO_REDIRECT = ("/api/entries/stripe-webhook", "/health")
+# Stripe does not follow redirects, so its webhook is answered on any host. The
+# Twilio toll-free verification (HH0ba1906cb2704d30cdb606958c5ad2b0, filed 2026-11-30)
+# names https://agentsurvivor.kurult.ai/twilio-optin.png as its opt-in image, so
+# that file is served at the exact address carrier reviewers were given.
+_NO_REDIRECT = ("/api/entries/stripe-webhook", "/health", "/twilio-optin.png")
 
 
 @app.middleware("http")
