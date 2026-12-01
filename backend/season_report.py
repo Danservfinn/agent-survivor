@@ -1618,10 +1618,15 @@ def render_report_html(
         )
     policy = f'<meta http-equiv="Content-Security-Policy" content="{_html_escape(report_csp(header=False, template=template))}">'
     head = policy + ("\n" + head if head else "")
-    return fill_template(template, {"TITLE": _html_escape(title), "DESC": _html_escape(seo.report_description(report)), "HEAD": head, "DATA": blob})
+    from . import site_chrome
+
+    sid = season.get("season_id") or ""
+    return fill_template(template, {"TITLE": _html_escape(title), "DESC": _html_escape(seo.report_description(report)), "HEAD": head, "DATA": blob,
+                                    "STYLE": site_chrome.style(), "BAR": site_chrome.strip(f"/report/{sid}" if sid else None),
+                                    "FOOT": site_chrome.foot()})
 
 
-_SLOT = re.compile(r"__REPORT_(TITLE|DESC|HEAD|DATA)__")
+_SLOT = re.compile(r"__REPORT_(TITLE|DESC|HEAD|DATA|STYLE|BAR|FOOT)__")
 _MAIN_SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 
 
@@ -1650,7 +1655,7 @@ def report_csp(*, header: bool = True, template: str | None = None) -> str:
     frame-ancestors."""
     policy = (
         f"default-src 'none'; script-src {script_hash(template)} {ANALYTICS_SCRIPT}; script-src-attr 'none'; "
-        f"style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src {ANALYTICS_BEACON}; "
+        f"style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src {ANALYTICS_BEACON}; "
         "base-uri 'none'; form-action 'none'"
     )
     return policy + "; frame-ancestors 'none'" if header else policy

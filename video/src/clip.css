@@ -1,5 +1,14 @@
 /* The clip borrows the site's theme (globals.css) but drives every movement from the
    frame number, so no CSS animation or transition may run inside it. */
+
+/* the clip keeps the colours and type it was designed in (the site moved to the
+   paper-and-ink look on 2026-12-01); a change here is a change to every share video */
+.clip {
+  --ground: #f6f8fc; --surface: #fff; --surface-2: #fbfcfe; --ink: #14213d; --muted: #5a6b85; --faint: #8a99b5;
+  --accent: #2f54eb; --accent-rgb: 47, 84, 235; --accent-soft: #eaf0ff; --live: #12b886; --live-rgb: 18, 185, 134;
+  --danger: #c0392b; --border: #e4e9f2; --border-strong: #d4dbea; --line: #d4dbea;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
 .clip *, .clip *::before, .clip *::after { animation: none !important; transition: none !important; }
 
 .clip { background: var(--ground); color: var(--ink); font-family: var(--sans); }

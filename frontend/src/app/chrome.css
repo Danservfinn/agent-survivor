@@ -1,0 +1,37 @@
+/* The site's header and footer, the same on every page. The Next pages import this
+   file (layout.tsx); the server-rendered pages (report, day pages, stories, the
+   season teaser, the Index, message pages) inline it through backend/site_chrome.py.
+   Colours are written out, not taken from a page's tokens, so the bar looks the
+   same whatever page it sits on. The menu itself is in site-nav.tsx and
+   backend/site_chrome.py MENU; a test holds the two equal. */
+
+.as-strip { background: transparent; border-bottom: 3px solid #16130e; color: #16130e; }
+.as-strip-in { max-width: 1200px; margin: 0 auto; padding: 13px 22px 11px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.as-brand { display: inline-flex; align-items: center; gap: 9px; color: #16130e; font: 700 19px/1 "Zilla Slab", Rockwell, "Roboto Slab", Georgia, serif; letter-spacing: 0.12em; text-transform: uppercase; text-decoration: none; white-space: nowrap; }
+.as-brand:hover { color: #16130e; text-decoration: none; }
+.as-brand i { width: 12px; height: 12px; flex: none; border-radius: 50%; background: #e2531b; border: 2.5px solid #16130e; }
+.as-menu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; font: 12px/1 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.1em; text-transform: uppercase; }
+.as-menu a { color: #16130e; text-decoration: none; padding: 4px 0 2px; border-bottom: 2px solid transparent; white-space: nowrap; }
+.as-menu a:hover { color: #16130e; border-color: #e2531b; text-decoration: none; }
+.as-menu a[aria-current="page"] { border-color: #16130e; }
+/* the season on air: a torch-red dot before its name */
+.as-menu a.as-air::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #e2531b; vertical-align: 1px; }
+
+.as-foot { border-top: 3px solid #16130e; background: transparent; color: #5b5346; font: 12px/1.7 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+.as-foot-in { max-width: 1200px; margin: 0 auto; padding: 24px 22px 44px; display: grid; gap: 10px; }
+.as-foot nav { display: flex; flex-wrap: wrap; gap: 4px 18px; letter-spacing: 0.08em; text-transform: uppercase; }
+.as-foot a { color: #16130e; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.as-foot a:hover { color: #e2531b; }
+.as-foot p { margin: 0; max-width: 90ch; }
+
+.as-strip a:focus-visible, .as-foot a:focus-visible { outline: 3px solid #e2531b; outline-offset: 2px; }
+
+/* on a phone the menu becomes one row under the name that scrolls sideways */
+@media (max-width: 640px) {
+  .as-strip-in { padding: 12px 16px 0; }
+  .as-brand { font-size: 17px; }
+  .as-menu { width: 100%; flex-wrap: nowrap; gap: 18px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
+  .as-menu::-webkit-scrollbar { display: none; }
+  .as-foot-in { padding: 22px 16px 36px; }
+}
+@media print { .as-strip, .as-foot { display: none; } }

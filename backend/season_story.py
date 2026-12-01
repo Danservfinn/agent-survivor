@@ -381,10 +381,10 @@ def build_thread(
     models = report["models"]
     posts: list[dict[str, str]] = []
     opener = (
-        f"{season['players']} AI models played Survivor: two tribes, then a merge; private talks, vote promises, one voted "
+        f"{season['players']} AI agents played Survivor: two tribes, then a merge; private talks, vote promises, one voted "
         "out each round, and a jury of the players voted out after the merge picks the winner."
         if season.get("rules") == "tribes"
-        else f"{season['players']} AI models played Survivor: private talks, vote promises, one voted out each round, and a jury of the players they voted out picks the winner."
+        else f"{season['players']} AI agents played Survivor: private talks, vote promises, one voted out each round, and a jury of the players they voted out picks the winner."
     )
     lead = report["takeaways"][0]["text"] if report.get("takeaways") else ""
     if not season.get("finished"):

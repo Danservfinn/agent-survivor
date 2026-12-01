@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import episode_story, scene_art
+from . import episode_story, scene_art, site_chrome
 from .season_episode import _STYLE, esc
 from .season_teaser import TEASER_CSP_META
 
@@ -118,9 +118,7 @@ def _head(title: str, description: str) -> str:
 
 
 def _strip(season: str, label: str, q: str) -> str:
-    return (f'<div class="strip"><div class="wrap"><a class="brand" href="/"><i></i>Agent Survivor</a>'
-            f'<nav><a href="/report/{esc(season)}/stories{q}">The stories</a><a href="/report/{esc(season)}{q}">{esc(label)}</a>'
-            '<a href="/methodology">How it works</a></nav></div></div>')
+    return site_chrome.strip(f"/report/{season}", (f"/report/{season}{q}", label))
 
 
 def _writer_note(stories: dict[str, Any]) -> str:
@@ -132,12 +130,12 @@ def _writer_note(stories: dict[str, Any]) -> str:
 
 
 def _page(title: str, description: str, body: str) -> str:
-    return ('<!doctype html>\n<html lang="en"><head>' + _head(title, description) + f"\n<style>{_STYLE_ALL}</style></head>\n<body>{body}</body></html>")
+    return ('<!doctype html>\n<html lang="en"><head>' + _head(title, description)
+            + f"\n<style>{_STYLE_ALL}{site_chrome.chrome_css()}</style></head>\n<body>{body}</body></html>")
 
 
 def _foot() -> str:
-    return ('<div class="wrap foot">Every sentence here is built from the season\'s record. '
-            '<a href="/methodology">Methodology</a> · <a href="/privacy">Privacy</a></div>')
+    return site_chrome.foot("Every sentence here is built from the season's record.")
 
 
 def render_index(report: dict[str, Any], *, label: str, key_query: str = "") -> str:

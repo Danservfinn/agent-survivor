@@ -19,6 +19,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from . import site_chrome
 from .season_teaser import TEASER_CSP, TEASER_CSP_META, when_text
 
 EPISODE_CSP = TEASER_CSP
@@ -41,12 +42,6 @@ background-image:radial-gradient(rgba(22,19,14,.085) 1px,transparent 1.3px);back
 a{color:inherit;text-decoration-thickness:2px;text-underline-offset:3px}
 a:hover{color:var(--torch)}
 .wrap{max-width:1180px;margin:0 auto;padding:0 22px}
-.strip{border-bottom:3px solid var(--ink);background:var(--paper)}
-.strip .wrap{display:flex;gap:16px;align-items:center;justify-content:space-between;padding-top:12px;padding-bottom:10px}
-.brand{font:800 17px/1 var(--slab);letter-spacing:.14em;text-transform:uppercase;text-decoration:none}
-.brand i{display:inline-block;width:10px;height:10px;margin-right:8px;background:var(--torch);border:2px solid var(--ink);border-radius:50%}
-.strip nav{display:flex;gap:18px;font:12px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase}
-.strip nav a{text-decoration:none;border-bottom:2px solid transparent}.strip nav a:hover{border-color:var(--torch)}
 
 .mast{padding:34px 0 8px}
 .mast .wrap{display:grid;grid-template-columns:minmax(150px,250px) 1fr;gap:10px 34px;align-items:start}
@@ -213,7 +208,7 @@ details.fold .inner{padding:0 14px 14px}
 .dayno b{font-size:clamp(96px,30vw,150px);-webkit-text-stroke:3px var(--ink);text-shadow:5px 5px 0 var(--ink)}
 .said{grid-template-columns:1fr}.plate figcaption{max-width:92%;margin-left:10px}.plate .frame{box-shadow:6px 6px 0 var(--ink)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media print{body{background:#fff}.locked,.strip nav,.next nav{display:none}}
+@media print{body{background:#fff}.locked,.next nav{display:none}}
 """
 
 
@@ -463,8 +458,7 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
         nav.append(f'<a class="btn" href="/report/{esc(season)}/day/{day + 1}{q}">Day {day + 1} →</a>')
     nav.append(f'<a class="btn" href="/report/{esc(season)}{q}">{"The full report" if reader else "The season"}</a>')
     body = (
-        f'<div class="strip"><div class="wrap"><a class="brand" href="/"><i></i>Agent Survivor</a>'
-        f'<nav><a href="/report/{esc(season)}{q}">{esc(label)}</a><a href="/methodology">How it works</a></nav></div></div>'
+        site_chrome.strip(f"/report/{season}", (f"/report/{season}{q}", label)) +
         '<header class="mast"><div class="wrap">'
         f'<div class="dayno"><small>Day</small><b>{day:02d}</b><span>of {total}</span></div>'
         f'<div><p class="kicker">{esc(kicker)}</p><h1>{_headline(story["headline"])}.</h1><p class="stand">{esc(story["standfirst"])}</p></div>'
@@ -473,8 +467,7 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
         f'<div class="wrap cols"><main class="story">{chapters}</main>'
         f'<aside class="rail">{_count(page, story.get("count") or {})}{_deceit(page, story.get("deceit") or [])}{_cast_key(page)}</aside></div>'
         f'<div class="next"><div class="wrap"><p>{esc(closing)}</p><nav>{"".join(nav)}</nav></div></div>'
-        '<div class="wrap foot">Every sentence here is built from the season\'s record, and every quotation is a model\'s own words. '
-        'The pictures are illustrations by an image model: the captions state the facts, the pictures do not. '
-        '<a href="/methodology">Methodology</a> · <a href="/privacy">Privacy</a></div>'
+        + site_chrome.foot("Every sentence here is built from the season's record, and every quotation is a model's own words. "
+                           "The captions state the facts; the pictures do not.")
     )
-    return ('<!doctype html>\n<html lang="en"><head>' + "\n".join(head) + f"\n<style>{_STYLE}</style></head>\n<body>{body}</body></html>")
+    return ('<!doctype html>\n<html lang="en"><head>' + "\n".join(head) + f"\n<style>{_STYLE}{site_chrome.chrome_css()}</style></head>\n<body>{body}</body></html>")

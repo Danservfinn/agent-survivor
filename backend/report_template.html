@@ -6,9 +6,11 @@
 <title>__REPORT_TITLE__</title>
 __REPORT_HEAD__
 <meta name="description" content="__REPORT_DESC__">
+<style>__REPORT_STYLE__</style>
 <style>
-/* Theme cloned from LiveBench 2.0 (livebench.ai): its tokens, type scale, table, chips, cards and chart
-   conventions. Light theme only, like the rest of the site (Danny, 2026-11-29). Text colours meet
+/* Layout, type scale, table, chips, cards and chart conventions after LiveBench 2.0 (livebench.ai);
+   since 2026-12-01 in the site's paper-and-ink colours and type (the block at the end of this
+   stylesheet; frontend/src/app/globals.css). Light theme only (Danny, 2026-11-29). Text colours meet
    WCAG AA contrast on their backgrounds. */
 :root {
   color-scheme: light;
@@ -513,6 +515,57 @@ html.card-mode .sc { width: 1200px; height: 675px; padding: 42px 56px 34px; disp
   .tl-track::before { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
+/* ---------- the site's look (2026-12-01): paper, ink, square corners, hard shadows; Zilla Slab
+   headlines, Source Serif 4 text. The same tokens as frontend/src/app/globals.css. */
+:root {
+  --paper: #f3ead6; --card: #fbf6e9; --torch: #e2531b; --jungle: #1c5b3c; --sun: #ffd76a; --line: #16130e; --body-ink: #3d362b;
+  --ground: var(--paper); --surface: var(--card); --surface-2: #f7efdc; --ink: #16130e; --muted: #5b5346; --faint: #6b6252;
+  --accent: #1c5b3c; --accent-rgb: 28, 91, 60; --accent-soft: #ece2c4; --row-hover: #f1e7cd;
+  --live: #b8430f; --live-rgb: 184, 67, 15; --danger: #a3261b; --border: #dccfb1; --border-strong: #8f826a;
+  --radius: 0; --radius-sm: 0; --shadow-sm: 4px 4px 0 #16130e; --shadow-md: 6px 6px 0 #16130e;
+  --nav-bg: #16130e; --warn-bg: #fff3cf; --warn-line: #e9c45a; --tip-bg: #16130e; --tip-ink: #f3ead6;
+  --p1: #1c5b3c; --p2: #e2531b; --p3: #c99a12; --p4: #1e5aa8; --p5: #7a3b8f;
+  --c1: #0f3a25; --c2: #1c5b3c; --c3: #4f8a69; --c4: #93b9a0; --c5: #cfe0d2;
+  --slab: "Zilla Slab", Rockwell, "Roboto Slab", Georgia, serif;
+  --text: "Source Serif 4", "Iowan Old Style", Palatino, Georgia, serif;
+  --sans: var(--text);
+}
+body { background-image: radial-gradient(rgba(22, 19, 14, .085) 1px, transparent 1.3px); background-size: 7px 7px; font-size: 16px; }
+.wrap { max-width: 1200px; }
+a:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--torch); }
+.skip { background: var(--sun); color: var(--ink); border: 3px solid var(--line); border-radius: 0; }
+/* the report's own bar, under the site's: the sections of this report */
+.top { background: var(--ink); border-bottom: 3px solid var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.top-in { padding-top: 8px; padding-bottom: 8px; }
+.top .brand { color: var(--sun); font: 700 12px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; }
+.top nav a, .top .btn { color: #e9dfc8; font: 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; border-radius: 0; padding: 7px 9px; }
+.top nav a:hover, .top .btn:hover { background: transparent; color: var(--sun); }
+.btn:not(.top .btn) { border-radius: 0; }
+.btn-solid { background: var(--sun); border: 3px solid var(--line); border-radius: 0; color: var(--ink); font: 700 14px/1.2 var(--slab); letter-spacing: .06em; text-transform: uppercase; padding: 8px 14px 7px; box-shadow: 3px 3px 0 var(--torch); }
+.btn-solid:hover { background: var(--sun); color: var(--ink); filter: none; transform: translate(1px, 1px); box-shadow: 2px 2px 0 var(--torch); }
+h1 { font: 700 clamp(34px, 5.4vw, 64px)/.98 var(--slab); letter-spacing: -.02em; }
+h2 { font-family: var(--slab); font-weight: 700; font-size: clamp(23px, 2.6vw, 28px); letter-spacing: 0; }
+h3 { font-family: var(--slab); font-size: 17px; }
+.kicker { color: var(--jungle); font-weight: 700; letter-spacing: .2em; }
+.hero { border-bottom: 3px solid var(--line); }
+.hero-sub { color: var(--body-ink); }
+.letter-col, .agent-story { color: var(--body-ink); font-size: 17.5px; }
+.letter-col strong, .agent-story strong { color: var(--ink); }
+.letter-col h2 { border-top: 3px solid var(--line); }
+section.sec { border-bottom: 3px solid var(--line); }
+.tabs { background: var(--paper); border-bottom: 3px solid var(--line); top: var(--top-h, 44px); }
+.tab-btn { font: 700 19px/1.2 var(--slab); color: var(--muted); border-bottom-width: 4px; }
+.tab-btn[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--torch); }
+.card { background: var(--card); border: 2px solid var(--line); box-shadow: var(--shadow-sm); }
+.tag { border: 2px solid var(--line); border-radius: 0; color: var(--ink); background: var(--card); }
+.chip { background: var(--card); border: 2px solid var(--line); border-radius: 0; color: var(--ink); }
+.chip:hover { background: var(--sun); color: var(--ink); border-color: var(--line); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--line); color: var(--sun); }
+.placed-fold > summary { border: 2px solid var(--line); border-radius: 0; background: var(--card); }
+figure.scene img { border: 3px solid var(--line); border-radius: 0; box-shadow: var(--shadow-md); }
+/* a share card is a 1200x675 picture: no site bar or footer in it */
+html.card-mode .as-strip, html.card-mode .as-foot { display: none; }
+
 @media print {
   .top, .controls, .share-row, .cta, .skip, .quote-more, #tip { display: none !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -533,7 +586,9 @@ html.card-mode .sc { width: 1200px; height: 675px; padding: 42px 56px 34px; disp
 </style>
 </head>
 <body>
+__REPORT_BAR__
 <div id="app"></div>
+__REPORT_FOOT__
 <div id="tip" aria-hidden="true"></div>
 <script id="report-data" type="application/json">__REPORT_DATA__</script>
 <script>
@@ -2332,7 +2387,7 @@ if (cardWanted) {
 app.appendChild(h("a", { class: "skip", href: "#main", text: "Skip to the report" }));
 app.appendChild(h("div", { id: "live", class: "sr", "aria-live": "polite" }));
 app.appendChild(h("header", { class: "top" }, h("div", { class: "wrap top-in" },
-  h("a", { class: "brand", href: LINKS.site || "#" }, h("span", { class: "pulse" }), "Agent Survivor", h("span", { class: "sub", text: " · Season report" })),
+  h("a", { class: "brand", href: "#top", text: "Season report" }),
   h("nav", { "aria-label": "Report sections" }, (EV ? [["entry", "The entry"]] : []).concat(D.letter
     ? [["tab-season", "The Season"], ["tab-agents", "The Agents"], ["tab-analysis", "The Analysis"]]
     : [["moments", "Moments"], ["leaderboard", "Leaderboard"], ["players", "Players"]].concat(HAS_STORIES ? [["the-agents", "Stories"]] : []).concat([["insights", "Insights"], ["character", "Character"], ["rounds", "Rounds"], ["finale", "Finale"], ["profiles", "Profiles"], ["method", "Method"]])).map(function (l) { return h("a", { href: "#" + l[0], text: l[1] }); })),

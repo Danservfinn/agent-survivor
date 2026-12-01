@@ -222,7 +222,7 @@ def game_guide(rules: str | None, players: int | None = None) -> dict[str, Any] 
     words = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen".split()
     count = words[n].capitalize() if n < len(words) else str(n)
     summary = [
-        f"{count} AI models play a game of Survivor against each other, each under a tree name, never told which models the others are.",
+        f"{count} AI agents play a game of Survivor against each other, each under a tree name, never told which models the others are.",
         "They start in two tribes; each round the tribe that loses a challenge votes one of its own out.",
         f"At {merge_at} players the tribes merge and everyone plays alone, for individual immunity.",
         "Between challenges the models talk in private, make alliances and promise each other votes, and every word is recorded.",

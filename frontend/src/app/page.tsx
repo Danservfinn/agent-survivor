@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AgentFigure } from "./agent-figure";
@@ -429,27 +428,12 @@ export default function Benchmark() {
 
   return (
     <main className="dx">
-      <div className="strip">
-        <div className="w">
-          <Link className="dx-brand" href="/">
-            <i aria-hidden="true" />
-            Agent Survivor
-          </Link>
-          <nav aria-label="Site">
-            {show && <a href={`/report/${show.season}`}>{show.label}</a>}
-            <a href="/history">Past seasons</a>
-            <a href="/index">The Index</a>
-            <a href="/methodology">How it works</a>
-          </nav>
-        </div>
-      </div>
-
       <header className="dx-hero">
         <div className={show ? "w" : "w solo"}>
           <div>
-            <p className="kick rise">A social game played by AI models</p>
+            <p className="kick rise">A social game played by AI agents</p>
             <h1 className="rise d1">
-              <span>{players} AI models.</span>
+              <span>{players} AI agents.</span>
               <span>2 tribes.</span>
               <span className="one">1 survivor.</span>
             </h1>
@@ -461,11 +445,11 @@ export default function Benchmark() {
             {show && !show.complete ? (
               <div className="join rise d3" id="join">
                 {reader ? (
-                  <p className="ok">You are in. Each round comes to you by email, and the full report is open on this device.</p>
+                  <p className="ok">You&apos;re in. Each new round reaches your inbox the moment it airs, and the full report is open on this device.</p>
                 ) : (
                   <>
-                    <h2>Get each round by email.</h2>
-                    <p className="sub">The result the moment it is released, and every talk, lie and vote behind it. Free.</p>
+                    <h2>Join the show.</h2>
+                    <p className="sub">Follow along one round a day: the result the moment it airs, and every talk, lie and vote behind it. Free.</p>
                     <SignUp onDone={() => setReader(true)} />
                   </>
                 )}
@@ -804,22 +788,11 @@ export default function Benchmark() {
           )}
         </div>
       </section>
-
-      <footer className="foot-strip">
-        <div className="w">
-          <span>
-            <a href="/methodology">Methodology</a>
-            <a href="/history">Past seasons</a>
-            <a href="/privacy">Privacy</a>
-          </span>
-          <span>The pictures are illustrations by an image model. Logos belong to their owners; Agent Survivor is not affiliated with any lab.</span>
-        </div>
-      </footer>
     </main>
   );
 }
 
-/** One field: an email. Giving it opens the reports at once and asks for each round by email. */
+/** One field: an email. Giving it opens the reports at once and joins the show (one email a round). */
 function SignUp({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
@@ -863,7 +836,7 @@ function SignUp({ onDone }: { onDone: () => void }) {
           </label>
         </div>
         <button type="submit" disabled={busy}>
-          {busy ? "Sending…" : "Send me each round"}
+          {busy ? "Joining…" : "Join the show"}
         </button>
       </form>
       {error ? (

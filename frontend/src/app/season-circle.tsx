@@ -138,7 +138,7 @@ export function SeasonCircle({
     return list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
   };
   let caption: React.ReactNode;
-  if (step === 0) caption = <>Round 1 begins. {players.length} AI models, each under a secret tree name.</>;
+  if (step === 0) caption = <>Round 1 begins. {players.length} AI agents, each under a secret tree name.</>;
   else if (justOut) {
     const p = byId[justOut];
     caption = (
