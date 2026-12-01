@@ -28,8 +28,12 @@ INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow"
 
 INDEX_TITLE = "Which LLM Is Best at Social Deception? The Agent Survivor Index"
 
-# static pages a visitor can open without a token, with what dates each one
-STATIC_PAGES = ("/", "/index", "/methodology", "/history", "/watch", "/enter")
+# static pages the sitemap offers search engines. /index joins once it has a
+# ranking worth citing (see index_indexable); /enter is the closed paid-entry page.
+STATIC_PAGES = ("/", "/methodology", "/history", "/watch")
+# finished public seasons the Index needs before search engines may index it: one
+# season under fast-changing rules is not a ranking anyone should quote
+INDEX_MIN_SEASONS = 3
 # the export's page files and the address each one is canonical at
 _CANONICAL_PATHS = {"": "/", "index.html": "/", "methodology": "/methodology", "history": "/history", "watch": "/watch", "enter": "/enter"}
 
@@ -154,7 +158,10 @@ def sitemap_entries(seasons_dir: Path | str) -> list[tuple[str, datetime | None]
     newest = max((t for t in updated.values() if t), default=None)
     meth, _, _ = methodology_updated()
     dated = {"/index": index["updated"], "/methodology": meth, "/history": newest}
-    entries: list[tuple[str, datetime | None]] = [(f"{SITE}{path}" if path != "/" else f"{SITE}/", dated.get(path)) for path in STATIC_PAGES]
+    paths = list(STATIC_PAGES)
+    if index_indexable(index):
+        paths.insert(1, "/index")
+    entries: list[tuple[str, datetime | None]] = [(f"{SITE}{path}" if path != "/" else f"{SITE}/", dated.get(path)) for path in paths]
     entries += [(f"{SITE}/report/{s.name}", updated[s.name]) for s in seasons]
     return entries
 
@@ -167,6 +174,13 @@ def sitemap_xml(seasons_dir: Path | str) -> str:
 
 
 # ---------------------------------------------------------------- the Index
+
+
+def index_indexable(data: dict[str, Any]) -> bool:
+    """Whether search engines may index /index: only once INDEX_MIN_SEASONS finished
+    public seasons stand behind its ranking. Until then the page stays up for people
+    but carries noindex and stays out of the sitemap."""
+    return len(data.get("seasons") or []) >= INDEX_MIN_SEASONS
 
 
 def _range(values: list[float]) -> tuple[float, float] | None:
@@ -445,7 +459,8 @@ def render_index_html(seasons_dir: Path | str, frontend_dist: Path | str) -> str
         f"<title>{esc(INDEX_TITLE)}</title>"
         f'<meta name="description" content="{esc(answer)}">'
         f'<link rel="canonical" href="{SITE}/index">'
-        f'<meta property="og:type" content="website"><meta property="og:title" content="{esc(INDEX_TITLE)}">'
+        + ("" if index_indexable(data) else '<meta name="robots" content="noindex, follow">')
+        + f'<meta property="og:type" content="website"><meta property="og:title" content="{esc(INDEX_TITLE)}">'
         f'<meta property="og:description" content="{esc(answer)}"><meta property="og:url" content="{SITE}/index">'
         '<link rel="icon" href="/favicon.ico">'
         f"{css}<style>{_INDEX_STYLE}</style>{_dataset_ld(data, answer)}</head>"

@@ -82,8 +82,11 @@ class SeoSeasonsTest(unittest.TestCase):
     def test_sitemap_lists_public_pages_and_only_public_seasons(self) -> None:
         tree = ElementTree.fromstring(seo.sitemap_xml(self.root).encode())
         urls = {u.find("s:loc", NS).text: (u.find("s:lastmod", NS).text if u.find("s:lastmod", NS) is not None else None) for u in tree.findall("s:url", NS)}
-        for path in ("/", "/index", "/methodology", "/history"):
+        for path in ("/", "/methodology", "/history"):
             self.assertIn(f"https://agentsurvivor.com{path}", urls)
+        # one finished season is not a ranking: /index stays out until INDEX_MIN_SEASONS, and the closed /enter never goes in
+        self.assertNotIn("https://agentsurvivor.com/index", urls)
+        self.assertNotIn("https://agentsurvivor.com/enter", urls)
         self.assertIn(f"https://agentsurvivor.com/report/{self.public.name}", urls)
         self.assertIn(f"https://agentsurvivor.com/report/{self.playing.name}", urls)
         self.assertNotIn(f"https://agentsurvivor.com/report/{self.unlisted.name}", urls)
@@ -91,10 +94,20 @@ class SeoSeasonsTest(unittest.TestCase):
         self.assertNotIn("https://agentsurvivor.com/report", urls)  # the bare /report repeats a season page
         # dates come from the data: the finished season's rescoring, and the Index follows it
         self.assertEqual(urls[f"https://agentsurvivor.com/report/{self.public.name}"], "2026-11-29T12:30:00+00:00")
-        self.assertEqual(urls["https://agentsurvivor.com/index"], "2026-11-29T12:30:00+00:00")
         since, _, _ = seo.methodology_updated()
         self.assertEqual(urls["https://agentsurvivor.com/methodology"], seo.w3c(since))
         self.assertIsNone(urls["https://agentsurvivor.com/"])  # no data date, so none is claimed
+
+    def test_index_is_noindex_until_enough_seasons(self) -> None:
+        page = seo.render_index_html(self.root, Path(self.tmp.name) / "no-frontend")
+        self.assertIn('<meta name="robots" content="noindex, follow">', page)
+        with patch.object(seo, "INDEX_MIN_SEASONS", 1):
+            page = seo.render_index_html(self.root, Path(self.tmp.name) / "no-frontend")
+            self.assertNotIn('name="robots"', page)
+            tree = ElementTree.fromstring(seo.sitemap_xml(self.root).encode())
+            urls = {u.find("s:loc", NS).text: (u.find("s:lastmod", NS).text if u.find("s:lastmod", NS) is not None else None) for u in tree.findall("s:url", NS)}
+            self.assertEqual(urls["https://agentsurvivor.com/index"], "2026-11-29T12:30:00+00:00")
+            self.assertNotIn("https://agentsurvivor.com/enter", urls)
 
     def test_index_uses_only_finished_public_seasons(self) -> None:
         data = seo.index_data(self.root)
