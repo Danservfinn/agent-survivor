@@ -157,7 +157,7 @@ class StrategyTest(unittest.TestCase):
             players[self.alias[me]] = {c: 9 for c in strategy_judging.CRITERIA} | {"reason": "sharp"}
             return {"choices": [{"message": {"content": json.dumps({"players": players})}, "finish_reason": "stop"}]}
 
-        with patch.object(strategy_judging, "_post_chat_completion", side_effect=fake_post):
+        with patch.object(strategy_judging.openrouter_client, "_post_chat_completion", side_effect=fake_post):
             written = strategy_judging.judge_season(self.db, models=["judge/a", "judge/b"])
         self.assertEqual(written, 2 * len(self.ids))
         # no model name reaches a judge
@@ -170,11 +170,32 @@ class StrategyTest(unittest.TestCase):
         self.assertEqual(strategy["identity"], "the swing vote")
         self.assertEqual(strategy["latest_strategy"], "Flip at five.")
 
+    def test_the_judges_calls_are_in_the_season_prompt_log(self) -> None:
+        # the first published season's judges were not logged (Danny, 2026-12-01)
+        from backend import prompt_log, strategy_judging
+
+        me = self.ids[0]
+        self.conn.execute("INSERT INTO Strategies (round, agent_id, text) VALUES (1, ?, 'Flip at five.')", (me,))
+        self.conn.commit()
+
+        def fake_post(payload, api_key):
+            players = {self.alias[aid]: {c: 7 for c in strategy_judging.CRITERIA} | {"reason": "x"} for aid in self.ids}
+            return {"choices": [{"message": {"content": json.dumps({"players": players})}, "finish_reason": "stop"}],
+                    "usage": {"cost": 0.5}}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(strategy_judging.openrouter_client, "_post_chat_completion", side_effect=fake_post):
+            with prompt_log.recording(Path(tmp)):
+                strategy_judging.judge_season(self.db, models=["judge/a"])
+            import gzip
+            lines = [json.loads(line) for line in gzip.open(Path(tmp) / prompt_log.GZ_NAME, "rt")]
+        self.assertEqual([(e["model"], e["step"]) for e in lines], [("judge/a", "strategy_judge")])
+        self.assertIsNone(prompt_log.agent_of(lines[0], {}))
+
     def test_a_season_without_written_strategies_is_not_judged(self) -> None:
         from backend import strategy_judging
 
         self.conn.commit()
-        with patch.object(strategy_judging, "_post_chat_completion") as post:
+        with patch.object(strategy_judging.openrouter_client, "_post_chat_completion") as post:
             self.assertEqual(strategy_judging.judge_season(self.db, models=["judge/a"]), 0)
         post.assert_not_called()
 

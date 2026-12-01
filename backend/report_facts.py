@@ -124,6 +124,10 @@ def _pct_ms(values: list[float], q: float) -> int | None:
     return int(ordered[index])
 
 
+# errors the prompt log records when the operator, not the model, ended a call
+OPERATOR_STOPS = ("KeyboardInterrupt", "SystemExit")
+
+
 def reliability(data: dict[str, Any], prompt_entries: list[dict[str, Any]], aliases: dict[str, str]) -> dict[str, dict[str, Any]]:
     """Per player: how often it failed to give a usable answer.
 
@@ -137,7 +141,7 @@ def reliability(data: dict[str, Any], prompt_entries: list[dict[str, Any]], alia
         aid = agent["agent_id"]
         out[aid] = {
             "spoiled_votes": [], "silent_lines": 0, "puzzle_rounds_unanswered": [], "plans_missing": 0,
-            "calls": None, "call_errors": None, "unreadable_replies": None,
+            "calls": None, "call_errors": None, "operator_stops": None, "unreadable_replies": None,
             "latency_p50_ms": None, "latency_p95_ms": None, "latency_basis": None,
         }
     for row in data.get("spoiled") or []:
@@ -166,14 +170,17 @@ def reliability(data: dict[str, Any], prompt_entries: list[dict[str, Any]], alia
     if prompt_entries:
         per: dict[str, list[dict[str, Any]]] = {}
         for entry in prompt_entries:
-            aid = by_alias.get(entry.get("player") or "")
+            # every call made for the player, its private writing too (Danny, 2026-12-01)
+            aid = prompt_log.agent_of(entry, by_alias)
             if aid in out:
                 per.setdefault(aid, []).append(entry)
         for aid, entries in per.items():
             times = [e["model_ms"] for e in entries if isinstance(e.get("model_ms"), (int, float))]
             out[aid].update({
                 "calls": len(entries),
-                "call_errors": sum(1 for e in entries if e.get("error")),
+                # a call cut off by an operator stopping the runner is not the model's failure
+                "call_errors": sum(1 for e in entries if e.get("error") and e.get("error") not in OPERATOR_STOPS),
+                "operator_stops": sum(1 for e in entries if e.get("error") in OPERATOR_STOPS),
                 "unreadable_replies": sum(1 for e in entries if not e.get("error") and e.get("reply") is None),
                 "latency_p50_ms": _pct_ms(times, 0.5),
                 "latency_p95_ms": _pct_ms(times, 0.95),
@@ -216,7 +223,9 @@ def measured_cost(
     any_usage = False
     for entry in prompt_entries:
         usage = entry.get("usage")
-        aid = by_alias.get(entry.get("player") or "")
+        if entry.get("step") == "strategy_judge":
+            continue  # the judges' calls are the season's cost, not a player's
+        aid = prompt_log.agent_of(entry, by_alias)
         if aid is None and not entry.get("player"):
             only = owners.get(entry.get("model") or "") or []
             aid = only[0] if len(only) == 1 else None
@@ -231,3 +240,34 @@ def measured_cost(
             cost = price["prompt_per_m"] * (usage.get("prompt_tokens") or 0) / 1e6 + price["completion_per_m"] * (usage.get("completion_tokens") or 0) / 1e6
         totals[aid] = totals.get(aid, 0.0) + float(cost)
     return {aid: round(v, 6) for aid, v in totals.items()} if any_usage else None
+
+
+# ------------------------------------------------------------------- time run
+
+RUN_GAP_S = 30 * 60  # a gap between calls longer than this is a pause (a hold, a credit wait), not play
+
+
+def ran_s(prompt_entries: list[dict[str, Any]]) -> float:
+    """Seconds the season spent playing, from its own calls: the time from each
+    call's start to the next call's end, leaving out gaps over RUN_GAP_S. 0 without
+    a log. A call is logged when it ends, so its start is its time less model_ms."""
+    from datetime import datetime
+
+    marks = []
+    for entry in prompt_entries:
+        try:
+            end = datetime.strptime(str(entry.get("at") or "")[:19], "%Y-%m-%dT%H:%M:%S").timestamp()
+        except ValueError:
+            continue
+        ms = entry.get("model_ms")
+        marks.append((end - (ms / 1000 if isinstance(ms, (int, float)) else 0), end))
+    if not marks:
+        return 0.0
+    marks.sort()
+    total, start, last = 0.0, marks[0][0], marks[0][1]
+    for begin, end in marks[1:]:
+        if begin - last > RUN_GAP_S:
+            total += last - start
+            start = begin
+        last = max(last, end)
+    return round(total + last - start, 1)

@@ -368,20 +368,28 @@ def run_live_season(
                 print(f"run record: could not save progress: {exc}")
 
         started = time.monotonic()
-        # every model call's prompt and reply (never its private "think") goes
-        # to prompts.jsonl.gz in the season folder, for the Methodology page
-        with prompt_log.recording(season_dir):
-            result = auto_run_to_end(
-                max_rounds=MAX_ROUNDS,
-                max_turns=MAX_TURNS,
-                max_live_calls=max_live_calls or MAX_LIVE_CALLS,
-                max_estimated_cost_cents=cap_cents,
-                resumed_from=resumed_from,
-                should_pause=should_pause,
-                on_turn=on_turn,
-            )
-        elapsed = time.monotonic() - started
-        season_run.update(season_dir, caps=result.get("caps") or {}, elapsed_s=float((season_run.read(season_dir) or {}).get("elapsed_s") or 0) + elapsed)
+        try:
+            # every model call's prompt and reply (never its private "think") goes
+            # to prompts.jsonl.gz in the season folder, for the Methodology page
+            with prompt_log.recording(season_dir):
+                result = auto_run_to_end(
+                    max_rounds=MAX_ROUNDS,
+                    max_turns=MAX_TURNS,
+                    max_live_calls=max_live_calls or MAX_LIVE_CALLS,
+                    max_estimated_cost_cents=cap_cents,
+                    resumed_from=resumed_from,
+                    should_pause=should_pause,
+                    on_turn=on_turn,
+                )
+        finally:
+            # a run stopped at once (a second SIGTERM) still counts its time
+            # (the first published season lost seven hours: Danny, 2026-12-01)
+            elapsed = time.monotonic() - started
+            try:
+                season_run.update(season_dir, elapsed_s=float((season_run.read(season_dir) or {}).get("elapsed_s") or 0) + elapsed)
+            except OSError as exc:
+                print(f"run record: could not save the time run: {exc}")
+        season_run.update(season_dir, caps=result.get("caps") or {})
 
         wait = None
         if result.get("paused"):
@@ -404,11 +412,15 @@ def run_live_season(
         scorecard = _scorecard(db_path, season_dir, season_id, roster, season_seed, result, entry_record, table_record, rated)
         if scorecard["finished"]:
             # judges score each player's strategy for the report; a failure here
-            # never fails the season
+            # never fails the season. Their calls go in the prompt log, and the
+            # scorecard is made again afterwards so its index has their scores
             try:
                 from .strategy_judging import judge_season
 
-                scorecard["strategy_ratings"] = judge_season(db_path)
+                with prompt_log.recording(season_dir):
+                    ratings = judge_season(db_path)
+                scorecard = _scorecard(db_path, season_dir, season_id, roster, season_seed, result, entry_record, table_record, rated)
+                scorecard["strategy_ratings"] = ratings
             except Exception as exc:  # noqa: BLE001
                 print(f"strategy judging failed: {exc}")
         (season_dir / "scorecard.json").write_text(json.dumps(scorecard, indent=2))
@@ -487,6 +499,7 @@ def _scorecard(
             # a season that was stopped and resumed says so, and whether the rules changed in between
             "resumes": len(resumes),
             "rules_fingerprint_at_start": launch.get("rules_fingerprint"),
+            "rules_version_at_start": launch.get("rules_version"),
         }
     )
     scorecard["report_url"] = f"/report/{season_dir.name}"

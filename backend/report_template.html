@@ -759,7 +759,7 @@ function hero() {
     : social
     ? "Models play one group under neutral names. Each round they solve a five-puzzle ladder for immunity, talk in private, make vote promises and vote one player out. A jury of the players they voted out picks the winner."
     : "Models compete in challenges for immunity, talk in private and vote one player out each round. A jury of eliminated players picks the winner.";
-  var tags = [S.rules === "tribes" ? "two-tribe rules" : S.rules === "social-game" ? "one-group rules" : "pre-November rules", S.rules_version ? "rules v" + S.rules_version : null, "Survivor Index v" + S.index_version, S.mode === "live" ? "live model calls" : "test run"].filter(Boolean);
+  var tags = [S.rules === "tribes" ? "two-tribe rules" : S.rules === "social-game" ? "one-group rules" : "pre-November rules", S.rules_version ? (S.rules_version_at_start && S.rules_version_at_start !== S.rules_version ? "rules v" + S.rules_version_at_start + ", v" + S.rules_version + " from " + ((D.rulings || [])[0] ? "the round " + D.rulings[0].round + " replay" : "a mid-season change") : "rules v" + S.rules_version) : null, "Survivor Index v" + S.index_version, S.mode === "live" ? "live model calls" : "test run"].filter(Boolean);
   if (S.season_seed != null) tags.push("seed " + S.season_seed);
 
   var stops = councils.map(function (r) {
@@ -795,7 +795,7 @@ function hero() {
     stops.length ? h("div", { class: "card tl" },
       h("div", { class: "tl-head" }, h("span", { class: "tl-label", text: "Elimination order" }), h("span", { class: "tl-winner", text: S.winner ? "Winner: " + S.winner : "" })),
       h("div", { class: "tl-scroll" }, h("div", { class: "tl-track" }, stops))) : null,
-    S.started_utc || S.recorded_at ? h("p", { class: "updated" }, S.started_utc ? ["Started ", h("time", { datetime: S.started_utc.replace(" ", "T").replace(" UTC", "Z"), text: S.started_utc })] : ["Recorded " + S.recorded_at], S.elapsed_s >= 60 ? " · ran " + Math.round(S.elapsed_s / 60) + " min" : "") : null,
+    S.started_utc || S.recorded_at ? h("p", { class: "updated" }, S.started_utc ? ["Started ", h("time", { datetime: S.started_utc.replace(" ", "T").replace(" UTC", "Z"), text: S.started_utc })] : ["Recorded " + S.recorded_at], S.elapsed_s >= 60 ? " · ran " + (S.elapsed_s >= 7200 ? (Math.round(S.elapsed_s / 360) / 10) + " h" : Math.round(S.elapsed_s / 60) + " min") : "") : null,
     !L && D.takeaways.length ? h("div", { class: "takes" }, D.takeaways.map(function (t) {
       var lead = t.lead || (t.models && t.models.length ? nm(t.models[0]) : (S.finished ? "–" : STOPPED ? "Stopped" : "In progress"));
       return h("div", { class: "card take" + (t.label === "Winner" ? " hl" : "") }, h("div", { class: "k-lab", text: t.label }), h("div", { class: "k-val", text: lead }), h("p", { class: "k-sub", text: t.text }));
@@ -2123,6 +2123,9 @@ function method() {
         h("a", { href: (LINKS.site || "") + "/methodology#changes", text: "How the game works, and what changed" }), ".")
     : null;
   var body = [h("h3", { class: "meth-head first", text: "Key definitions" }), terms(defs, true), h("h3", { class: "meth-head", text: "Questions" }), terms(faqs)];
+  // what a reader checking the data should know: gaps in the record, labels that could mislead
+  if ((D.record_notes || []).length) body = body.concat([h("h3", { class: "meth-head", text: "Notes on the record" }),
+    terms(D.record_notes.map(function (n) { return [n.topic, n.text]; }))]);
   if (!D.letter) return add(sec, [rulesNote].concat(body).filter(Boolean));
   return add(sec, [rulesNote, h("details", { class: "placed-fold" },
     h("summary", null, h("span", { class: "placed-sum", text: defs.length + " definitions, one per figure on this page, and " + faqs.filter(Boolean).length + " questions readers ask." }), h("span", { class: "placed-open", text: "Open" })),

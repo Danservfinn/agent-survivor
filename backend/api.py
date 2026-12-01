@@ -1481,6 +1481,10 @@ SEASON_DATA_FILES = {
     "report.json": ("report.json", "application/json"),
     "prompts.jsonl.gz": ("prompts.jsonl.gz", "application/gzip"),
     "season.db": ("season.db", "application/vnd.sqlite3"),
+    # the strategy judges' prompts, rebuilt for a season whose judge calls were not logged
+    "judge-prompts.json": ("judge-prompts.json", "application/json"),
+    # which model and provider OpenRouter says served each call
+    "served-models.json": ("served-models.json", "application/json"),
     # a paid entry's own prompts and replies, cut from the season's prompt log
     "entry-calls.jsonl.gz": ("entry-calls.jsonl.gz", "application/gzip"),
 }

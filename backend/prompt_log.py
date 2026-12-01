@@ -21,6 +21,7 @@ database, so the game itself is unchanged by recording.
 
 from __future__ import annotations
 
+import contextvars
 import gzip
 import json
 import os
@@ -50,6 +51,37 @@ def redact_playbooks(text: str) -> str:
     """Replace every owner's playbook with its fingerprint: prompts.jsonl.gz is public, playbooks are not."""
     return _playbook_pattern().sub(lambda m: f"[private playbook, sha256 {m.group('sha')}]", text)
 _STEP = re.compile(r"^This step: (.+)$", re.M)
+# private-writing calls (notebook, profiles, plans) name their player in a block, not a line
+_PLAYER_BLOCK = re.compile(r'Player:\n\{\n\s*"agent_id": "([^"]+)"')
+# a step name for calls whose prompt has no "This step:" line (the strategy judges)
+_STEP_LABEL: "contextvars.ContextVar[str | None]" = contextvars.ContextVar("prompt_log_step", default=None)
+
+
+@contextmanager
+def labelled(step: str) -> Iterator[None]:
+    """Calls made inside the block are logged with this step name when their prompt names none."""
+    token = _STEP_LABEL.set(step)
+    try:
+        yield
+    finally:
+        _STEP_LABEL.reset(token)
+
+
+def agent_of(entry: dict[str, Any], by_alias: dict[str, str]) -> str | None:
+    """The agent id a logged call was made for: by the player name it was logged
+    under, else by the Player block in its prompt. None for the host and judges."""
+    aid = by_alias.get(entry.get("player") or "")
+    if aid:
+        return aid
+    if entry.get("step") == "strategy_judge":
+        return None
+    for message in entry.get("messages") or []:
+        content = message.get("content")
+        if message.get("role") == "user" and isinstance(content, str):
+            found = _PLAYER_BLOCK.search(content)
+            if found:
+                return found.group(1)
+    return None
 _PLAYER = re.compile(r"\bYou are ([A-Z][a-z]+)(?:, a (?:player|juror)\b|\. You have just been voted out)")
 _SECRET_ENV = ("OPENROUTER_API_KEY", "ZAI_API_KEY", "GLM_API_KEY")
 # key-shaped strings, whatever their source
@@ -101,7 +133,7 @@ def _labels(messages: list[dict[str, Any]]) -> dict[str, str | None]:
     text = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "user")
     step = _STEP.search(text)
     player = _PLAYER.search(text)
-    return {"step": step.group(1).strip() if step else None, "player": player.group(1) if player else None}
+    return {"step": step.group(1).strip() if step else _STEP_LABEL.get(), "player": player.group(1) if player else None}
 
 
 def _entry(payload: dict[str, Any], response: dict[str, Any] | None, error: BaseException | None) -> dict[str, Any]:

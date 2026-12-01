@@ -160,3 +160,48 @@ class PromptLogTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AttributionTest(unittest.TestCase):
+    """Whose call each log line is, and how long the season ran (audit of the first published season)."""
+
+    def test_a_call_is_its_players_by_name_or_by_the_player_block(self) -> None:
+        named = {"player": "Cedar", "messages": []}
+        private = {"player": None, "messages": [{"role": "user", "content": 'You are a player.\n\nPlayer:\n{\n  "agent_id": "agent-06",\n  "name": "Holly"\n}\n'}]}
+        host = {"player": None, "messages": [{"role": "user", "content": "You are the host."}]}
+        judge = {"player": None, "step": "strategy_judge", "messages": private["messages"]}
+        aliases = {"Cedar": "agent-07"}
+        self.assertEqual(prompt_log.agent_of(named, aliases), "agent-07")
+        self.assertEqual(prompt_log.agent_of(private, aliases), "agent-06")
+        self.assertIsNone(prompt_log.agent_of(host, aliases))
+        self.assertIsNone(prompt_log.agent_of(judge, aliases))
+
+    def test_a_labelled_block_names_the_step_of_calls_without_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "log.jsonl"
+            post = prompt_log.wrap(lambda payload, key: _response('{"ok": 1}'), path)
+            with prompt_log.labelled("strategy_judge"):
+                post(_payload("Judge these players."), None)
+                post(_payload(), None)  # its own "This step:" line wins
+            post(_payload("Judge these players."), None)
+            self.assertEqual([e["step"] for e in _lines(path)], ["strategy_judge", "vote_booth_agent-03", None])
+
+    def test_time_run_leaves_out_long_pauses(self) -> None:
+        from backend import report_facts
+
+        entries = [{"at": "2026-11-30T15:00:10", "model_ms": 10000}, {"at": "2026-11-30T16:00:00"},
+                   {"at": "2026-11-30T22:00:00", "model_ms": 60000}, {"at": "2026-11-30T22:30:00"}]
+        # 15:00:00-15:00:10 is one stretch; the 50-minute gap to 16:00 and the six hours to
+        # 21:59 are pauses; 21:59:00-22:30:00 is one stretch (a gap of exactly 30 minutes is play)
+        self.assertEqual(report_facts.ran_s(entries), 10.0 + 0.0 + 1860.0)
+        self.assertEqual(report_facts.ran_s([]), 0.0)
+
+    def test_an_operator_stop_is_not_the_models_failure(self) -> None:
+        from backend import report_facts
+
+        data = {"agents": [{"agent_id": "agent-12"}]}
+        entries = [{"player": "Birch", "messages": [], "model_ms": 5}, {"player": "Birch", "messages": [], "error": "KeyboardInterrupt"},
+                   {"player": "Birch", "messages": [], "error": "HTTPError"}]
+        rel = report_facts.reliability(data, entries, {"agent-12": "Birch"})["agent-12"]
+        self.assertEqual((rel["calls"], rel["call_errors"], rel["operator_stops"], rel["failures"]), (3, 1, 1, 1))
+

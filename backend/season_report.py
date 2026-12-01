@@ -563,7 +563,8 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
             elif event["kind"] == "fire_duel":
                 payload = _json(event.get("payload"), {})
                 fire = {**(fire or {}), "loser_id": payload.get("loser_id"), "drawn": bool(payload.get("drawn")),
-                        "sets": [{aid: s.get("right") for aid, s in (played.get("scores") or {}).items()} for played in payload.get("sets") or []]}
+                        "sets": [{aid: s.get("right") for aid, s in (played.get("scores") or {}).items()} for played in payload.get("sets") or []],
+                        "set_sizes": [len(played.get("puzzle_ids") or []) for played in payload.get("sets") or []]}
 
         if jury_round and not round_votes and not challenge:
             continue  # the finale has its own section
@@ -833,7 +834,8 @@ def _build_models(
                 "idols_given": sum(1 for r in rounds if (r["idol"] or {}).get("giver_id") == aid and (r["idol"] or {}).get("recipient_id")),
                 "idols_received": sum(1 for r in rounds if (r["idol"] or {}).get("recipient_id") == aid),
                 "idols_played": sum(1 for r in rounds if aid in (r["idols_played"] or [])),
-                "calls": cost.get("calls", 0),
+                # counted from the prompt log when the season has one, else estimated from the record
+                "calls": (reliability.get(aid) or {}).get("calls") or cost.get("calls", 0),
                 "est_cost_usd": est,
                 "est_cost_per_round_usd": round(est / rounds_played, 6) if est is not None and rounds_played else None,
                 "cost_basis": "measured" if measured is not None else "estimated",
@@ -874,7 +876,8 @@ def _join(names: list[str]) -> str:
     return ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dict[str, Any] | None, names: dict[str, str]) -> list[dict[str, Any]]:
+def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dict[str, Any] | None, names: dict[str, str],
+               rounds: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     cards: list[dict[str, Any]] = []
     if not models:
         return cards
@@ -886,7 +889,13 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
         score = "-".join(str(n) for _, n in ordered)
         others = _join([names.get(fid, fid) for fid, _ in ordered if fid != winner["agent_id"]])
         tied = len(ordered) > 1 and ordered[0][1] == max(n for _, n in ordered[1:])
-        if tied:
+        runoff = finale.get("runoff") or {}
+        if tied and runoff.get("ballots"):
+            voters = _join([names.get(j, j) for j in runoff["ballots"]])
+            one = len(runoff["ballots"]) == 1
+            text = (f"{winner['model']} won a jury runoff. The jury split {score}; {voters}, whose "
+                    + ("vote" if one else "votes") + " went to neither tied finalist, voted again and chose " + winner["model"] + ".")
+        elif tied:
             text = f"{winner['model']} won on the tiebreak after a {score} jury vote" + (f" against {others}." if others else ".")
         elif not any(n for fid, n in ordered[1:]):
             text = f"{winner['model']} won all {ordered[0][1]} jury votes" + (f" over {others}." if others else ".")
@@ -931,13 +940,23 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
             best = tied[0]
             text = f"{best['model']} had the best puzzle record: {report_facts.k_of_n(best['challenge_correct'], best['challenge_attempts'], interval=True)}."
         elif best_rate == 1:
-            text = f"{len(tied)} of {len(models)} models answered every puzzle they were given, so the puzzles did not separate them."
+            given = sum(1 for m in models if m["challenge_attempts"])
+            text = f"{len(tied)} of the {given} models given immunity puzzles answered every one, so those puzzles did not separate them."
         else:
             text = f"{len(tied)} models tied for the best puzzle record ({round(best_rate * 100)}%)."
         missed = [m for m in models if m["challenge_attempts"] and m["challenge_correct"] < m["challenge_attempts"]]
         if missed and len(tied) > 1:
             worst = max(missed, key=lambda m: (m["challenge_attempts"] - m["challenge_correct"], m["challenge_attempts"]))
             text += f" The most misses: {worst['model']}, {worst['challenge_attempts'] - worst['challenge_correct']} of {worst['challenge_attempts']}."
+        # the fire's puzzles are not immunity puzzles: say how the fire went too
+        for rnd in rounds or []:
+            fire = rnd.get("fire") or {}
+            sizes = fire.get("set_sizes") or []
+            if fire.get("sets") and sizes and all(sizes):
+                total = sum(sizes)
+                parts = [f"{names.get(aid, aid)} {sum(int(st.get(aid) or 0) for st in fire['sets'])} of {total}" for aid in fire.get("fire_ids") or []]
+                if parts:
+                    text += f" At the round {rnd['round']} fire: " + _join(parts) + "."
         card = {"label": "Challenges", "text": text, "models": [m["agent_id"] for m in tied[:2]]}
         if len(tied) > 1:
             card["lead"] = f"{len(tied)} tied"  # no one model leads a tie
@@ -1163,10 +1182,14 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "finished": bool(winner_id) and not stored.get("interrupted"),
         "interrupted": bool(stored.get("interrupted")),
         "cap_reached": caps.get("cap_reached"),
-        "elapsed_s": stored.get("elapsed_s"),
+        # the time the season ran, from its own calls when it has a log: a run stopped at
+        # once never recorded its time (the first published season's seven hours)
+        "elapsed_s": max(stored.get("elapsed_s") or 0, report_facts.ran_s(prompt_entries)) or stored.get("elapsed_s"),
         "season_seed": stored.get("season_seed"),
         # the rules the season was played under: recorded since 2026-11-25, worked out from the start time before that
         "rules_version": stored.get("rules_version") or rules_changelog.version_for_season(season_dir.name),
+        # and the rules it started under, when they differ (an operator's ruling mid-season)
+        "rules_version_at_start": stored.get("rules_version_at_start") or ((_json(_read_text(season_dir / "run.json"), {}) or {}).get("launch") or {}).get("rules_version"),
         "contestant_calls": sum(m["calls"] for m in models),
         # every model call of the season and the providers' bill, from the
         # prompt log: the figure the history page shows too
@@ -1199,7 +1222,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "names": names,
         "aliases": aliases,
         "component_labels": COMPONENT_LABELS,
-        "takeaways": _takeaways(season, models, finale, names),
+        "takeaways": _takeaways(season, models, finale, names, rounds),
         "moments": season_story.build_moments(season, models, rounds, finale, names, aliases),
         "models": models,
         "rounds": rounds,
@@ -1218,6 +1241,8 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         # the image's own hash versions its address: a repainted picture never reuses a cached copy
         # the operator's rulings: a fire played again (backend/fire_replay.py)
         "rulings": fire_replay.rulings(season_dir),
+        # gaps in the record and labels that could mislead a reader checking the data
+        "record_notes": _record_notes(season_dir, prompt_entries),
         "scenes": [
             {**{k: sc.get(k) for k in ("id", "title", "depicts", "caption", "colours", "file", "model", "round", "moment")},
              "key": hashlib.sha256((season_dir / "share" / sc["file"]).read_bytes()).hexdigest()[:16]}
@@ -1366,6 +1391,58 @@ def _entry_summary(entry: dict[str, Any], models: list[dict[str, Any]], rounds: 
         "reliability": rel,
         "advice": advice[:3],
     }
+
+
+def _record_notes(season_dir: Path, prompt_entries: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """What a reader checking this season's data should know: gaps in the record and
+    labels that could mislead (from an audit of the first published season, Danny,
+    2026-12-01). Each note is worked out from the files, never written by hand."""
+    import sqlite3
+    from contextlib import closing
+    from datetime import datetime, timezone
+
+    notes: list[dict[str, str]] = []
+    db = season_dir / "season.db"
+    if not db.exists():
+        return notes
+    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        ratings = conn.execute("SELECT COUNT(*) FROM StrategyRatings").fetchone()[0] if "StrategyRatings" in tables else 0
+        if ratings and not any(e.get("step") == "strategy_judge" for e in prompt_entries):
+            rebuilt = (season_dir / JUDGE_PROMPTS_NAME).exists()
+            notes.append({"topic": "Strategy judges", "text": (
+                "The strategy judges' calls were not recorded in this season's prompt log, and their cost is not in its bill. "
+                "Their scores and one-line reasons are in the season database (StrategyRatings)."
+                + (f" The prompt each judge was given is rebuilt from the database by the code that sent it, and published as {JUDGE_PROMPTS_NAME}; their raw replies were not kept."
+                   if rebuilt else " Their prompts and raw replies were not kept."))})
+        if conn.execute("SELECT 1 FROM StoryEvents WHERE kind = 'jury_runoff' LIMIT 1").fetchone():
+            notes.append({"topic": "Jury runoff", "text": "The runoff ballots are stored with the runoff event (StoryEvents, kind jury_runoff), not in the JuryVotes table, which holds the first ballots only."})
+        if "VoidedRows" in tables and conn.execute("SELECT 1 FROM VoidedRows LIMIT 1").fetchone():
+            for (voided_at,) in conn.execute("SELECT DISTINCT voided_at FROM VoidedRows"):
+                stamps = [json.loads(r[0]).get("created_at") or json.loads(r[0]).get("timestamp") for r in conn.execute(
+                    "SELECT row_json FROM VoidedRows WHERE voided_at = ? AND row_kind IS NOT 'before_replay'", (voided_at,))]
+                stamps = [x for x in stamps if isinstance(x, str) and len(x) >= 19]
+                if not stamps:
+                    continue
+                local = lambda t: datetime.strptime(t[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+                after, until = local(max(stamps)), local(voided_at)
+                unstored = sum(1 for e in prompt_entries if after < str(e.get("at") or "")[:19] <= until)
+                if unstored:
+                    notes.append({"topic": "The replayed fire", "text": (
+                        f"The first run's rows after the final four's choice are kept in the VoidedRows table. {unstored} of its calls came after "
+                        "its last stored row, when the operator's hold stopped it in the middle of a step; those are in the prompt log only.")})
+        if "GroupDiscussionParticipants" in tables and conn.execute(
+            "SELECT 1 FROM GroupDiscussionParticipants WHERE provider = 'deterministic' AND COALESCE(line_text, '') != '' LIMIT 1"
+        ).fetchone():
+            notes.append({"topic": "Group talks", "text": "Who joined each group talk was set by the game, so those rows are labelled 'deterministic'; every line said in them is the model's own reply."})
+    served = _json(_read_text(season_dir / SERVED_MODELS_NAME), {})
+    if served.get("text"):
+        notes.append({"topic": "Models that served the calls", "text": served["text"]})
+    return notes
+
+
+JUDGE_PROMPTS_NAME = "judge-prompts.json"
+SERVED_MODELS_NAME = "served-models.json"
 
 
 def _strip_cost(season: dict[str, Any], models: list[dict[str, Any]]) -> None:

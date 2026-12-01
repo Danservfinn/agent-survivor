@@ -26,7 +26,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from .openrouter_client import _message_content, _parse_json_content, _post_chat_completion
+from . import openrouter_client, prompt_log
+from .openrouter_client import _message_content, _parse_json_content
 
 DEFAULT_JUDGES = ("anthropic/claude-opus-5.5", "openai/gpt-6.2-sol-pro")
 CRITERIA = {
@@ -44,6 +45,11 @@ RUBRIC = (
     "that. Ignore writing style and length; a short plan can be the sharpest.\n\nCriteria:\n"
     + "\n".join(f"- {name}: {description}" for name, description in CRITERIA.items())
 )
+
+
+JUDGE_SYSTEM = "You are a careful, impartial judge. Return only valid JSON."
+JUDGE_TEMPERATURE = 0.2
+JUDGE_MAX_TOKENS = 4000
 
 
 def judges() -> list[str]:
@@ -108,13 +114,17 @@ def _ask_judge(model: str, dossiers: dict[str, Any], order: list[dict[str, Any]]
     payload = {
         "model": model,
         "messages": [
-            {"role": "system", "content": "You are a careful, impartial judge. Return only valid JSON."},
+            {"role": "system", "content": JUDGE_SYSTEM},
             {"role": "user", "content": prompt},
         ],
-        "temperature": 0.2,
-        "max_tokens": 4000,
+        "temperature": JUDGE_TEMPERATURE,
+        "max_tokens": JUDGE_MAX_TOKENS,
     }
-    return _parse_json_content(_message_content(_post_chat_completion(payload, os.environ.get("OPENROUTER_API_KEY"))))
+    # through the module, so a season's prompt log records the judges' calls too
+    # (the first published season's were not: Danny, 2026-12-01)
+    with prompt_log.labelled("strategy_judge"):
+        reply = openrouter_client._post_chat_completion(payload, os.environ.get("OPENROUTER_API_KEY"))
+    return _parse_json_content(_message_content(reply))
 
 
 def judge_season(db: Path | str, *, models: list[str] | None = None) -> int:
