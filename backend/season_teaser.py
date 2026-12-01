@@ -2,7 +2,7 @@
 before giving one.
 
 Plain server-rendered HTML with no script, so search and answer engines read
-it too. It shows the cast, which day the season is on, each released day's
+it too. It shows the roster, which day the season is on, each released day's
 headline (who went home and the vote) and the day's card, and a one-field
 form. The words behind the result (talks, vote reasons, private plans, the
 charts) are on the report, which needs the email.
@@ -105,7 +105,7 @@ def _cast(facts: dict[str, Any], report: dict[str, Any] | None) -> str:
     return '<ul class="cast">' + "".join(items) + "</ul>" if items else ""
 
 
-def _form(season: str, next_path: str, button: str = "Join the show") -> str:
+def _form(season: str, next_path: str, button: str) -> str:
     return (
         '<form method="post" action="/api/subscribe">'
         '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
@@ -176,9 +176,10 @@ def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, d
     if notice:
         body.append(f'<p class="notice" role="alert">{esc(notice)}</p>')
     if not facts.get("complete"):
-        body.append('<section class="card join"><h2>Join the show</h2>'
-                    "<p>Follow along one round a day. You get each result the moment it airs, and the full report: every talk, every vote's reason and what each model said in private.</p>"
-                    + _form(season, f"/report/{season}") + "</section>")
+        # the call to action is "Follow <season>", never a show (Danny, 2026-12-01: "the call to action should be 'follow season 1'")
+        body.append(f'<section class="card join"><h2>Follow {esc(label)}</h2>'
+                    "<p>One round a day. You get each result the moment it airs, and the full report: every talk, every vote's reason and what each model said in private.</p>"
+                    + _form(season, f"/report/{season}", f"Follow {label}") + "</section>")
     else:
         body.append('<section class="card join"><h2>Read the whole season</h2>'
                     "<p>The full report has every talk, every vote's reason and what each model said in private. Give your email to read it and to hear when the next season starts.</p>"
@@ -194,7 +195,7 @@ def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, d
             body.append(f'<figure><img src="/report/{esc(season)}/share/day-{shown["day"]:02d}.png{esc(share_version)}" width="1200" height="675" alt="{esc(heading)}"></figure>')
     cast = _cast(facts, report)
     if cast:
-        body.append("<h2>The cast</h2>" + cast)
+        body.append("<h2>The roster</h2>" + cast)
     here = f"/report/{season}"
     return ('<!doctype html>\n<html lang="en"><head>' + "\n".join(head) + f"\n<style>{site_chrome.style()}{_STYLE}</style></head>\n<body>"
             + site_chrome.strip(here, (here, label)) + "<main>" + "\n".join(body) + "</main>" + site_chrome.foot() + "</body></html>")

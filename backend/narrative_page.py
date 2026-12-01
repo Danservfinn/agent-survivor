@@ -157,7 +157,7 @@ _FOOT = ("Every sentence here is built from the season's record, and every quota
          "The captions state the facts; the pictures do not.")
 
 
-def _join(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, back: str, notice: str | None) -> str:
+def _join(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, back: str, notice: str | None, label: str) -> str:
     """In place of a day's closed chapters, for a visitor who has given no email: what they hold, and the form."""
     items = "".join(f"<li><b>{first + i:02d}</b>{esc(c['title'])}</li>" for i, c in enumerate(closed))
     warn = f'<p class="notice" role="alert">{esc(notice)}</p>' if notice else ""
@@ -171,7 +171,7 @@ def _join(story: dict[str, Any], closed: list[dict[str, Any]], season: str, firs
         '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
         '<div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
         f'<input type="hidden" name="next" value="{esc(back)}"><input type="hidden" name="source" value="{esc(f"season/{season}/{story["day"]}")}">'
-        '<button type="submit">Open the whole season</button></form>'
+        f'<button type="submit">Follow {esc(label)}</button></form>'
         '<p class="fine">One email for each round. Unsubscribe with one click. <a href="/privacy">What we keep</a>.</p>'
         "</section>"
     )
@@ -241,7 +241,7 @@ def render_day(report: dict[str, Any], db: Any, day: int, *, label: str, private
     closed = [c for c in story["chapters"] if not (c.get("open") or reader)]
     chapters = _figures(story) + "".join(page.chapter(c, i) for i, c in enumerate(shown, start=1))
     if closed:
-        chapters += _join(story, closed, season, len(shown) + 1, f"{home}/day/{day}", notice)
+        chapters += _join(story, closed, season, len(shown) + 1, f"{home}/day/{day}", notice, label)
     lead = (story.get("plates") or {}).get("lead")
     kicker = f"{name} · {'the finale' if story['kind'] == 'finale' else 'round ' + str(story['round'])}"
     if story["kind"] == "finale":

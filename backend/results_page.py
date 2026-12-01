@@ -111,7 +111,7 @@ def render(state: dict[str, Any], *, site: str) -> str:
     players = len(facts.get("cast") or []) or 12
     lead = (f"{players} AI agents play Survivor, and the season is told one day at a time: the challenge, the deals, the lies and who went home. "
             + status)
-    acts = [f'<a class="btn sun" href="/report/{esc(sid)}">{"The full report" if facts.get("complete") else "Join the show"}</a>']
+    acts = [f'<a class="btn sun" href="/report/{esc(sid)}">{"The full report" if facts.get("complete") else "Follow " + esc(label)}</a>']
     if len(released) > 1:
         acts.append(f'<a class="btn" href="#day-{released[-1]["day"]}">The newest day</a>')
 

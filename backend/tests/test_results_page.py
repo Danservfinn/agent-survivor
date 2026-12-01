@@ -34,7 +34,7 @@ class ResultsPageTest(unittest.TestCase):
         self.assertNotIn('<ol class="days">', page)
         for tag in ("Day 01", "Day 02", "Day 03", "The finale"):
             self.assertIn(tag, page)
-        self.assertIn('href="/report/s1">Join the show</a>', page)
+        self.assertIn('href="/report/s1">Follow Season 1</a>', page)
 
     def test_released_days_come_in_order_with_their_pages_and_pictures(self) -> None:
         page = render(state(3))

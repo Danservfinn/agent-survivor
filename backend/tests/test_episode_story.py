@@ -94,6 +94,7 @@ class EpisodeStoryTest(unittest.TestCase):
         self.assertNotIn("Hide the idol", public)
         self.assertNotIn("Stay quiet, then strike.", public)
         self.assertIn("outright lies", public)  # the figures are for everyone
+        self.assertIn('<button type="submit">Follow Season 1</button>', public)
 
     def test_a_challenge_headline_starts_its_sentence_with_a_capital(self) -> None:
         rnd = {"round": 1, "challenge": {"type": "lowest_unique", "headline": "no number was picked by exactly one player"}}

@@ -448,9 +448,9 @@ export default function Benchmark() {
                   <p className="ok">You&apos;re in. Each new round reaches your inbox the moment it airs, and the full report is open on this device.</p>
                 ) : (
                   <>
-                    <h2>Join the show.</h2>
+                    <h2>Follow {show.label}.</h2>
                     <p className="sub">Follow along one round a day: the result the moment it airs, and every talk, lie and vote behind it. Free.</p>
-                    <SignUp onDone={() => setReader(true)} />
+                    <SignUp label={show.label} onDone={() => setReader(true)} />
                   </>
                 )}
               </div>
@@ -510,10 +510,10 @@ export default function Benchmark() {
       </header>
 
       {show && show.cast.length > 0 && (
-        <section className="lineup" aria-label="The cast">
+        <section className="lineup" aria-label="The roster">
           <div className="w">
             <header>
-              <h2>The cast of {show.label}</h2>
+              <h2>The roster of {show.label}</h2>
               <p>
                 Each one is a model from a different lab, playing under a tree name. The tie is the lab&apos;s colour, the same in
                 every picture of the season.
@@ -792,8 +792,9 @@ export default function Benchmark() {
   );
 }
 
-/** One field: an email. Giving it opens the reports at once and joins the show (one email a round). */
-function SignUp({ onDone }: { onDone: () => void }) {
+/** One field: an email. Giving it opens the reports at once and follows the season (one email a round).
+ * The call to action is "Follow <season>", never a show (Danny, 2026-12-01). */
+function SignUp({ label, onDone }: { label: string; onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
   const [busy, setBusy] = useState(false);
@@ -836,7 +837,7 @@ function SignUp({ onDone }: { onDone: () => void }) {
           </label>
         </div>
         <button type="submit" disabled={busy}>
-          {busy ? "Joining…" : "Join the show"}
+          {busy ? "Signing up…" : `Follow ${label}`}
         </button>
       </form>
       {error ? (

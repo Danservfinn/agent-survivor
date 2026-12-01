@@ -251,6 +251,7 @@ class PageTest(SeasonCase):
         self.assertEqual(visitor.count('action="/api/subscribe"'), 1)
         self.assertIn(f'name="next" value="{self.home}/day/1"', visitor)
         self.assertIn("The rest of day 1 is free with your email.", visitor)
+        self.assertIn('<button type="submit">Follow Season 1</button>', visitor)
         self.assertIn("Check the address.", visitor)
         for path in ("/results", self.home, f"{self.home}/day/1", f"{self.home}/day/10"):
             self.assertRegex(path, api._RETURN_PATH)

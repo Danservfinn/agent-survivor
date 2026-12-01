@@ -388,7 +388,7 @@ def _cast_key(page: _Page) -> str:
     return f'<div class="box"><h2>The roster</h2><ul class="castkey">{"".join(rows)}</ul></div>'
 
 
-def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, notice: str | None) -> str:
+def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, notice: str | None, label: str = "the season") -> str:
     items = "".join(f"<li><b>{first + i:02d}</b>{esc(c['title'])}</li>" for i, c in enumerate(closed))
     back = f"/report/{season}"
     warn = f'<p class="notice" role="alert">{esc(notice)}</p>' if notice else ""
@@ -401,7 +401,7 @@ def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, fi
         '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
         '<div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
         f'<input type="hidden" name="next" value="{esc(back)}"><input type="hidden" name="source" value="{esc(f"day/{season}/{story["day"]}")}">'
-        '<button type="submit">Send me each round</button></form>'
+        f'<button type="submit">Follow {esc(label)}</button></form>'
         '<p class="fine">One email for each round. Unsubscribe with one click. <a href="/privacy">What we keep</a>.</p>'
         "</section>"
     )
@@ -443,7 +443,7 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
     closed = [c for c in story["chapters"] if not (c.get("open") or reader)]
     chapters = _figures(story) + "".join(page.chapter(c, i) for i, c in enumerate(open_chapters, start=1))
     if closed:
-        chapters += _locked(story, closed, season, len(open_chapters) + 1, notice)
+        chapters += _locked(story, closed, season, len(open_chapters) + 1, notice, label)
     kicker = f"{name} · {'the finale' if story['kind'] == 'finale' else 'round ' + str(story['round'])}"
     if story["kind"] == "finale":
         closing = "That was the season."

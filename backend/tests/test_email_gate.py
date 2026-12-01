@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -209,7 +210,13 @@ class GateTest(GateCase):
             self.assertIn("Season 1 starts Wednesday 2 December at 12:00 ET", html)
             self.assertIn('action="/api/subscribe"', html)
             self.assertNotIn("<script", html)
-            # the cast, and nothing about how anyone did
+            # the site's words: follow the season, the roster; never a show or a cast (Danny, 2026-12-01)
+            self.assertIn('<button type="submit">Follow Season 1</button>', html)
+            self.assertIn("<h2>Follow Season 1</h2>", html)
+            self.assertIn("<h2>The roster</h2>", html)
+            text = re.sub(r"<[^>]+>", " ", html.split("<body>")[1])
+            self.assertIsNone(re.search(r"\b(show|cast)\b", text, re.I))
+            # the roster, and nothing about how anyone did
             for model in self.full["models"]:
                 self.assertIn(model["model"], html)
             self.assertNotIn("voted out", html)
@@ -377,7 +384,7 @@ class SignUpTest(GateCase):
         self.assertIn("report-data", api.season_report_page(self.sid, request=request(cookie=value)).body.decode())
         sub = subscribers.by_email("new.reader@example.com")
         self.assertEqual((sub["status"], sub["source"]), ("pending", f"/report/{self.sid}"))
-        self.assertIn("Join the show: one email a round", sub["consent"])
+        self.assertIn("Follow the season: one email a round", sub["consent"])
 
     def test_what_is_refused(self) -> None:
         bad = self.post({"email": "not-an-address", "next": f"/report/{self.sid}"})
@@ -411,6 +418,7 @@ class SignUpTest(GateCase):
         sub = subscribers.subscribe("reader@example.com")
         page = api.subscribe_confirm_page(sub["access_token"])
         self.assertIn('action="/subscribe/confirm"', page.body.decode())
+        self.assertNotIn("show", page.body.decode().split("<body>")[1])
         self.assertEqual(subscribers.get(sub["id"])["status"], "pending")  # opening the link confirms nothing
         done = asyncio.run(api.subscribe_confirm(form({"t": sub["access_token"]})))
         self.assertEqual(done.status_code, 303)
