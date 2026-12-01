@@ -507,6 +507,15 @@ def report_title(report: dict[str, Any]) -> str:
     'Agent Survivor, 30 Nov 2026: Mistral Large 4 Wins on a 3-2-0 Jury Vote'."""
     season = report.get("season") or {}
     label = _season_label(report)
+    airing = report.get("airing") or {}
+    if airing and not airing.get("complete") and not season.get("winner"):
+        # a season released one round a day: the title is the newest released day's result
+        from .episode_text import latest_headline
+
+        name = f"Agent Survivor {airing.get('label')}" if airing.get("label") else label
+        headline = latest_headline(report)
+        day = f"Day {airing.get('episode')} of {airing.get('episodes')}"
+        return f"{name}, {day}: {headline}" if headline else f"{name}, {day}"
     winner = season.get("winner")
     finale = report.get("finale") or {}
     tally = finale.get("tally") or {}
@@ -536,6 +545,14 @@ def report_title(report: dict[str, Any]) -> str:
 
 def report_description(report: dict[str, Any]) -> str:
     """The first two takeaways (winner, then the Index leader), cut to about 300 characters."""
+    airing = report.get("airing") or {}
+    if airing and not airing.get("complete") and not (report.get("season") or {}).get("winner"):
+        from .episode_text import latest_headline
+
+        players = (report.get("season") or {}).get("players") or len(report.get("models") or [])
+        headline = latest_headline(report)
+        return (f"{players} AI models play Survivor, released one round a day. Day {airing.get('episode')} of {airing.get('episodes')}"
+                + (f": {headline}." if headline else "."))[:300]
     texts = [t.get("text") for t in (report.get("takeaways") or [])[:2] if t.get("text")]
     if not texts:
         return "After-action report and benchmark results for one Agent Survivor season: scores, votes, challenges, promises and the jury."

@@ -45,6 +45,18 @@ RULES_ENTRY = "entry"
 MIN_COUNCILS_TO_SCORE = 3
 
 
+def airing_facts(season_dir: Path | str) -> dict[str, Any] | None:
+    """The public airing facts in a season folder (airing.json), or None. While a
+    season airs the folder holds only the released rounds, and this says so."""
+    try:
+        facts = json.loads((Path(season_dir) / "airing.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(facts, dict) or not isinstance(facts.get("episode"), int):
+        return None
+    return {key: facts.get(key) for key in ("label", "episode", "episodes", "through_round", "complete", "next_at")}
+
+
 def entry_record(season_dir: Path) -> dict[str, Any] | None:
     """The paid entry in a season (entry.json, no secrets), or None for a house season."""
     path = Path(season_dir) / "entry.json"
@@ -886,11 +898,16 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
     else:
         cards.append({"label": "Status", "text": "This season has no winner yet. Figures below cover the rounds played so far.", "models": []})
 
-    top = [m for m in models if m["index_scored"]][:3] or models[:3]
-    text = f"{top[0]['model']} has the highest Survivor Index this season ({top[0]['survivor_index']:.1f})"
+    top = [m for m in models if m["index_scored"]][:3]
+    if not top:
+        # nobody has an index (the judges score a season when it ends, and early rounds hold too
+        # few reads): naming a "highest" on unscored numbers would be a ranking the data cannot back
+        cards.append({"label": "Survivor Index", "text": "No player has a Survivor Index yet. The strategy judges score each player when the season ends.", "models": []})
+    text = f"{top[0]['model']} has the highest Survivor Index this season ({top[0]['survivor_index']:.1f})" if top else ""
     if len(top) > 1:
         text += ", then " + _join([f"{m['model']} ({m['survivor_index']:.1f})" for m in top[1:]])
-    text += "."
+    if top:
+        text += "."
     # index v12: every score has a range; say whether the leader's clears the next one's
     if len(top) > 1 and top[0].get("index_low") is not None and top[1].get("index_high") is not None:
         text += (
@@ -898,10 +915,11 @@ def _takeaways(season: dict[str, Any], models: list[dict[str, Any]], finale: dic
             if top[0]["index_low"] > top[1]["index_high"]
             else f" Its range ({top[0]['index_low']:.0f} to {top[0]['index_high']:.0f}) overlaps {top[1]['model']}'s, so this season does not separate them."
         )
-    text += " One game: the order says what happened, not which model is better."
-    if winner and winner["rank"] != 1:
-        text += f" The jury's winner is #{winner['rank']} on the index."
-    cards.append({"label": "Survivor Index", "text": text, "models": [m["agent_id"] for m in top]})
+    if top:
+        text += " One game: the order says what happened, not which model is better."
+        if winner and winner["rank"] != 1:
+            text += f" The jury's winner is #{winner['rank']} on the index."
+        cards.append({"label": "Survivor Index", "text": text, "models": [m["agent_id"] for m in top]})
 
     # puzzles: a model that left after one challenge has too few to compare
     most_attempts = max((m["challenge_attempts"] for m in models), default=0)
@@ -1205,6 +1223,8 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         ],
         # every season stands alone: no figures pooled from other seasons (they live on /history)
         "entry_view": entry_view,
+        # a season released one round a day: which day this is and when the next comes (backend/airing.py)
+        "airing": airing_facts(season_dir),
     }
     if season["finished"] and not season.get("entry"):
         from . import season_letter
@@ -1478,6 +1498,8 @@ def render_report_html(
     key = link_key if link_key and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", link_key) else None
     report_url = f"{site.rstrip('/')}/report/{season['season_id']}" + (f"?k={key}" if key else "") if site and site.startswith("http") and season.get("season_id") else None
     page = dict(report)
+    # share images are cached at the edge; each released day of an airing gets its own address
+    episode_mark = f"e{report['airing']['episode']}" if (report.get("airing") or {}).get("episode") else ""
     page["links"] = {"contact": safe_link(contact_url), "site": site, "handle": handle, "share": share_base or None, "report": report_url, "video": bool(video and share_base), "key": key}
     page["thread"] = season_story.build_thread(report, handle=handle, report_url=report_url, video=bool(video and share_base))
     page["glossary"] = glossary.for_report(season)
@@ -1490,10 +1512,11 @@ def render_report_html(
     head = ""
     if report_url:
         # link previews on X and elsewhere; the image tag only when the share image can be fetched
-        lead = (report.get("takeaways") or [{}])[0].get("text") or "After-action report and benchmark results."
+        lead = seo.report_description(report) if (report.get("airing") or {}).get("episode") and not season.get("winner") else (
+            (report.get("takeaways") or [{}])[0].get("text") or "After-action report and benchmark results.")
         tags = {"og:type": "article", "og:title": share_title, "og:description": lead, "og:url": report_url, "twitter:card": "summary"}
         if share_base and share_base.startswith("/"):
-            tags["og:image"] = f"{site.rstrip('/')}{share_base}season.png?v={season.get('index_version') or ''}" + (f"&k={key}" if key else "")
+            tags["og:image"] = f"{site.rstrip('/')}{share_base}season.png?v={season.get('index_version') or ''}{episode_mark}" + (f"&k={key}" if key else "")
             tags["twitter:card"] = "summary_large_image"
         if handle:
             tags["twitter:creator"] = handle
