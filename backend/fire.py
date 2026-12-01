@@ -8,18 +8,20 @@ draw rocks is settled the same way, between the tied players.
 Here the fire is a duel on the season's puzzles: every player in it answers
 the same five puzzles in one call, starting at the season's first ladder level
 (the level a roster's challenges were tuned to). Fewest right goes home; level
-players are separated by the harder puzzles (rung weights 1 to 5). Rules v48
-(Danny, 2026-11-30): while they stay level the fire climbs a ladder, one level
-harder each set, and above the top ladder level it goes on into master+N
-puzzles that grow each step (challenge_bank.fire_ladder_puzzles), until one
-player gets fewer right. Only after MAX_DUEL_SETS level sets does a draw fixed
-by the season seed decide, and the record says so. Answer time decides nothing.
+players are separated by the harder puzzles (rung weights 1 to 5).
+
+Rules v48 (Danny, 2026-11-30): the fire always ends on skill, and its ladder has
+no top. While the players stay level it plays another set on new puzzles, and
+next_level picks how hard: up fast while both solve every puzzle (1, 2, 4, 8 steps),
+back down between the last level both solved and this one when both solve none,
+and the same level again when both solve some. Above the top ladder level the
+puzzles come from families with no size limit (challenge_bank.fire_ladder_puzzles).
+There is no draw and no cap on sets; a set in which every call failed stops the
+step, so the season waits instead of looping.
 
 A fire the operator ordered replayed (backend/fire_replay.py) draws fresh
 puzzles: replay_number counts the earlier fires of that round kept in the
 audit table.
-
-Standard library only; the engine (turn_controller) makes the calls.
 """
 
 from __future__ import annotations
@@ -31,15 +33,43 @@ from .challenge_bank import LADDER_LEVELS, RUNG_WEIGHTS, fire_ladder_puzzles, la
 
 # players left when the final four's fire replaces the vote
 FIRE_AT = 4
-# level sets before the seeded draw (rules v48: the ladder climbs every set; v38 had 2)
-MAX_DUEL_SETS = 12
-# sets a fire is expected to take, for the cost estimate
+# sets a fire is expected to take, for the cost estimate (there is no cap)
 EXPECTED_SETS = 3
+# offline test runs only: scripted players can stay level for ever, so a test fire ends here
+OFFLINE_SET_LIMIT = 40
 TOP_LEVEL = len(LADDER_LEVELS) - 1
 
 
+def _all(scores: dict[str, dict[str, int]], right: int) -> bool:
+    return bool(scores) and all(s["right"] == right for s in scores.values())
+
+
+def next_level(first_level: int, played: list[dict[str, Any]]) -> int:
+    """How hard the next set is, from the sets played so far (each {"level", "scores"}).
+
+    Up fast while both solve every puzzle (1, 2, 4, 8 levels); when both solve none, back
+    down to halfway between the highest level both solved fully below it and this one;
+    when both solve some, the same level again on new puzzles. Never below level 0."""
+    if not played:
+        return max(0, first_level)
+    last = played[-1]
+    level = int(last["level"])
+    if _all(last["scores"], 5):
+        cleared = sum(1 for p in played if _all(p["scores"], 5))
+        failed_above = [int(p["level"]) for p in played if _all(p["scores"], 0) and int(p["level"]) > level]
+        if failed_above:
+            ceiling = min(failed_above)
+            return max(level + 1, (level + ceiling) // 2) if ceiling - level > 1 else ceiling
+        return level + 2 ** (cleared - 1)
+    if _all(last["scores"], 0):
+        solved_below = [int(p["level"]) for p in played if _all(p["scores"], 5) and int(p["level"]) < level]
+        floor = max(solved_below) if solved_below else max(0, min(int(p["level"]) for p in played) - 1)
+        return max(0, (floor + level) // 2 if level - floor > 1 else floor + (1 if floor + 1 < level else 0))
+    return level
+
+
 def duel_level(first_level: int, set_index: int) -> int:
-    """The set's step on the ladder: the ladder levels, then master+1, master+2, ... above the top."""
+    """The first set's level; later sets come from next_level."""
     return max(0, first_level) + set_index
 
 

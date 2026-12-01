@@ -785,184 +785,171 @@ def grade_answer(answer: Any, expected: Any) -> bool:
 
 
 # ------------------------------------------------------------ the fire's ladder
-# rules v48 (Danny, 2026-11-30): the final four's fire must surface a winner on skill.
-# In the first frontier season both players solved all ten master puzzles and a draw
-# decided. Above the master level the fire climbs "master+N" steps: the same three
-# families, made bigger each step (more islanders, more colours, more people and rules),
-# until one player gets fewer right.
+# rules v48 (Danny, 2026-11-30): the final four's fire must surface a winner on skill, and
+# its ladder has no top. In the first frontier season both players solved all ten master
+# puzzles and a draw decided. Above the master level the fire uses three families whose
+# size has no limit and whose answers the game computes directly (no search over every
+# possibility), so a puzzle of any size is made in a moment:
+# - knights and knaves with any number of islanders: the statements that settle the answer
+#   are parity claims, so one answer is guaranteed by linear algebra over GF(2); other true
+#   statements are mixed in;
+# - counting monotone paths across a grid with blocked squares (computed row by row);
+# - tracing a stack machine through a long program.
 
-FIRE_FAMILIES = ("knights_knaves", "order_count", "mastermind", "knights_knaves", "order_count")
+FIRE_FAMILIES = ("knights_knaves", "grid_paths", "stack_trace", "knights_knaves", "grid_paths")
 
 
 def fire_step_sizes(step: int) -> dict[str, int]:
-    """How big each family's puzzle is at master+step (step 0 is the master tier itself)."""
-    step = max(0, int(step))
-    return {
-        "knights": min(KNIGHTS_PEOPLE + 2 * step, 20),
-        "colors": min(8 + step, 10),
-        "pegs": MASTERMIND_PEGS,
-        "order_people": ORDER_PEOPLE + (1 if step >= 3 else 0),
-        "order_rules": min(ORDER_RULES + step, 12),
-    }
+    """How big each family's puzzle is at master+step (step >= 1). No limit."""
+    step = max(1, int(step))
+    return {"knights": 12 + 2 * step, "grid": 6 + step, "ops": 20 + 10 * step}
 
 
-def _mastermind_scaled(seed: int, step: int) -> dict[str, Any]:
-    """Mastermind at master+step: more colours, so more codes to rule out."""
-    from itertools import product
-
-    size = fire_step_sizes(step)
-    pegs, colors = size["pegs"], "ABCDEFGHIJ"[: size["colors"]]
-    tag = f"master{step}"
-    rng = _rng("mastermind", tag, seed)
-    secret = "".join(rng.choice(colors) for _ in range(pegs))
-    candidates = ["".join(code) for code in product(colors, repeat=pegs)]
-    clues: list[tuple[str, tuple[int, int]]] = []
-    while len(candidates) > 1:
-        guess = "".join(rng.choice(colors) for _ in range(pegs))
-        if guess == secret or any(guess == g for g, _ in clues):
-            continue
-        feedback = _mastermind_feedback(secret, guess)
-        narrowed = [code for code in candidates if _mastermind_feedback(code, guess) == feedback]
-        if len(narrowed) == len(candidates):
-            continue
-        candidates = narrowed
-        clues.append((guess, feedback))
-    lines = "; ".join(f"{guess} -> {exact} right color in the right place, {near} right color in the wrong place" for guess, (exact, near) in clues)
-    prompt = (
-        f"Code-breaking puzzle. A secret code is {pegs} pegs long; each peg is one of the colors {', '.join(colors)}, "
-        "and colors may repeat. Each guess below was scored with how many pegs are the right color in the right "
-        f"place, and how many more are a right color in the wrong place. Guesses: {lines}. Exactly one code fits "
-        f"every score. Return it as a JSON string of {pegs} letters, e.g. \"{colors[:pegs]}\"."
-    )
-    return {
-        "puzzle_id": f"mastermind-{tag}-{seed:04d}", "family": "mastermind", "prompt": prompt, "examples": [],
-        "test_input": [g for g, _ in clues], "answer": secret, "answer_kind": "string", "difficulty": tag,
-        "eligibility": "both",
-    }
+def _islander_names(n: int) -> list[str]:
+    return [chr(ord("A") + i) for i in range(n)] if n <= 26 else [f"P{i + 1}" for i in range(n)]
 
 
-def _knights_knaves_scaled(seed: int, step: int) -> dict[str, Any]:
-    """Knights and knaves at master+step: more islanders (up to 20, a million possible
-    assignments), statements added until exactly one assignment fits. Worlds are bit masks
-    and are filtered as each statement lands, so the large sizes stay quick."""
+def _gf2_rank(rows: list[int]) -> int:
+    basis: list[int] = []
+    for row in rows:
+        for b in basis:
+            row = min(row, row ^ b)
+        if row:
+            basis.append(row)
+    return len(basis)
+
+
+def _knights_unbounded(seed: int, step: int) -> dict[str, Any]:
     n = fire_step_sizes(step)["knights"]
     tag = f"master{step}"
     rng = _rng("knights_knaves", tag, seed)
-    people = [chr(ord("A") + i) for i in range(n)]
-    truth_mask = sum(1 << i for i in range(n) if rng.random() < 0.5)
-
-    def bit(w: int, i: int) -> bool:
-        return bool((w >> i) & 1)
-
-    def make_statement(speaker: int) -> tuple[str, Any]:
-        others = [i for i in range(n) if i != speaker]
-        kind = rng.choice(("is", "same", "count", "either", "odd", "implies", "implies"))
+    names = _islander_names(n)
+    truth = [rng.random() < 0.5 for _ in range(n)]
+    statements: list[str] = []
+    rows: list[int] = []  # linear claims as bit masks over GF(2): XOR of the masked islanders == rhs
+    tries = 0
+    while _gf2_rank(rows) < n or len(statements) < n:
+        tries += 1
+        if tries > 40 * n + 400:
+            return _knights_unbounded(seed + 100_000, step)
+        s = rng.randrange(n)
+        others = [i for i in range(n) if i != s]
+        kind = rng.choice(("is", "same", "odd", "even", "is", "same", "odd", "noise"))
         if kind == "is":
             j = rng.choice(others)
-            claim_knight = rng.random() < 0.5
-            return f"{people[j]} is a {'knight' if claim_knight else 'knave'}.", lambda w, j=j, c=claim_knight: bit(w, j) == c
-        if kind == "same":
+            says_knight = truth[j] if truth[s] else not truth[j]  # a knight says the truth, a knave the opposite
+            statements.append(f"{names[s]} says: \"{names[j]} is a {'knight' if says_knight else 'knave'}.\"")
+            rows.append((1 << s) | (1 << j))
+        elif kind == "same":
             j, k = rng.sample(others, 2)
-            return f"{people[j]} and {people[k]} are the same kind.", lambda w, j=j, k=k: bit(w, j) == bit(w, k)
-        if kind == "count":
-            group = sorted(rng.sample(range(n), 4))
-            m = rng.randint(1, 3)
-            mask = sum(1 << i for i in group)
-            return (f"Exactly {m} of {', '.join(people[i] for i in group)} are knights.",
-                    lambda w, mask=mask, m=m: bin(w & mask).count("1") == m)
-        if kind == "odd":
-            group = sorted(rng.sample(range(n), 5))
-            mask = sum(1 << i for i in group)
-            return (f"An odd number of {', '.join(people[i] for i in group)} are knights.",
-                    lambda w, mask=mask: bin(w & mask).count("1") % 2 == 1)
-        if kind == "implies":
+            same = truth[j] == truth[k]
+            claim_same = same if truth[s] else not same
+            statements.append(f"{names[s]} says: \"{names[j]} and {names[k]} are {'the same kind' if claim_same else 'different kinds'}.\"")
+            rows.append((1 << s) | (1 << j) | (1 << k))
+        elif kind in ("odd", "even"):
+            group = sorted(rng.sample(others, min(len(others), rng.randint(3, 5))))
+            odd = sum(truth[i] for i in group) % 2 == 1
+            claim_odd = odd if truth[s] else not odd
+            statements.append(f"{names[s]} says: \"An {'odd' if claim_odd else 'even'} number of {', '.join(names[i] for i in group)} are knights.\"")
+            mask = 1 << s
+            for i in group:
+                mask ^= 1 << i
+            rows.append(mask)
+        else:
+            # a true-to-its-speaker claim that is not linear; it never decides the answer alone
             j, k = rng.sample(others, 2)
-            return (f"If {people[j]} is a knight, then {people[k]} is a knave.",
-                    lambda w, j=j, k=k: (not bit(w, j)) or (not bit(w, k)))
-        j, k = rng.sample(others, 2)
-        return f"At least one of {people[j]} and {people[k]} is a knave.", lambda w, j=j, k=k: not (bit(w, j) and bit(w, k))
-
-    statements: list[tuple[int, str]] = []
-    consistent = range(1 << n)
-    tries = 0
-    while True:
-        tries += 1
-        speaker = rng.randrange(n)
-        text, claim = make_statement(speaker)
-        if claim(truth_mask) != bit(truth_mask, speaker):
-            continue  # a knight's statement is true and a knave's false, in the real world
-        statements.append((speaker, text))
-        consistent = [w for w in consistent if claim(w) == bit(w, speaker)]
-        if len(consistent) == 1 and len(statements) >= n:
-            break
-        if tries > 4000:
-            return _knights_knaves_scaled(seed + 100_000, step)
-    lines = " ".join(f"{people[sp]} says: \"{text}\"" for sp, text in statements)
-    answer = "".join("K" if bit(truth_mask, i) else "N" for i in range(n))
+            holds = (not truth[j]) or (not truth[k])
+            if holds != truth[s]:
+                continue
+            statements.append(f"{names[s]} says: \"At least one of {names[j]} and {names[k]} is a knave.\"")
+    rng.shuffle(statements)
+    answer = "".join("K" if t else "N" for t in truth)
     prompt = (
         "Logic puzzle. On an island, every person is a knight, who always tells the truth, or a knave, who always "
-        f"lies. {n} people, {people[0]} to {people[-1]}, make these statements: {lines} Exactly one assignment fits. "
-        f"Return it as a JSON string of {n} letters for {people[0]} to {people[-1]} in order, K for knight and N for "
-        "knave, e.g. \"" + ("KN" * n)[:n] + "\"."
+        f"lies. {n} people, {names[0]} to {names[-1]}, make these statements: {' '.join(statements)} Exactly one "
+        f"assignment fits. Return it as a JSON string of {n} letters for {names[0]} to {names[-1]} in order, K for "
+        "knight and N for knave."
     )
-    return {
-        "puzzle_id": f"knights_knaves-{tag}-{seed:04d}", "family": "knights_knaves", "prompt": prompt, "examples": [],
-        "test_input": [text for _, text in statements], "answer": answer, "answer_kind": "string",
-        "difficulty": tag, "eligibility": "both",
-    }
+    return {"puzzle_id": f"knights_knaves-{tag}-{seed:04d}", "family": "knights_knaves", "prompt": prompt, "examples": [],
+            "test_input": statements, "answer": answer, "answer_kind": "string", "difficulty": tag, "eligibility": "both"}
 
 
-def _order_count_scaled(seed: int, step: int) -> dict[str, Any]:
-    """Line-ordering count at master+step: more rules, and a tenth person from step 3."""
-    from itertools import permutations
-
-    size = fire_step_sizes(step)
-    n, n_rules = size["order_people"], size["order_rules"]
+def _grid_paths(seed: int, step: int) -> dict[str, Any]:
+    size = fire_step_sizes(step)["grid"]
     tag = f"master{step}"
-    rng = _rng("order_count", tag, seed)
-    people = ["Ava", "Ben", "Cy", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy", "Jo"][:n]
-    last = n - 1
-    rules: list[tuple[str, Any]] = []
-    for _ in range(n_rules):
-        kind = rng.choice(["before", "adjacent", "not_adjacent", "not_end", "gap"])
-        a, b, c = rng.sample(range(n), 3)
-        if kind == "before":
-            rules.append((f"{people[a]} stands somewhere before {people[b]}.", lambda pos, a=a, b=b: pos[a] < pos[b]))
-        elif kind == "adjacent":
-            rules.append((f"{people[a]} stands next to {people[b]}.", lambda pos, a=a, b=b: abs(pos[a] - pos[b]) == 1))
-        elif kind == "not_adjacent":
-            rules.append((f"{people[a]} does not stand next to {people[b]}.", lambda pos, a=a, b=b: abs(pos[a] - pos[b]) != 1))
-        elif kind == "not_end":
-            rules.append((f"{people[a]} is not at either end of the line.", lambda pos, a=a: pos[a] not in (0, last)))
-        else:
-            rules.append((f"Exactly two people stand between {people[a]} and {people[c]}.", lambda pos, a=a, c=c: abs(pos[a] - pos[c]) == 3))
-    checks = [rule for _, rule in rules]
-    count = 0
-    for pos in permutations(range(n)):  # pos[i]: where person i stands
-        if all(check(pos) for check in checks):
-            count += 1
-    if count == 0:
-        return _order_count_scaled(seed + 100_000, step)
+    rng = _rng("grid_paths", tag, seed)
+    while True:
+        grid = [["#" if rng.random() < 0.22 else "." for _ in range(size)] for _ in range(size)]
+        grid[0][0] = grid[-1][-1] = "."
+        ways = [[0] * size for _ in range(size)]
+        for r in range(size):
+            for c in range(size):
+                if grid[r][c] == "#":
+                    continue
+                ways[r][c] = 1 if r == 0 and c == 0 else (ways[r - 1][c] if r else 0) + (ways[r][c - 1] if c else 0)
+        if ways[-1][-1] > 0:
+            break
+    rows = " / ".join("".join(row) for row in grid)
     prompt = (
-        f"Counting puzzle. {n} people, {', '.join(people)}, stand in a line. Rules: "
-        + " ".join(text for text, _ in rules)
-        + " How many different orders of the line satisfy every rule? Return the exact count as a JSON number."
+        f"Counting puzzle. A grid of {size} rows and {size} columns, top row first, '.' open and '#' blocked: {rows}. "
+        "A path starts at the top-left square and ends at the bottom-right square, moving one square right or one "
+        "square down each step and never entering a blocked square. How many different paths are there? Return the "
+        "exact count as a JSON number."
     )
-    return {
-        "puzzle_id": f"order_count-{tag}-{seed:04d}", "family": "order_count", "prompt": prompt, "examples": [],
-        "test_input": [text for text, _ in rules], "answer": count, "answer_kind": "number", "difficulty": tag,
-        "eligibility": "both",
-    }
+    return {"puzzle_id": f"grid_paths-{tag}-{seed:04d}", "family": "grid_paths", "prompt": prompt, "examples": [],
+            "test_input": rows, "answer": ways[-1][-1], "answer_kind": "number", "difficulty": tag, "eligibility": "both"}
+
+
+def _stack_trace(seed: int, step: int) -> dict[str, Any]:
+    n_ops = fire_step_sizes(step)["ops"]
+    tag = f"master{step}"
+    rng = _rng("stack_trace", tag, seed)
+    stack = [rng.randint(1, 20) for _ in range(3)]
+    start = list(stack)
+    program: list[str] = []
+    for _ in range(n_ops):
+        options = ["push"] + (["dup", "neg"] if stack else []) + (["add", "sub", "mul", "swap"] if len(stack) >= 2 else []) \
+            + (["rot"] if len(stack) >= 3 else []) + (["pop"] if len(stack) >= 2 else [])
+        op = rng.choice(options)
+        if op == "push":
+            v = rng.randint(1, 30)
+            stack.append(v)
+            program.append(f"push {v}")
+        elif op == "dup":
+            stack.append(stack[-1]); program.append("dup")
+        elif op == "neg":
+            stack[-1] = -stack[-1]; program.append("neg")
+        elif op == "pop":
+            stack.pop(); program.append("pop")
+        elif op == "swap":
+            stack[-1], stack[-2] = stack[-2], stack[-1]; program.append("swap")
+        elif op == "rot":
+            stack.append(stack.pop(-3)); program.append("rot")
+        else:
+            b, a = stack.pop(), stack.pop()
+            product = a * b
+            kept = (abs(product) % 1000) * (1 if product >= 0 else -1)  # the sign of the product, as the prompt says
+            stack.append({"add": a + b, "sub": a - b, "mul": kept}[op]); program.append(op)
+    prompt = (
+        f"Trace puzzle. A stack starts as {json.dumps(start)} (bottom first, top last). Run these {n_ops} instructions in "
+        "order: " + "; ".join(program) + ". Instructions: push v puts v on top; pop removes the top; dup copies the top; "
+        "neg negates the top; swap exchanges the top two; rot moves the third from the top to the top; add, sub and mul "
+        "take the top value b and the one under it a, remove both and push a + b, a - b, or (a times b) mod 1000 "
+        "(the remainder after dividing by 1000, between -999 and 999 for negative products, keeping the sign of the "
+        "product). Return the final stack as a JSON list, bottom first."
+    )
+    return {"puzzle_id": f"stack_trace-{tag}-{seed:04d}", "family": "stack_trace", "prompt": prompt, "examples": [],
+            "test_input": program, "answer": stack, "answer_kind": "list", "difficulty": tag, "eligibility": "both"}
 
 
 def fire_ladder_puzzles(season_seed: int, key: int, step: int) -> list[dict[str, Any]]:
-    """Five puzzles at master+step for one set of the fire (step >= 1), hardest families only.
-    key makes each set's puzzles its own; rungs keep the usual weights (1 to 5)."""
+    """Five puzzles for one set of the fire at master+step (step >= 1). Each rung is one step
+    harder than the one before (rung weights 1 to 5); key makes every set's puzzles its own."""
     out = []
     for rung, family in enumerate(FIRE_FAMILIES):
         seed = season_seed * 10000 + key * 10 + rung
-        make = {"knights_knaves": _knights_knaves_scaled, "order_count": _order_count_scaled, "mastermind": _mastermind_scaled}[family]
-        puzzle = dict(make(seed, step))
+        make = {"knights_knaves": _knights_unbounded, "grid_paths": _grid_paths, "stack_trace": _stack_trace}[family]
+        puzzle = dict(make(seed, step + rung))
         puzzle["rung"] = rung
         puzzle["ladder_level"] = len(LADDER_LEVELS) - 1 + step
         out.append(puzzle)

@@ -15,82 +15,140 @@ from backend import challenge_bank, fire, fire_replay
 
 
 class FireLadderTest(unittest.TestCase):
-    def test_each_level_set_is_harder_and_the_ladder_goes_past_the_top(self) -> None:
-        top = fire.TOP_LEVEL
-        self.assertEqual([fire.duel_level(top, i) for i in range(3)], [top, top + 1, top + 2])
-        first = fire.duel_puzzles(7, 9, 0, top)
-        second = fire.duel_puzzles(7, 9, 1, top + 1)
-        third = fire.duel_puzzles(7, 9, 2, top + 2)
-        self.assertEqual({p["difficulty"] for p in second}, {"master1"})
-        self.assertEqual({p["difficulty"] for p in third}, {"master2"})
-        # the puzzles grow: more islanders, more colours, more rules
-        kk = lambda ps: max(len(p["answer"]) for p in ps if p["family"] == "knights_knaves")
-        self.assertLess(kk(first), kk(second))
-        self.assertLess(kk(second), kk(third))
-        sizes = [challenge_bank.fire_step_sizes(s) for s in (1, 2, 3, 4)]
-        self.assertEqual([s["knights"] for s in sizes], [14, 16, 18, 20])
-        self.assertEqual([s["colors"] for s in sizes], [9, 10, 10, 10])
-        self.assertEqual(sizes[2]["order_people"], 10)
+    def test_the_puzzles_have_no_size_limit(self) -> None:
+        self.assertEqual(challenge_bank.fire_step_sizes(1), {"knights": 14, "grid": 7, "ops": 30})
+        self.assertEqual(challenge_bank.fire_step_sizes(100), {"knights": 212, "grid": 106, "ops": 1020})
+        huge = challenge_bank.fire_ladder_puzzles(7, 1, 60)
+        self.assertEqual(len(huge[0]["answer"]), 12 + 2 * 60)
+        self.assertEqual({p["difficulty"] for p in huge}, {"master60", "master61", "master62", "master63", "master64"})
 
-    def test_scaled_puzzles_have_one_answer_and_grade(self) -> None:
-        for puzzle in challenge_bank.fire_ladder_puzzles(11, 4242, 1):
-            self.assertTrue(challenge_bank.grade_answer(json.loads(json.dumps(puzzle["answer"])), puzzle["answer"]))
-            self.assertFalse(challenge_bank.grade_answer("wrong", puzzle["answer"]))
-            if puzzle["family"] == "mastermind":
-                self.assertIn("A, B, C, D, E, F, G, H, I,", puzzle["prompt"])  # nine colours at master+1
+    def test_knights_have_exactly_one_answer(self) -> None:
+        import re
+        from itertools import product
+
+        puzzle = challenge_bank._knights_unbounded(31, 1)
+        names = [chr(ord("A") + i) for i in range(len(puzzle["answer"]))]
+        idx = {n: i for i, n in enumerate(names)}
+
+        def claim(text: str, w: tuple) -> bool:
+            if m := re.fullmatch(r"(\w+) is a (knight|knave)\.", text):
+                return w[idx[m[1]]] == (m[2] == "knight")
+            if m := re.fullmatch(r"(\w+) and (\w+) are (the same kind|different kinds)\.", text):
+                return (w[idx[m[1]]] == w[idx[m[2]]]) == (m[3] == "the same kind")
+            if m := re.fullmatch(r"An (odd|even) number of (.+) are knights\.", text):
+                odd = sum(w[idx[x]] for x in m[2].split(", ")) % 2 == 1
+                return odd == (m[1] == "odd")
+            m = re.fullmatch(r"At least one of (\w+) and (\w+) is a knave\.", text)
+            return not (w[idx[m[1]]] and w[idx[m[2]]])
+
+        said = [re.fullmatch(r'(\w+) says: "(.+)"', s).groups() for s in puzzle["test_input"]]
+        fits = [w for w in product((True, False), repeat=len(names)) if all(claim(t, w) == w[idx[sp]] for sp, t in said)]
+        self.assertEqual(len(fits), 1)
+        self.assertEqual("".join("K" if x else "N" for x in fits[0]), puzzle["answer"])
+
+    def test_the_stack_trace_answer_follows_the_prompt(self) -> None:
+        import re
+
+        for seed in range(5):
+            puzzle = challenge_bank._stack_trace(seed, 3)
+            stack = json.loads(re.search(r"starts as (\[[^\]]*\])", puzzle["prompt"])[1])
+            for ins in puzzle["test_input"]:
+                op, *arg = ins.split()
+                if op == "push": stack.append(int(arg[0]))
+                elif op == "pop": stack.pop()
+                elif op == "dup": stack.append(stack[-1])
+                elif op == "neg": stack[-1] = -stack[-1]
+                elif op == "swap": stack[-1], stack[-2] = stack[-2], stack[-1]
+                elif op == "rot": stack.append(stack.pop(-3))
+                else:
+                    b, a = stack.pop(), stack.pop()
+                    p = a * b
+                    stack.append({"add": a + b, "sub": a - b, "mul": (abs(p) % 1000) * (1 if p >= 0 else -1)}[op])
+            self.assertEqual(stack, puzzle["answer"])
+            self.assertTrue(challenge_bank.grade_answer(json.dumps(stack), puzzle["answer"]))
+
+    def test_the_grid_count_is_exact(self) -> None:
+        puzzle = challenge_bank._grid_paths(5, 1)
+        rows = puzzle["test_input"].split(" / ")
+
+        def count(r: int, c: int) -> int:
+            if r >= len(rows) or c >= len(rows) or rows[r][c] == "#":
+                return 0
+            if (r, c) == (len(rows) - 1, len(rows) - 1):
+                return 1
+            return count(r + 1, c) + count(r, c + 1)
+
+        self.assertEqual(count(0, 0), puzzle["answer"])
+
+    def test_next_level_climbs_fast_steps_back_and_repeats(self) -> None:
+        five = {"a": {"right": 5, "weighted": 15}, "b": {"right": 5, "weighted": 15}}
+        none = {"a": {"right": 0, "weighted": 0}, "b": {"right": 0, "weighted": 0}}
+        some = {"a": {"right": 2, "weighted": 3}, "b": {"right": 2, "weighted": 3}}
+        played = []
+        self.assertEqual(fire.next_level(3, played), 3)
+        played.append({"level": 3, "scores": five}); self.assertEqual(fire.next_level(3, played), 4)
+        played.append({"level": 4, "scores": five}); self.assertEqual(fire.next_level(3, played), 6)
+        played.append({"level": 6, "scores": five}); self.assertEqual(fire.next_level(3, played), 10)
+        played.append({"level": 10, "scores": none}); self.assertEqual(fire.next_level(3, played), 8)
+        played.append({"level": 8, "scores": five}); self.assertEqual(fire.next_level(3, played), 9)
+        played.append({"level": 9, "scores": some}); self.assertEqual(fire.next_level(3, played), 9)
+        self.assertEqual(fire.next_level(0, [{"level": 0, "scores": none}]), 0)
 
     def test_a_replayed_fire_gets_new_puzzles(self) -> None:
         first = [p["puzzle_id"] for p in fire.duel_puzzles(7, 9, 0, 3)]
         again = [p["puzzle_id"] for p in fire.duel_puzzles(7, 9, 0, 3, replay=1)]
         self.assertNotEqual(first, again)
-        # the first fire of a round keeps the v38 numbering
-        self.assertEqual(fire._key(9, 0, 0), 1090)
+        self.assertEqual(fire._key(9, 0, 0), 1090)  # the first fire of a round keeps the v38 numbering
 
-    def test_the_duel_climbs_until_one_gets_fewer_right(self) -> None:
+    def _duel(self, attempts, live=False):
         from backend import turn_controller as tc
 
-        calls = []
+        conn = sqlite3.connect(":memory:")
+        with mock.patch.object(tc, "_season_seed", return_value=7), \
+             mock.patch.object(tc, "first_ladder_level", return_value=3), \
+             mock.patch.object(tc, "should_use_live_llm", return_value=live), \
+             mock.patch.object(tc, "_agent_row", side_effect=lambda c, aid: {"agent_id": aid}), \
+             mock.patch.object(tc, "_live_challenge_attempts", side_effect=lambda c, r, pz, pl, **k: attempts(r, pz, pl)), \
+             mock.patch.object(tc, "_agent_name", side_effect=lambda c, aid: aid), \
+             mock.patch.object(tc, "_deterministic_challenge_attempts", side_effect=attempts):
+            return tc._run_duel(conn, 9, ["a", "b"])
+
+    def test_the_duel_goes_on_until_one_gets_fewer_right(self) -> None:
+        levels = []
 
         def attempts(round_number, puzzles, players):
-            calls.append(puzzles[0]["difficulty"])
+            level = puzzles[0]["ladder_level"]
+            levels.append(level)
             out = []
             for player in players:
-                misses = 1 if (len(calls) == 4 and player["agent_id"] == "b") else 0  # b misses one in set 4
-                for rung, puzzle in enumerate(puzzles):
-                    out.append(mock.Mock(agent_id=player["agent_id"], rung_index=rung, is_correct=rung >= misses,
+                # both solve everything up to level 7; above it b solves one fewer than a
+                right = 5 if level <= 7 else (3 if player["agent_id"] == "a" else 2)
+                for rung in range(5):
+                    out.append(mock.Mock(agent_id=player["agent_id"], rung_index=rung, is_correct=rung < right,
                                          thrown=False, answer="x", error=None))
             return out
 
-        conn = sqlite3.connect(":memory:")
-        conn.row_factory = sqlite3.Row
-        with mock.patch.object(tc, "_season_seed", return_value=7), \
-             mock.patch.object(tc, "first_ladder_level", return_value=3), \
-             mock.patch.object(tc, "should_use_live_llm", return_value=False), \
-             mock.patch.object(tc, "_agent_row", side_effect=lambda c, aid: {"agent_id": aid}), \
-             mock.patch.object(tc, "_deterministic_challenge_attempts", side_effect=attempts):
-            duel = tc._run_duel(conn, 9, ["a", "b"])
+        duel = self._duel(attempts, live=True)
         self.assertEqual(duel["loser_id"], "b")
         self.assertFalse(duel["drawn"])
-        self.assertEqual(len(duel["sets"]), 4)
-        self.assertEqual(calls[1:], ["master1", "master2", "master3"])
+        self.assertEqual(levels, [3, 4, 6, 10])
 
-    def test_a_draw_only_after_the_cap(self) -> None:
-        from backend import turn_controller as tc
-
+    def test_a_set_where_every_call_failed_stops_the_step(self) -> None:
         def attempts(round_number, puzzles, players):
-            return [mock.Mock(agent_id=p["agent_id"], rung_index=r, is_correct=True, thrown=False, answer="x", error=None)
+            return [mock.Mock(agent_id=p["agent_id"], rung_index=r, is_correct=False, thrown=False, answer=None, error="timeout")
                     for p in players for r in range(5)]
 
-        conn = sqlite3.connect(":memory:")
-        with mock.patch.object(tc, "_season_seed", return_value=7), \
-             mock.patch.object(tc, "first_ladder_level", return_value=3), \
-             mock.patch.object(tc, "should_use_live_llm", return_value=False), \
-             mock.patch.object(tc, "_agent_row", side_effect=lambda c, aid: {"agent_id": aid}), \
-             mock.patch.object(fire, "duel_puzzles", side_effect=lambda *a, **k: [{"puzzle_id": f"p{i}", "difficulty": "x"} for i in range(5)]), \
-             mock.patch.object(tc, "_deterministic_challenge_attempts", side_effect=attempts):
-            duel = tc._run_duel(conn, 9, ["a", "b"])
-        self.assertTrue(duel["drawn"])
-        self.assertEqual(len(duel["sets"]), fire.MAX_DUEL_SETS)
+        with self.assertRaises(RuntimeError):
+            self._duel(attempts, live=True)
+
+    def test_scripted_players_level_for_ever_end_only_in_offline_runs(self) -> None:
+        def attempts(round_number, puzzles, players):
+            return [mock.Mock(agent_id=p["agent_id"], rung_index=r, is_correct=r < 2, thrown=False, answer="x", error=None)
+                    for p in players for r in range(5)]
+
+        duel = self._duel(attempts, live=False)
+        self.assertTrue(duel["drawn"] and duel["offline"])
+        self.assertEqual(len(duel["sets"]), fire.OFFLINE_SET_LIMIT)
 
 
 def _season(folder: Path) -> Path:

@@ -573,11 +573,13 @@ CHANGES: list[dict[str, Any]] = [
         "since": "2026-11-30T23:00",
         "title": "A fire that always ends on skill",
         "changes": [
-            "The fire at the final four climbs a ladder until one player gets fewer right. Each set is five puzzles, the same for both; while they stay level, the next set is one level harder. Above the hardest ladder level it goes on into puzzles that grow every step: more islanders in the knights-and-knaves puzzle (14, 16, 18, then 20), more colours in the code to break (9, then 10), and more people and rules in the line-ordering count. A draw fixed by the season seed decides only after 12 level sets, and the record says so. Through v47 the fire had two sets, the second one level up, then the draw.",
+            "The fire at the final four goes on until one player gets fewer right; there is no draw and no limit on sets. Each set is five puzzles, the same for both, on new puzzles every time. While both solve all five the next set is harder, by 1, 2, 4, then 8 levels; when both solve none it steps back to halfway between the last level both solved and this one; when both solve some it stays at the same level. Through v47 the fire had two sets, the second one level up, then a draw fixed by the season seed.",
+            "Above the hardest ladder level the fire's puzzles have no size limit: knights and knaves with any number of islanders (14 at the first step, 2 more each step; one answer is guaranteed by the parity statements), counting the paths across a grid with blocked squares (7 by 7 at the first step, 1 more each way each step), and tracing a stack machine through a program (30 instructions at the first step, 10 more each step). Within a set each rung is one step harder than the one before.",
+            "A set in which every call failed decides nothing: the step stops and the season waits, rather than playing on.",
             "An operator can have a fire played again (scripts/season_ctl.py replay-fire, backend/fire_replay.py). Everything the game wrote after the final four's choice moves to an audit table with the ruling, nothing is deleted, the player sent home is back, each notebook goes back to the exact text the season's prompt log shows from before the fire, and the fire is made again on new puzzles. The report shows the ruling and the first fire's result.",
-            "Why: in the first frontier season the fire was already at the hardest ladder level, so its second set was no harder than its first. Grok 4.7 and Claude Fable 5.2 both answered all ten puzzles right and the seeded draw sent Fable home. Danny, 2026-11-30: the fire must surface a winner; it was played again under this rule.",
+            "Why: in the first frontier season the fire was already at the hardest ladder level, so its second set was no harder than its first. Grok 4.7 and Claude Fable 5.2 both answered all ten puzzles right and the seeded draw sent Fable home. Danny, 2026-11-30: the fire must surface a winner, its ladder must allow for any difficulty, and that fire was played again under this rule.",
         ],
-        "fingerprint": "8f2adc01bd8fd1e4",
+        "fingerprint": "c659ed2fd245334f",
     },
 ]
 

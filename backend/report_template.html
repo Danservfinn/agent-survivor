@@ -779,7 +779,7 @@ function hero() {
     // an operator's ruling on the season, shown where nobody can miss it (backend/fire_replay.py)
     (D.rulings || []).map(function (r) {
       return h("div", { class: "banner ruling" }, h("strong", { text: "Round " + r.round + ": the fire was played again. " }),
-        "The first fire ended level and a draw decided it (" + named((r.first_fire || "").replace(/\.$/, "")) + "). The operator ruled that a fire must end on skill, and it was played again under rules v48, whose puzzles get harder each set until one player gets fewer right. Everything after the final four's choice was played again; the first run's record is kept for audit.");
+        "The first fire ended level and a draw decided it (" + named((r.first_fire || "").replace(/\.$/, "")) + "). The operator ruled that a fire must end on skill, and it was played again under rules v48, whose fire goes on, harder while both players solve everything, until one gets fewer right, with no draw. Everything after the final four's choice was played again; the first run's record is kept for audit.");
     }),
     stops.length ? h("div", { class: "card tl" },
       h("div", { class: "tl-head" }, h("span", { class: "tl-label", text: "Elimination order" }), h("span", { class: "tl-winner", text: S.winner ? "Winner: " + S.winner : "" })),

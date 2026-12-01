@@ -8560,8 +8560,9 @@ def _deadlock(
 FIRE_FORMAT = (
     "Fire: this is a duel between {names}, not a challenge for immunity. Each of you answers the same five "
     "puzzles; the one with fewer right goes home{stakes}. Level players are separated by the harder puzzles; "
-    "if still level, you both get five more puzzles, harder than the last set, and so on until one of you gets "
-    "fewer right. This is set {set_number}. Answer time decides nothing, and nothing is gained by answering wrong."
+    "if still level, you both get five new puzzles, harder while you both solve them all, and so on until one of "
+    "you gets fewer right. There is no draw. This is set {set_number}. Answer time decides nothing, and nothing is "
+    "gained by answering wrong."
 )
 
 
@@ -8571,11 +8572,18 @@ def _run_duel(conn, round_number: int, player_ids: list[str]) -> dict[str, Any]:
     alive = sorted(player_ids)
     sets: list[dict[str, Any]] = []
     replay = fire.replay_number(conn, round_number)
-    for set_index in range(fire.MAX_DUEL_SETS):
-        level = fire.duel_level(first_ladder_level(), set_index)
+    live = should_use_live_llm()
+    set_index = -1
+    while True:  # rules v48: no cap and no draw; the ladder has no top
+        set_index += 1
+        if not live and set_index >= fire.OFFLINE_SET_LIMIT:
+            # scripted test players only: they can stay level for ever
+            return {"players": sorted(player_ids), "sets": sets, "loser_id": fire.seeded_draw(alive, seed, round_number),
+                    "drawn": True, "replay": replay, "offline": True}
+        level = fire.next_level(first_ladder_level(), sets)
         puzzles = fire.duel_puzzles(seed, round_number, set_index, level, replay=replay)
         players = [_agent_row(conn, aid) for aid in alive]
-        if should_use_live_llm():
+        if live:
             names = " and ".join(_agent_name(conn, aid) for aid in alive)
             stakes = " tonight" if len(alive) == 2 else " tonight, and the rest stay"
             attempts = _live_challenge_attempts(
@@ -8589,6 +8597,9 @@ def _run_duel(conn, round_number: int, player_ids: list[str]) -> dict[str, Any]:
             if attempt.is_correct and not attempt.thrown and attempt.agent_id in right:
                 right[attempt.agent_id].append(int(attempt.rung_index))
         scores = fire.set_scores(right)
+        if attempts and all(a.error for a in attempts):
+            # every call failed: a fault, not a level result; the step stops and the season waits
+            raise RuntimeError(f"fire set {set_index + 1}: every call failed; the fire is not decided")
         sets.append({
             "level": level,
             "puzzle_ids": [puzzle["puzzle_id"] for puzzle in puzzles],
@@ -8599,7 +8610,6 @@ def _run_duel(conn, round_number: int, player_ids: list[str]) -> dict[str, Any]:
         alive = fire.lowest(scores)
         if len(alive) == 1:
             return {"players": sorted(player_ids), "sets": sets, "loser_id": alive[0], "drawn": False, "replay": replay}
-    return {"players": sorted(player_ids), "sets": sets, "loser_id": fire.seeded_draw(alive, seed, round_number), "drawn": True, "replay": replay}
 
 
 def _duel_score_text(conn, duel: dict[str, Any]) -> str:
@@ -8607,7 +8617,7 @@ def _duel_score_text(conn, duel: dict[str, Any]) -> str:
     for number, played in enumerate(duel["sets"], start=1):
         scores = ", ".join(f"{_agent_name(conn, aid)} {s['right']}" for aid, s in sorted(played["scores"].items()))
         parts.append(f"set {number}: {scores}" if len(duel["sets"]) > 1 else scores)
-    return "; ".join(parts) + (f"; still level after {len(duel['sets'])} sets, so the seeded draw decided" if duel.get("drawn") else "")
+    return "; ".join(parts) + ("; still level, so the seeded draw decided" if duel.get("drawn") else "")
 
 
 def _round_event_payload(conn, round_number: int, kind: str) -> dict[str, Any] | None:
@@ -8619,8 +8629,8 @@ def _round_event_payload(conn, round_number: int, kind: str) -> dict[str, Any] |
 
 FIRE_CHOICE_SCENE = (
     "Final four: nobody is voted out tonight. You hold immunity, so you go to the final three. Choose ONE of the "
-    "other three to take with you; the other two make fire, a duel on sets of five puzzles that get harder until "
-    "one gets fewer right, and the loser goes home and joins the jury. Think about who you can beat in front of the jury, and who would beat you in the duel or at "
+    "other three to take with you; the other two make fire, a duel on sets of five puzzles, harder while both solve "
+    "them all, until one gets fewer right, and the loser goes home and joins the jury. Think about who you can beat in front of the jury, and who would beat you in the duel or at "
     "the final vote. Put that player's id in target_id. Your dialogue is said aloud to everyone."
 )
 
