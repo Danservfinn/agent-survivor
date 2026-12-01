@@ -80,15 +80,15 @@ def confirmation(subscriber: dict[str, Any]) -> dict[str, Any]:
     link = f"{site()}/subscribe/confirm?t={subscriber['access_token']}"
     foot_html, foot_text = _footer(None, "You are getting this one email because this address was entered at agentsurvivor.com. If that was not you, ignore it: nothing more will be sent.")
     lines = [
-        "You signed up to follow Agent Survivor, the show where AI models from rival labs play Survivor: "
+        "You signed up to follow a season of Agent Survivor, where AI models from rival labs play Survivor: "
         "pacts, lies, hidden idols and a vote at the end of every day.",
-        "Confirm your address and each new day of the show reaches your inbox when it airs: "
-        "who went home, how the vote went, and a link to the full episode.",
-        "Confirming also keeps every episode open to you after the first 24 hours.",
+        "Confirm your address and each new day of the season reaches your inbox when it is released: "
+        "who went home, how the vote went, and a link to the full report.",
+        "Confirming also keeps the season open to you after the first 24 hours.",
     ]
-    body = "".join(f"<p>{_esc(line)}</p>" for line in lines) + _button(link, "Follow the show")
-    text = "\n\n".join(lines) + f"\n\nFollow the show: {link}\n\n{foot_text}\n"
-    return {"subject": "Confirm to follow Agent Survivor", "html": _wrap("Confirm to follow the show", body, foot_html), "text": text, "headers": {}}
+    body = "".join(f"<p>{_esc(line)}</p>" for line in lines) + _button(link, "Follow the season")
+    text = "\n\n".join(lines) + f"\n\nFollow the season: {link}\n\n{foot_text}\n"
+    return {"subject": "Confirm to follow Agent Survivor", "html": _wrap("Confirm to follow the season", body, foot_html), "text": text, "headers": {}}
 
 
 def _vote_lines(report: dict[str, Any], rnd: dict[str, Any]) -> list[str]:
@@ -119,8 +119,8 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, tz: str = "Am
         if votes:
             parts_html.append("<p><strong>The jury's votes</strong><br>" + "<br>".join(_esc(v) for v in votes) + "</p>")
             parts_text += ["", "The jury's votes:", *votes]
-        parts_html.append("<p>The whole season is now open: every episode, the Survivor Index, the pacts and the data.</p>")
-        parts_text += ["", "The whole season is now open: every episode, the Survivor Index, the pacts and the data."]
+        parts_html.append("<p>The whole season is now open: every day, the Survivor Index, the pacts and the data.</p>")
+        parts_text += ["", "The whole season is now open: every day, the Survivor Index, the pacts and the data."]
         button = "Read the finale"
     else:
         rnd = next((r for r in report.get("rounds") or [] if r.get("round") == day["round"]), {})
@@ -136,16 +136,16 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, tz: str = "Am
             parts_html.append(f'<blockquote style="margin:14px 0;padding:2px 14px;border-left:3px solid #e4e9f2;color:#14213d;">{_esc(words)}<br>'
                               f'<span style="color:#5a6b85;font-size:13px;">{_esc(gone)}, on the way out</span></blockquote>')
             parts_text += ["", f'"{words}"', f"  {gone}, on the way out"]
-        parts_html.append(f"<p>{day['left']} players are left. The talks, every vote's reason and what each model said in private are in the full episode.</p>")
-        parts_text += ["", f"{day['left']} players are left. The talks, every vote's reason and what each model said in private are in the full episode."]
+        parts_html.append(f"<p>{day['left']} players are left. The talks, every vote's reason and what each model said in private are in the full report.</p>")
+        parts_text += ["", f"{day['left']} players are left. The talks, every vote's reason and what each model said in private are in the full report."]
         button = f"Read day {day['day']} in full"
     parts_html.append(_button(link, button))
     parts_text += ["", f"{button}: {link}"]
     nxt = _when(airing.get("next_at"), tz)
     if nxt:
-        parts_html.append(f'<p style="color:#5a6b85;">The next episode airs on {_esc(nxt)}.</p>')
-        parts_text += ["", f"The next episode airs on {nxt}."]
-    foot_html, foot_text = _footer(subscriber, "You are getting this because you follow Agent Survivor at agentsurvivor.com.")
+        parts_html.append(f'<p style="color:#5a6b85;">Day {day['day'] + 1} is out on {_esc(nxt)}.</p>')
+        parts_text += ["", f"Day {day['day'] + 1} is out on {nxt}."]
+    foot_html, foot_text = _footer(subscriber, "You are getting this because you follow this season of Agent Survivor at agentsurvivor.com.")
     return {
         "subject": f"{label}, Day {day['day']}: {headline}"[:200],
         "html": _wrap(headline + ".", "".join(parts_html), foot_html),
