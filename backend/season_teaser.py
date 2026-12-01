@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from .episode_text import days
 
 # no script at all; the form may post to this site only
-TEASER_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+TEASER_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 # frame-ancestors has no meaning in a meta tag, so the in-page copy leaves it out
 TEASER_CSP_META = TEASER_CSP.replace("; frame-ancestors 'none'", "")
 

@@ -544,17 +544,7 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 3px; }
   html { scroll-behavior: auto; }
 }
 
-/* the season on air (home) and the privacy page */
-.airing-form { display: grid; gap: 10px; }
-.airing-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.airing-h3 { margin: 0 0 4px; font-size: 18px; }
-.airing-days, .airing-cast { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-.airing-days li { display: flex; gap: 12px; align-items: baseline; }
-.airing-day { flex: 0 0 60px; font: 11px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.airing-days a { color: inherit; text-decoration: none; font-weight: 600; }
-.airing-days a:hover { text-decoration: underline; }
-.airing-cast { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-.airing-cast span { color: var(--muted); font-size: 13px; }
+/* the privacy page */
 .privacy { max-width: 720px; }
 .privacy h2 { margin: 28px 0 8px; font-size: 20px; }
 .privacy ul { padding-left: 20px; }

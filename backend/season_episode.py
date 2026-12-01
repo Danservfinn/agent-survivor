@@ -7,7 +7,8 @@ backend/episode_story.py; the pictures are the season's painted scenes
 
 The look: an illustrated dispatch. Warm paper, black ink, slab headlines and
 comic-panel plates with a narration-box caption, to sit with the graphic-novel
-pictures. Fonts are the reader's own (no font is fetched from anywhere).
+pictures. The fonts (Zilla Slab, Source Serif 4; SIL Open Font License) are served
+from this site, the same as the home page's.
 
 A visitor without the reader's cookie gets the open chapters, the result and
 the lead picture, then the sign-up form in place of the rest.
@@ -24,9 +25,14 @@ EPISODE_CSP = TEASER_CSP
 TRIBE_HEX = {"Ember": "#e2531b", "Tide": "#1e5aa8"}
 
 _STYLE = """
+@font-face{font-family:"Zilla Slab";font-weight:700;font-display:swap;src:url(/fonts/zilla-slab-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Zilla Slab";font-weight:600 900;font-display:swap;src:url(/fonts/zilla-slab-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Source Serif 4";font-weight:400;font-display:swap;src:url(/fonts/source-serif-4-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Source Serif 4";font-weight:400;font-style:italic;font-display:swap;src:url(/fonts/source-serif-4-latin-400-italic.woff2) format("woff2")}
+@font-face{font-family:"Source Serif 4";font-weight:600 700;font-display:swap;src:url(/fonts/source-serif-4-latin-600-normal.woff2) format("woff2")}
 :root{--paper:#f3ead6;--card:#fbf6e9;--ink:#16130e;--soft:#5b5346;--torch:#e2531b;--jungle:#1c5b3c;--tide:#1e5aa8;--sun:#ffd76a;
---slab:Rockwell,"Rockwell Nova","Roboto Slab","DejaVu Serif",Georgia,serif;
---text:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+--slab:"Zilla Slab",Rockwell,"Rockwell Nova","Roboto Slab",Georgia,serif;
+--text:"Source Serif 4","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
 --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}

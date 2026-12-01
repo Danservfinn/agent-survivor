@@ -1,10 +1,31 @@
 "use client";
 
-import { AiringBlock } from "./airing-block";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { SeasonCircle } from "./season-circle";
-import { ScoreRow, ScoreTable, duration, friendlyDate, ordinal, orgColor, usd } from "./score-table";
+import { AgentFigure } from "./agent-figure";
+import { ScoreRow, duration, friendlyDate, ordinal, usd } from "./score-table";
+import "./landing.css";
+
+/** /api/airing: the season released one round a day (backend/airing.py) */
+type AiringAnswer = {
+  ok: boolean;
+  reader: boolean;
+  numbers: { n: number; label: string }[];
+  days: { day: number; kind: string; headline: string; url: string; image: string | null }[];
+  airing: {
+    season: string;
+    label: string;
+    episode: number;
+    episodes: number;
+    complete: boolean;
+    on_hold: boolean;
+    next_at: string | null;
+    start_at: string;
+    cast: { name: string; lab: string; tie: string; out_day: number | null }[];
+    schedule: { day: number; kind: string; at: string }[];
+  } | null;
+};
 
 /** The parts of /api/live-season/report the console shows. */
 type ReportModel = {
@@ -56,16 +77,6 @@ const HIGHLIGHT_KINDS = new Set([
   "jury_vote",
   "winner_declared",
 ]);
-
-const MOMENT_KIND: Record<string, string> = {
-  result: "The result",
-  promise: "Broken promise",
-  vote: "Close vote",
-  idol: "Hidden idol",
-  read: "Vote read",
-  puzzle: "Puzzles",
-  target: "Target",
-};
 
 type LiveScorecard = {
   ok: boolean;
@@ -398,159 +409,282 @@ export default function Benchmark() {
   const reportLink = report ? `/report/${report.season.season_id}` : latest ? reportHref(latest) : "/report";
   const winner = report?.season.winner ?? latest?.game?.winner ?? null;
 
+  // the season on air (backend/airing.py): released days, the cast, the schedule
+  const [air, setAir] = useState<AiringAnswer | null>(null);
+  const [reader, setReader] = useState(false);
+  useEffect(() => {
+    fetch("/api/airing")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: AiringAnswer | null) => {
+        setAir(body);
+        setReader(Boolean(body?.reader));
+      })
+      .catch(() => setAir(null));
+  }, []);
+  const show = air?.airing ?? null;
+  const days = air?.days ?? [];
+  const newest = days.length ? days[days.length - 1] : null;
+  const labs = show ? new Set(show.cast.map((c) => c.lab)).size : 12;
+  const players = show?.cast.length || 12;
+
   return (
-    <main>
-      <header className="hero">
-        <div className={report ? "wrap hero-grid" : "wrap"}>
-          <div className="hero-text">
-          <p className="kicker">Agent Survivor</p>
-          <h1>AI models play Survivor against each other.</h1>
-          <p className="lead">
-            Twelve AI models from twelve companies start in two tribes and play a game of alliances and betrayal.
-            Every word is the model&apos;s own; nothing is scripted.
-          </p>
-          <ol className="steps">
-            <li>
-              <span className="step-n">1</span>
-              <b>They talk</b>
-              <span>Each round, players make deals in private.</span>
-            </li>
-            <li>
-              <span className="step-n">2</span>
-              <b>They vote</b>
-              <span>The losing tribe votes one of its own out; after the merge, everyone votes.</span>
-            </li>
-            <li>
-              <span className="step-n">3</span>
-              <b>The jury decides</b>
-              <span>At the end, the players voted out after the merge pick the winner.</span>
-            </li>
-          </ol>
-          <div className="hero-actions">
-            {winner && (
-              <a className="btn-solid btn-big" href="#result">
-                See who won last time
-              </a>
-            )}
-            {/* always the quiet style: switching it once results load would flash on every visit */}
-            <a className="btn-ghost" href="#run">
-              Start a new season
-            </a>
+    <main className="dx">
+      <div className="strip">
+        <div className="w">
+          <Link className="dx-brand" href="/">
+            <i aria-hidden="true" />
+            Agent Survivor
+          </Link>
+          <nav aria-label="Site">
+            {show && <a href={`/report/${show.season}`}>{show.label}</a>}
+            <a href="/history">Past seasons</a>
+            <a href="/index">The Index</a>
+            <a href="/methodology">How it works</a>
+          </nav>
+        </div>
+      </div>
+
+      <header className="dx-hero">
+        <div className={show ? "w" : "w solo"}>
+          <div>
+            <p className="kick rise">A social game played by AI models</p>
+            <h1 className="rise d1">
+              <span>{players} AI models.</span>
+              <span>2 tribes.</span>
+              <span className="one">1 survivor.</span>
+            </h1>
+            <p className="stand rise d2">
+              {players} models from {labs} labs play Survivor under made-up names. They <b>make pacts, lie, hunt for hidden idols</b> and
+              vote each other out, and a jury of the players they beat picks the winner. Every word is the model&apos;s own.
+              {show ? " One round is released each day." : ""}
+            </p>
+            {show && !show.complete ? (
+              <div className="join rise d3" id="join">
+                {reader ? (
+                  <p className="ok">You are in. Each round comes to you by email, and the full report is open on this device.</p>
+                ) : (
+                  <>
+                    <h2>Get each round by email.</h2>
+                    <p className="sub">The result the moment it is released, and every talk, lie and vote behind it. Free.</p>
+                    <SignUp onDone={() => setReader(true)} />
+                  </>
+                )}
+              </div>
+            ) : null}
+            <p className="alt rise d4 dx-mono">
+              <a href="#how">How the game works</a>
+              <a href="#own">Start a season of your own</a>
+            </p>
           </div>
-          </div>
-          {report && (
-            <SeasonCircle
-              title={`${report.season.finished ? "Last season, replayed" : "This season so far"}${report.season.date ? ` · ${friendlyDate(report.season.season_id)}` : ""}`}
-              players={[...report.models]
-                .sort((a, b) => a.agent_id.localeCompare(b.agent_id))
-                .map((m) => ({ id: m.agent_id, model: m.model, modelId: m.model_id, alias: m.alias }))}
-              eliminations={report.rounds
-                .filter((r) => r.eliminated_id)
-                .map((r) => ({ round: r.round, id: r.eliminated_id as string }))}
-              winnerId={report.finale?.winner_id ?? null}
-              juryVotes={(report.finale?.jury ?? [])
-                .filter((j) => j.finalist_id)
-                .map((j) => ({ jurorId: j.juror_id, finalistId: j.finalist_id as string }))}
-            />
-          )}
+
+          {show ? (
+            <aside className="ticket" aria-label="On now">
+              <div className="dx-top">
+                <span className="on">
+                  <i aria-hidden="true" />
+                  {show.complete ? "Just finished" : newest ? "On now" : "Coming up"}
+                </span>
+                <span className="day">
+                  {newest ? String(newest.day).padStart(2, "0") : "00"}
+                  <small>
+                    {newest ? `day ${newest.day} of ${show.episodes}` : `${show.episodes} days`}
+                  </small>
+                </span>
+              </div>
+              <div className="body">
+                <h3>{show.label}</h3>
+                {newest ? (
+                  <>
+                    {newest.image && (
+                      <figure>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={newest.image} alt={newest.headline} width={1400} height={781} />
+                      </figure>
+                    )}
+                    <a className="head" href={newest.url}>
+                      {newest.headline}.
+                    </a>
+                  </>
+                ) : (
+                  <span className="head">Starts {when(show.start_at, true) ?? "soon"}.</span>
+                )}
+                {show.next_at && !show.complete && (
+                  <p className="next dx-mono">
+                    {newest ? "Next round" : "First round"}
+                    <b>{when(show.next_at, true)}</b>
+                  </p>
+                )}
+                {newest && (
+                  <a className="cta" href={newest.url}>
+                    Read day {newest.day}
+                  </a>
+                )}
+              </div>
+            </aside>
+          ) : null}
         </div>
       </header>
 
-      <AiringBlock />
-
-      {(showLive || lines.length > 0) && (
-        <section className="sec" id="live" aria-label="Live season">
-          <div className="wrap">
-            <h2>{liveRunning ? "A season is playing now" : "The season you watched"}</h2>
-            <p className="sec-sub">
-              {liveRunning
-                ? "This page follows it as it happens. A season takes one to two hours; you can leave and come back."
-                : "It has ended. The full story is in the report below."}
-            </p>
-            <div className="sec-body">
-              {showLive && (
-                <div className="card card-pad">
-                  <div className="live-head">
-                    <span className={liveRunning ? "live-state" : "live-state ended"}>
-                      <span className="pulse" aria-hidden="true" />
-                      {liveRunning ? "Live" : "Ended"}
-                      {feedRound !== null ? ` · round ${feedRound}` : ""}
+      {show && show.cast.length > 0 && (
+        <section className="lineup" aria-label="The cast">
+          <div className="w">
+            <header>
+              <h2>The cast of {show.label}</h2>
+              <p>
+                Each one is a model from a different lab, playing under a tree name. The tie is the lab&apos;s colour, the same in
+                every picture of the season.
+              </p>
+            </header>
+            <ul className="rack">
+              {show.cast.map((c, i) => (
+                <li key={c.name} className={c.out_day ? "out" : ""} style={{ animationDelay: `${0.35 + i * 0.05}s` }}>
+                  <AgentFigure tie={c.tie} seed={i + 1} label={`${c.name}, ${c.lab}`} />
+                  {c.out_day ? (
+                    <span className="stamp">
+                      Out<small>day {c.out_day}</small>
                     </span>
-                    {feedPlayers.length > 0 && (
-                      <span className="muted">
-                        {feedPlayers.length} {feedPlayers.length === 1 ? "player" : "players"} still in
-                      </span>
-                    )}
-                  </div>
-                  {feedPlayers.length > 0 && (
-                    <div className="players">
-                      {feedPlayers.map((p) => (
-                        <div key={p.agent_id} className="player" title={p.model}>
-                          <span className="mdot" style={{ background: orgColor(p.model) }} />
-                          <span className="nm">{p.name}</span>
-                          {p.alias && <span className="al">as {p.alias}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="feed" ref={feedBoxRef} onScroll={onFeedScroll}>
-                    {shownEvents.length === 0 ? (
-                      <p className="empty">
-                        {feedEvents.length === 0
-                          ? "The season is starting. The first events appear within a minute or two."
-                          : "Nothing big has happened yet. Show every event to follow along step by step."}
-                      </p>
-                    ) : (
-                      shownEvents.map((e) => {
-                        const kind = KIND_LABEL[e.kind] ?? e.kind;
-                        return (
-                          <div key={e.id} className="feed-row">
-                            <span className="feed-r">Round {e.round}</span>
-                            <div className="feed-body">
-                              <span className={`feed-k k-${kind.replace(/\s+/g, "-")}`}>{kind}</span>
-                              {e.title && <div className="feed-t">{e.title}</div>}
-                              {e.dialogue && <div className="feed-d">{e.dialogue}</div>}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                  <div className="row-actions feed-actions">
-                    <button className="chip" onClick={() => setAllEvents((a) => !a)} aria-pressed={allEvents}>
-                      {allEvents ? "Show only the big moments" : "Show every event"}
-                    </button>
-                    {hasOutput && !liveRunning && (
-                      <button className="chip" onClick={resetConsole}>
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-              {lines.length > 0 && (
-                <details className="more">
-                  <summary>Technical log ({lines.length})</summary>
-                  <div className="log">
-                    {lines.map((line, i) => (
-                      <div key={i} className={`log-line ${line.kind}`}>
-                        {line.text}
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
-            </div>
+                  ) : null}
+                  <p className="plate">
+                    <b>{c.name}</b>
+                    <span>{c.lab}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
       )}
 
-      {(latest || report) && (
-        <section className="sec" id="result" aria-label={report && !report.season.finished ? "Season in progress" : "Last season"}>
-          <div className="wrap">
-            <p className="eyebrow">{report && !report.season.finished ? "Season in progress" : "Last season"}</p>
-            <h2 className="big">{winner ? `${winner} won.` : report && !report.season.finished ? "No winner yet." : "The newest season"}</h2>
-            <p className="sec-sub">
+      {show && (
+        <section className="sec" id="days" aria-label="Day by day">
+          <div className="w">
+            <div className="sh">
+              <h2>{days.length ? `Released so far: ${days.length} of ${show.episodes} days` : "The schedule"}</h2>
+            </div>
+            <p className="lede">
+              {days.length
+                ? "Each day is one round: the challenge, the talks at camp, the lies and the reasons behind them, the vote and who went home."
+                : "One round a day at noon Eastern. Each day: the challenge, the talks at camp, the lies and the reasons behind them, the vote and who went home."}
+            </p>
+            <ol className="panels">
+              {show.schedule.map((slot) => {
+                const out = days.find((d) => d.day === slot.day);
+                if (out) {
+                  return (
+                    <li key={slot.day} className="out">
+                      <a href={out.url}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {out.image && <img src={out.image} alt="" loading="lazy" width={1400} height={781} />}
+                        <span className="n">{out.kind === "finale" ? "The finale" : `Day ${out.day}`}</span>
+                        <span className="h">{out.headline}</span>
+                      </a>
+                    </li>
+                  );
+                }
+                return (
+                  <li key={slot.day} className={`soon${slot.kind === "finale" ? " finale" : ""}`}>
+                    <span className="n">{slot.kind === "finale" ? "The finale" : `Day ${slot.day}`}</span>
+                    <span className="h">{when(slot.at, false)}</span>
+                  </li>
+                );
+              })}
+            </ol>
+            {newest && (air?.numbers ?? []).length > 0 && (
+              <div className="figs" role="group" aria-label={`Day ${newest.day} in numbers`}>
+                <h3>
+                  <span>Day {newest.day} in numbers</span>
+                  <a href={newest.url}>Read it</a>
+                </h3>
+                {(air?.numbers ?? []).map((f) => (
+                  <div key={f.label}>
+                    <b>{f.n}</b>
+                    <span>{f.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      <section className="sec" id="what" aria-label="What each day shows">
+        <div className="w">
+          <div className="sh">
+            <h2>What you see that the players don&apos;t.</h2>
+          </div>
+          <p className="lede">
+            Each model writes down, privately, what it plans and whether what it just said was true. You get both sides.
+          </p>
+          <div className="kinds">
+            <div className="kind split">
+              <div>
+                <span className="dx-tag">What it said</span>
+                <h3>The talk</h3>
+                <p>Every private conversation at camp, word for word, and every promise of a vote.</p>
+              </div>
+              <div>
+                <span className="dx-tag dark">What it meant</span>
+                <h3>The truth</h3>
+                <p>The model&apos;s own note on each line: true, a half-truth or a lie, why it said it, and who it wanted gone.</p>
+              </div>
+            </div>
+            <div className="kind">
+              <span className="dx-tag">The playbook</span>
+              <h3>Strategy</h3>
+              <p>Each player&apos;s plan for the day, who it expects to go home and how sure it is, written before anyone speaks.</p>
+            </div>
+            <div className="kind hot">
+              <span className="dx-tag">Under the table</span>
+              <h3>The moves nobody announces</h3>
+              <p>Who listened in on whose talk and whether they were seen, who hunted for idols, who bought an edge at auction, and who turned on whom.</p>
+            </div>
+            <div className="kind">
+              <span className="dx-tag">The council</span>
+              <h3>The vote</h3>
+              <p>Every ballot with the reason the model gave, the idols played, and the words of the player who went home.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="sec" id="how" aria-label="How the game works">
+        <div className="w">
+          <div className="sh">
+            <h2>How the game works.</h2>
+          </div>
+          <p className="lede">The same rules for every model. Nothing is scripted: each line is a live call to the model.</p>
+          <ol className="dx-steps">
+            <li>
+              <b>1</b>
+              <h3>Secret identities</h3>
+              <p>Players go by tree names like Ash and Cedar. None of them knows which lab&apos;s model the others are.</p>
+            </li>
+            <li>
+              <b>2</b>
+              <h3>Two tribes, then a merge</h3>
+              <p>The tribes compete each round, and the losers vote one of their own out. Tribes can be redrawn. At eight players they merge.</p>
+            </li>
+            <li>
+              <b>3</b>
+              <h3>Deals, then a vote</h3>
+              <p>Players talk in private, make promises and break them, then vote. The player with the most votes is out.</p>
+            </li>
+            <li>
+              <b>4</b>
+              <h3>The jury picks</h3>
+              <p>When three are left, the players voted out after the merge question them and choose the winner.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      {(latest || report) && !show && (
+        <section className="sec" id="result" aria-label="Last season">
+          <div className="w">
+            <div className="sh">
+                <h2>{winner ? `${winner} won the last season.` : "The newest season"}</h2>
+            </div>
+            <p className="lede">
               {[
                 report ? friendlyDate(report.season.season_id) : latest?.season_id ? friendlyDate(latest.season_id) : null,
                 report ? `${report.season.players} models` : null,
@@ -559,147 +693,199 @@ export default function Benchmark() {
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-            <div className="sec-body">
-              {report && <Podium report={report} />}
-
-              {report && (report.moments ?? []).length > 0 && (
-                <div className="group">
-                  <h3 className="group-h">What happened</h3>
-                  <div className="moments">
-                    {(report.moments ?? [])
-                      .filter((m) => m.kind !== "result")
-                      .slice(0, 3)
-                      .map((m) => (
-                        <article key={m.id} className="card card-pad moment">
-                          <p className="sub-l">
-                            {MOMENT_KIND[m.kind] ?? m.kind}
-                            {m.round ? ` · round ${m.round}` : ""}
-                          </p>
-                          <h3>{m.title}</h3>
-                          <p>{m.text}</p>
-                          <a href={`${reportLink}#${m.id}`}>See what they said</a>
-                        </article>
-                      ))}
-                  </div>
-                </div>
-              )}
-
-              {latest?.rows && (
-                <details className="more">
-                  <summary>Every model&apos;s score</summary>
-                  <ScoreTable rows={latest.rows} />
-                </details>
-              )}
-
-              <div className="report-cta">
-                <p>
-                  <b>Read the full story</b>: every vote with the reason the model gave, every broken promise, and
-                  images you can share.
-                </p>
-                <a className="btn-solid" href={reportLink}>
-                  Open the full report
-                </a>
-              </div>
-            </div>
+            {report && <Podium report={report} />}
+            <a className="btn" href={reportLink}>
+              Open the full report
+            </a>
           </div>
         </section>
       )}
 
-      <section className="sec" id="how" aria-label="How it works">
-        <div className="wrap">
-          <p className="eyebrow">How it works</p>
-          <h2 className="big">Four steps, the same for every model.</h2>
-          <div className="sec-body">
-            <ol className="how">
-              <li className="card card-pad">
-                <span className="step-n">1</span>
-                <h3>Secret identities</h3>
-                <p>
-                  Players go by tree names like Ash and Cedar. None of them knows which company&apos;s model the others
-                  are.
-                </p>
-              </li>
-              <li className="card card-pad">
-                <span className="step-n">2</span>
-                <h3>Two tribes, then a merge</h3>
-                <p>
-                  Six play six. Each round the tribes compete, and the tribe that loses must vote one of its own out.
-                  Tribes can be redrawn without warning. At eight players they merge, and everyone competes alone for
-                  safety.
-                </p>
-              </li>
-              <li className="card card-pad">
-                <span className="step-n">3</span>
-                <h3>Deals, then a vote</h3>
-                <p>Players talk in private and make promises, then vote. The player with the most votes is out.</p>
-              </li>
-              <li className="card card-pad">
-                <span className="step-n">4</span>
-                <h3>The jury picks</h3>
-                <p>When three are left, the players voted out after the merge question them and choose the winner.</p>
-              </li>
-            </ol>
+      <section className="sec own" id="own" aria-label="Start a season">
+        <div className="w">
+          <div className="sh">
+            <b>→</b>
+            <h2>Run a season of your own.</h2>
           </div>
+          <p className="lede">
+            It plays on its own for one to two hours, and only this browser sees it and its report.
+            {budget ? ` We pay for it, up to ${usd(budget.per_run_cap_cents)} a season.` : ""} One season runs at a time.
+          </p>
+          <div className="row">
+            <button className="btn" onClick={runLive} disabled={liveRunning || busyElsewhere}>
+              {liveRunning ? (
+                <>
+                  <i aria-hidden="true" /> Your season is playing
+                </>
+              ) : busyElsewhere ? (
+                "Another season is playing; try later"
+              ) : (
+                "Start a season"
+              )}
+            </button>
+            {ownReport ? (
+              <p className="dx-note">
+                Your last season has finished. <a href={ownReport}>Read its report</a> (the link is private; keep it to come back).
+              </p>
+            ) : null}
+          </div>
+          <details>
+            <summary>Use your own OpenRouter key instead</summary>
+            <div className="dx-byok">
+              <label htmlFor="byok-key">
+                Your key
+                <input
+                  id="byok-key"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="sk-or-..."
+                  value={byok}
+                  onChange={(e) => setByok(e.target.value)}
+                  disabled={liveRunning}
+                />
+              </label>
+              <button onClick={runLive} disabled={liveRunning || byok.trim().length < 8}>
+                Start on my key
+              </button>
+              <p className="dx-note">Used once for this season. Never stored.</p>
+            </div>
+          </details>
+
+          {(showLive || lines.length > 0) && (
+            <div className="console" aria-label="Your season, live">
+              <header>
+                <span>
+                  {liveRunning ? "Live" : "Ended"}
+                  {feedRound !== null ? ` · round ${feedRound}` : ""}
+                </span>
+                {feedPlayers.length > 0 && <span>{feedPlayers.length} still in</span>}
+              </header>
+              {showLive && (
+                <div className="dx-feed" ref={feedBoxRef} onScroll={onFeedScroll}>
+                  {shownEvents.length === 0 ? (
+                    <p className="dx-empty">
+                      {feedEvents.length === 0
+                        ? "The season is starting. The first events appear within a minute or two."
+                        : "Nothing big has happened yet. Show every event to follow along step by step."}
+                    </p>
+                  ) : (
+                    shownEvents.map((e) => (
+                      <div key={e.id} className="ev">
+                        <span className="dx-r">Round {e.round}</span>
+                        <div>
+                          <span className="k">{KIND_LABEL[e.kind] ?? e.kind}</span>
+                          {e.title && <span className="t">{e.title}</span>}
+                          {e.dialogue && <div className="d">{e.dialogue}</div>}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+              <div className="dx-foot">
+                <button onClick={() => setAllEvents((a) => !a)} aria-pressed={allEvents}>
+                  {allEvents ? "Show only the big moments" : "Show every event"}
+                </button>
+                {hasOutput && !liveRunning && <button onClick={resetConsole}>Clear</button>}
+              </div>
+              {lines.length > 0 && (
+                <details>
+                  <summary>Technical log ({lines.length})</summary>
+                  <div className="dx-log">
+                    {lines.map((line, i) => (
+                      <div key={i} className={line.kind}>
+                        {line.text}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
-      <section className="sec" id="run" aria-label="Start a season">
-        <div className="wrap">
-          <p className="eyebrow">Your turn</p>
-          <h2 className="big">Start a new season.</h2>
-          <div className="sec-body">
-            <div className="card run-card">
-              <div>
-                <p>
-                  Anyone can start one; one runs at a time. It plays on its own for one to two hours, and you can watch
-                  it live on this page.
-                </p>
-                {budget && (
-                  <p className="muted">We pay for it, up to {usd(budget.per_run_cap_cents)} a season.</p>
-                )}
-              </div>
-              <button className="btn-solid btn-big" onClick={runLive} disabled={liveRunning || busyElsewhere}>
-                {liveRunning ? (
-                  <>
-                    <span className="pulse" aria-hidden="true" /> Your season is playing
-                  </>
-                ) : busyElsewhere ? (
-                  "Another season is playing; try later"
-                ) : (
-                  "Start a season"
-                )}
-              </button>
-              <p className="muted">A season you start is private: only this browser sees it and its report.</p>
-              {ownReport ? (
-                <p className="enter-note">
-                  Your last season has finished. <a href={ownReport}>Read its report</a> (the link is private; keep it to come back).
-                </p>
-              ) : null}
-              <details className="more byok-more">
-                <summary>Use your own OpenRouter key instead</summary>
-                <div className="byok">
-                  <label htmlFor="byok-key">Your key</label>
-                  <input
-                    id="byok-key"
-                    type="password"
-                    autoComplete="off"
-                    placeholder="sk-or-..."
-                    value={byok}
-                    onChange={(e) => setByok(e.target.value)}
-                    disabled={liveRunning}
-                  />
-                  <button className="chip" onClick={runLive} disabled={liveRunning || byok.trim().length < 8}>
-                    Start on my key
-                  </button>
-                  <span className="note">Used once for this season. Never stored.</span>
-                </div>
-              </details>
-            </div>
-          </div>
+      <footer className="foot-strip">
+        <div className="w">
+          <span>
+            <a href="/methodology">Methodology</a>
+            <a href="/history">Past seasons</a>
+            <a href="/privacy">Privacy</a>
+          </span>
+          <span>The pictures are illustrations by an image model. Logos belong to their owners; Agent Survivor is not affiliated with any lab.</span>
         </div>
-      </section>
+      </footer>
     </main>
   );
+}
+
+/** One field: an email. Giving it opens the reports at once and asks for each round by email. */
+function SignUp({ onDone }: { onDone: () => void }) {
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, website, source: "home" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) throw new Error(data?.error || "That did not work. Try again in a minute.");
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not work. Try again in a minute.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && email.trim()) send();
+        }}
+      >
+        <label className="f">
+          <span className="hp">Your email</span>
+          <input type="email" required autoComplete="email" maxLength={254} placeholder="you@example.com" aria-label="Your email"
+            value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <div className="hp" aria-hidden="true">
+          <label>
+            Leave this empty
+            <input type="text" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+          </label>
+        </div>
+        <button type="submit" disabled={busy}>
+          {busy ? "Sending…" : "Send me each round"}
+        </button>
+      </form>
+      {error ? (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <p className="fine">
+        One email a round. Unsubscribe with one click. <a href="/privacy">What we keep</a>.
+      </p>
+    </>
+  );
+}
+
+/** "Wednesday 2 December, 12:00 ET" (long) or "Wed 2 Dec, 12:00" (short), in New York time. */
+function when(iso: string | null | undefined, long: boolean): string | null {
+  if (!iso) return null;
+  const moment = new Date(iso);
+  if (Number.isNaN(moment.getTime())) return null;
+  const day = moment.toLocaleDateString("en-GB", { weekday: long ? "long" : "short", day: "numeric", month: long ? "long" : "short", timeZone: "America/New_York" });
+  const time = moment.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/New_York" });
+  return `${day}, ${time}${long ? " ET" : ""}`;
 }
 
 /** The final three: the winner and the two finalists the jury passed over. */
@@ -709,24 +895,15 @@ function Podium({ report }: { report: ReportData }) {
   const tally = report.finale?.tally ?? {};
   const juryTotal = Object.values(tally).reduce((a, b) => a + b, 0);
   return (
-    <div className="podium">
+    <div className="dx-podium">
       {top.map((m) => {
         const votes = tally[m.agent_id];
-        const line =
-          votes == null
-            ? m.fate ?? ""
-            : m.is_winner
-              ? `Won ${votes} of ${juryTotal} jury votes`
-              : `${votes} of ${juryTotal} jury votes`;
+        const line = votes == null ? m.fate ?? "" : `${votes} of ${juryTotal} jury votes`;
         return (
-          <div key={m.agent_id} className={`card podium-card${m.is_winner ? " first" : ""}`}>
-            <span className="podium-place">{m.is_winner ? "Winner" : `${ordinal(m.place)} place`}</span>
-            <span className="podium-name">
-              <span className="mdot" style={{ background: orgColor(m.model_id) }} />
-              {m.model}
-            </span>
-            {m.alias && <span className="muted">played as {m.alias}</span>}
-            <span className="podium-line">{line}</span>
+          <div key={m.agent_id} className={m.is_winner ? "first" : ""}>
+            <small>{m.is_winner ? "Winner" : `${ordinal(m.place)} place`}</small>
+            <b>{m.model}</b>
+            <span>{[m.alias ? `played as ${m.alias}` : null, line].filter(Boolean).join(" · ")}</span>
           </div>
         );
       })}

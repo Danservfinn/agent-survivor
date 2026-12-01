@@ -344,6 +344,11 @@ class GateTest(GateCase):
         airing.release(self.sid, 1, purge=False)
         body = json.loads(api.api_airing(request(cookie=self.reader_cookie())).body)
         self.assertEqual((body["airing"]["episode"], len(body["days"]), body["reader"]), (1, 1, True))
+        self.assertEqual(body["days"][0]["url"], f"/report/{self.sid}/day/1")
+        self.assertEqual(len(body["airing"]["schedule"]), len(self.rec["episodes"]))
+        gone = [c for c in body["airing"]["cast"] if c["out_day"]]
+        self.assertEqual([(c["name"], c["out_day"]) for c in gone], [(self.full["names"][self.full["rounds"][0]["eliminated_id"]], 1)])
+        self.assertTrue(all(c["tie"].startswith("#") for c in body["airing"]["cast"]))
         self.assertNotIn(str(self.full["season"]["winner"]) + " wins", json.dumps(body))
 
     def test_a_season_never_planned_is_not_gated(self) -> None:

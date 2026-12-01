@@ -1696,26 +1696,48 @@ async def unsubscribe(request: Request) -> Response:
 @app.get("/api/airing")
 def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
     """Public: the season on air (or the last one aired): its name, which day it is,
-    when the next round comes, the released days' headlines and the cast. Nothing
-    about rounds not yet released."""
-    from . import airing, live_season
+    when each round comes, the released days (headline, page, lead picture), the
+    newest day's figures and the cast with its tie colours and who is out on which
+    day. Built only from the public folder, so nothing about rounds not yet released."""
+    from . import airing, episode_story, live_season, scene_art
     from .episode_text import days
-    from .season_report import cached_season_report
+    from .season_report import _org, cached_season_report
 
     rec = airing.active() or next((r for r in reversed(airing.records()) if r.get("status") == "complete"), None)
-    body: dict[str, Any] = {"ok": True, "airing": None, "days": [], "reader": _reader(request) is not None}
+    body: dict[str, Any] = {"ok": True, "airing": None, "days": [], "numbers": [], "reader": _reader(request) is not None}
     if rec:
         facts = airing.public_facts(rec)
-        folder = Path(live_season.SEASONS_DIR) / rec["season"]
-        released = []
-        if int(rec.get("released") or 0) and (folder / "season.db").exists():
+        sid = rec["season"]
+        folder = Path(live_season.SEASONS_DIR) / sid
+        released: list[dict[str, Any]] = []
+        out_on: dict[str, int] = {}
+        colours: dict[str, str] = {}
+        if (folder / "season.db").exists():
             try:
-                released = [{"day": d["day"], "kind": d["kind"], "headline": d["headline"]} for d in days(cached_season_report(folder))]
-            except Exception:  # noqa: BLE001 - the facts still stand without the headlines
+                report = cached_season_report(folder)
+                colours = {m["agent_id"]: scene_art._color(report, m["agent_id"]) for m in report.get("models") or []}
+                rounds = {r["round"]: r for r in report.get("rounds") or []}
+                listed = days(report) if int(rec.get("released") or 0) else []
+                for item in listed:
+                    lead = episode_story.plates(report, item.get("round")).get("lead")
+                    rnd = rounds.get(item.get("round")) or {}
+                    if rnd.get("eliminated_id"):
+                        out_on[rnd["eliminated_id"]] = item["day"]
+                    released.append({"day": item["day"], "kind": item["kind"], "headline": item["headline"], "url": f"/report/{sid}/day/{item['day']}",
+                                     "image": f"/report/{sid}/share/{lead['file']}?v={lead.get('key') or ''}" if lead else None})
+                if listed and listed[-1].get("round"):
+                    rn = listed[-1]["round"]
+                    body["numbers"] = episode_story.numbers(episode_story.round_moves(folder / "season.db", rn, report), rounds.get(rn) or {})
+            except Exception:  # noqa: BLE001 - the facts still stand without the released days
                 released = []
-        from .season_report import _org
-
-        facts["cast"] = [{"name": p.get("name"), "lab": _org(p.get("model_id"))} for p in facts.get("cast") or []]
+        facts["cast"] = [
+            {"name": p.get("name"), "lab": _org(p.get("model_id")),
+             "tie": episode_story.TIE_HEX.get(colours.get(p.get("agent_id") or "") or scene_art.LAB_COLOR.get(_org(p.get("model_id")).lower(), ""), "#8d9ab3"),
+             "out_day": out_on.get(p.get("agent_id") or "")}
+            for p in facts.get("cast") or []
+        ]
+        facts["schedule"] = [{"day": e["episode"], "kind": e["kind"], "at": airing.due_at(rec, e["episode"]).isoformat(timespec="minutes")}
+                             for e in rec.get("episodes") or []]
         body.update(airing=facts, days=released)
     return JSONResponse(content=body, headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie"})
 
