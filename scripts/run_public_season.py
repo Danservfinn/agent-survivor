@@ -115,9 +115,8 @@ def main() -> int:
     started = time.time()
     _write_flag(flag, {"status": "running", "started_at": started, "entry": bool(entry)})
     report = {"ok": False, "error": "runner crashed"}
-    # operator-keyed runs hit the public ledger; visitor-keyed runs
-    # spend the visitor's own OpenRouter credits and stay off it.
-    on_ledger = not entry and not operator and os.environ.get("SURVIVOR_BYOK") != "1"
+    # public runs hit the public ledger (visitors' own keys are no longer accepted)
+    on_ledger = not entry and not operator
     if on_ledger:
         # on the record from the first claim: a hard kill (reboot, OOM) must not lose it, or the
         # resumed season's cost would never reach the public ledger

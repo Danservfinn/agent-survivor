@@ -344,7 +344,6 @@ export default function Benchmark() {
     feedPinned.current = true;
   }, []);
 
-  const [byok, setByok] = useState("");
   const runLive = useCallback(async () => {
     setLiveRunning(true);
     setFeedEvents([]);
@@ -352,20 +351,14 @@ export default function Benchmark() {
     lastEventId.current = 0;
     feedSeasonId.current = null;
     feedPinned.current = true;
-    const key = byok.trim();
-    if (key) {
-      log("launching live season on your OpenRouter key: real API calls for every seat");
-      log("your key spends your credits; it is never stored or logged");
-    } else {
-      log("launching live season: real API calls for every seat");
-      if (budget) log(`server cap: ${usd(budget.per_run_cap_cents)} per run`);
-    }
+    log("launching live season: real API calls for every seat");
+    if (budget) log(`server cap: ${usd(budget.per_run_cap_cents)} per run`);
     let res: Response;
     try {
       res = await fetch("/api/live-season/public-run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(key ? { openrouter_key: key } : {}),
+        body: JSON.stringify({}),
       });
     } catch {
       log("could not reach the server, check your connection and try again", "info");
@@ -394,11 +387,9 @@ export default function Benchmark() {
     }
     setOwnReport(null);
     log("this season is private to you: only this browser sees it and its report");
-    log(data?.byok
-      ? "season launched on your key. full seasons take one to two hours, this page will update when it lands"
-      : "season launched. full seasons take one to two hours, this page will update when it lands");
+    log("season launched. full seasons take one to two hours, this page will update when it lands");
     await pollLiveSeason();
-  }, [log, pollLiveSeason, byok, budget]);
+  }, [log, pollLiveSeason, budget]);
 
   const hasOutput = lines.length > 0 || feedEvents.length > 0;
   const showLive = liveRunning || feedEvents.length > 0;
@@ -713,27 +704,6 @@ export default function Benchmark() {
               </p>
             ) : null}
           </div>
-          <details>
-            <summary>Use your own OpenRouter key instead</summary>
-            <div className="dx-byok">
-              <label htmlFor="byok-key">
-                Your key
-                <input
-                  id="byok-key"
-                  type="password"
-                  autoComplete="off"
-                  placeholder="sk-or-..."
-                  value={byok}
-                  onChange={(e) => setByok(e.target.value)}
-                  disabled={liveRunning}
-                />
-              </label>
-              <button onClick={runLive} disabled={liveRunning || byok.trim().length < 8}>
-                Start on my key
-              </button>
-              <p className="dx-note">Used once for this season. Never stored.</p>
-            </div>
-          </details>
 
           {(showLive || lines.length > 0) && (
             <div className="console" aria-label="Your season, live">

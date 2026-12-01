@@ -404,6 +404,21 @@ class ApiTest(_Base):
                 self.api.api_live_season_public_run(None)
         self.assertEqual(caught.exception.status_code, 409)
 
+    def test_the_public_button_refuses_a_visitors_own_key(self) -> None:
+        # own OpenRouter keys were removed (Danny, 2026-12-01); a page loaded before that must not
+        # start a season on our key while the visitor believes it runs on theirs
+        launched = []
+        with patch.object(self.api, "_detached_runner_alive", return_value=False), patch("subprocess.Popen", side_effect=lambda *a, **k: launched.append(k)):
+            with self.assertRaises(HTTPException) as caught:
+                self.api.api_live_season_public_run({"openrouter_key": "sk-or-v1-" + "a" * 64})
+            self.assertEqual(caught.exception.status_code, 400)
+            self.assertEqual(launched, [])
+            self.assertFalse((self.seasons / "runner_status.json").exists())
+            answer = self.api.api_live_season_public_run({})
+        self.assertNotIn("byok", answer)
+        self.assertEqual(len(launched), 1)
+        self.assertNotIn("SURVIVOR_BYOK", launched[0]["env"])
+
     def test_a_paid_session_finds_its_entry_even_if_its_id_was_never_saved(self) -> None:
         e = store.create(name="Night Owl", model_id="x-ai/grok-4.7", price_cents=6500, cap_cents=5525, estimate=_estimate(), ip="1", mode="live")
         self.api._fulfil({"id": "cs_lost", "payment_status": "paid", "payment_intent": "pi_l", "client_reference_id": e["entry_id"]})

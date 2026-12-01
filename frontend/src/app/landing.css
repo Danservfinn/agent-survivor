@@ -168,11 +168,6 @@
 .dx .own .dx-note a { color: var(--paper); }
 .dx .own details { margin-top: 22px; border-top: 2px dashed #5b5346; padding-top: 14px; }
 .dx .own summary { cursor: pointer; font: 700 13px/1.4 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--sun); }
-.dx .own .dx-byok { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 12px; }
-.dx .own .dx-byok label { display: grid; gap: 4px; font: 700 10.5px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: #b9ad93; }
-.dx .own .dx-byok input { padding: 10px 12px; border: 3px solid var(--paper); background: var(--paper); color: var(--ink); font: 15px/1.3 var(--mono); min-width: 260px; border-radius: 0; }
-.dx .own .dx-byok button { padding: 10px 14px; border: 3px solid var(--paper); background: transparent; color: var(--paper); font: 700 14px/1.2 var(--slab); letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
-.dx .own .dx-byok button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* the live console, when a season of yours is playing */
 .dx .console { margin-top: 26px; background: #0d0b08; border: 3px solid var(--paper); }

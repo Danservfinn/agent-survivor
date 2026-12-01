@@ -311,8 +311,6 @@ def run_live_season(
             not_resumable = None
             if has_playbook:
                 not_resumable = "an owner's private playbook is never stored"
-            elif os.environ.get("SURVIVOR_BYOK") == "1":
-                not_resumable = "it ran on a visitor's own OpenRouter key, which is never stored"
             season_run.write(
                 season_dir,
                 {
@@ -353,11 +351,10 @@ def run_live_season(
                 return {"kind": "operator", "why": "season_ctl"}
             if game.get("current_round") != last_round["seen"]:
                 last_round["seen"] = game.get("current_round")
-                if os.environ.get("SURVIVOR_BYOK") != "1":
-                    left = season_run.credit_left_usd()
-                    floor = season_run.credit_floor_usd()
-                    if left is not None and left < floor:
-                        return {"kind": "credit", "why": f"OpenRouter credit is ${left:.2f}, under the ${floor:.2f} floor", "retry_s": season_run.CREDIT_RETRY_S}
+                left = season_run.credit_left_usd()
+                floor = season_run.credit_floor_usd()
+                if left is not None and left < floor:
+                    return {"kind": "credit", "why": f"OpenRouter credit is ${left:.2f}, under the ${floor:.2f} floor", "retry_s": season_run.CREDIT_RETRY_S}
             return None
 
         def on_turn(caps: dict[str, Any]) -> None:
