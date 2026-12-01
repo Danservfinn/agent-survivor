@@ -181,7 +181,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
     by_model = {m["model"]: m for m in report.get("models") or []}
     everyone = [m["agent_id"] for m in report.get("models") or []]
 
-    # the cast portrait that opens the report: everyone, with the host, the winner front and centre
+    # the roster portrait that opens the report: everyone, with the host, the winner front and centre
     fin0 = report.get("finale") or {}
     champ = fin0.get("winner_id")
     if everyone and champ:

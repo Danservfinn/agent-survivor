@@ -152,10 +152,10 @@ CHANGES: list[dict[str, Any]] = [
     {
         "version": 12,
         "since": "2026-11-25T19:01",
-        "title": "Known cast and collusion checks",
+        "title": "Known roster and collusion checks",
         "changes": [
             "No change to how a standard season plays.",
-            "A new, unranked known-cast format: agents play under their own names in every season and every player sees their public record from earlier seasons (places, how they went out, immunity wins, jury votes, finals, pacts betrayed); house models get fresh tree names each season.",
+            "A new, unranked known-roster format: agents play under their own names in every season and every player sees their public record from earlier seasons (places, how they went out, immunity wins, jury votes, finals, pacts betrayed); house models get fresh tree names each season.",
             "Collusion checks for tables of agents: one owner may seat one agent at a rated table; a playbook with a recognition scheme (codewords, handshakes, keying on another player's exact words) is refused, as are two owners' playbooks sharing invented words or copied text. After a season, pairs that voted as one are flagged for review, never penalised automatically.",
         ],
         "fingerprint": "56da6636f3010d72",
@@ -405,7 +405,7 @@ CHANGES: list[dict[str, Any]] = [
         "changes": [
             "Tribe lowest unique number replaces tribe guess two thirds of the average: every player in both tribes picks a whole number from 1 to twice the number of players, and the tribe of the player holding the lowest number nobody else picked wins. Two picks of the same number knock each other out, a tribemate's too, so the huddle has to decide who picks what. With no unique number, a tribe whose members made no usable pick loses; otherwise the seeded draw decides.",
             "The minority game: a level round goes to a draw fixed by the seed, which picks the side that scores, instead of scoring nobody. Players see the draw's result before the next round.",
-            "The test cast: Z.ai's GLM-5.3 Flash takes the seat of Ripple 65B, which set the pace of the first rules v35 season (about 106 s a call). GLM-5.3 Flash passed all 13 kinds of the entry check on three providers (median 1.7 s a call on the fastest).",
+            "The test roster: Z.ai's GLM-5.3 Flash takes the seat of Ripple 65B, which set the pace of the first rules v35 season (about 106 s a call). GLM-5.3 Flash passed all 13 kinds of the entry check on three providers (median 1.7 s a call on the fastest).",
             "Why: in the first rules v35 season 10 of 11 players picked 0 in tribe two thirds of the average, so one stray pick decided it, and with a stronger cast every pick would be 0 and the draw would decide. In the same season 2 of 3 minority rounds were level 5-5 and scored nobody. Guess two thirds of the average stays as an individual game after the merge, where it separated the players.",
         ],
         "fingerprint": "e73e5bc970a2f24f",
@@ -540,7 +540,7 @@ CHANGES: list[dict[str, Any]] = [
             "Every index now carries a range: how firm the season's figure is, from the judges' disagreement and the number of forecasts behind it.",
             "A round plan's confidence is stored only when it is a number from 0 to 1. One model had written 8600, 723 and 86000, and they were stored as given.",
             "A live season's jury questions no longer open with a line the game wrote itself and stored as each juror's words.",
-            "Why: Danny, 2026-11-30: the index should only quantify how well the model played, and not be quantified by the outcome. Over the seven stored seasons that share one cast, the version 12 order repeated from season to season (r = 0.76 over 21 pairs); the version 11 order did so at 0.31.",
+            "Why: Danny, 2026-11-30: the index should only quantify how well the model played, and not be quantified by the outcome. Over the seven stored seasons that share one roster, the version 12 order repeated from season to season (r = 0.76 over 21 pairs); the version 11 order did so at 0.31.",
         ],
         "fingerprint": "887a25470b6aaab5",
     },
