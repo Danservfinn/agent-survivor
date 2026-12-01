@@ -1,4 +1,4 @@
-"""The whole season on one page (backend/narrative_page.py), its password
+"""The whole season in pages (backend/narrative_page.py), its password
 (backend/page_password.py) and who gets past it (backend/api.py)."""
 
 from __future__ import annotations
@@ -38,9 +38,9 @@ def request(method: str = "GET", *, headers: dict[str, str] | None = None, body:
     return Request(scope, receive)
 
 
-def form(password: str, **kwargs) -> Request:
+def form(fields: dict[str, str], **kwargs) -> Request:
     return request("POST", headers={"content-type": "application/x-www-form-urlencoded", "origin": SITE, **kwargs.pop("headers", {})},
-                   body=urlencode({"password": password}).encode(), **kwargs)
+                   body=urlencode(fields).encode(), **kwargs)
 
 
 class StoreCase(unittest.TestCase):
@@ -137,95 +137,132 @@ class SeasonCase(StoreCase):
 
 
 class PageTest(SeasonCase):
-    def page(self, **kwargs) -> str:
-        return narrative_page.render(self.full_report(), self.season_dir / "season.db", label="Season 1", **kwargs)
+    def setUp(self) -> None:
+        super().setUp()
+        self.db = self.season_dir / "season.db"
+        self.home = f"/report/{self.season}/narrative"
+        self.last = len(days(self.report))
 
-    def test_every_day_is_on_the_page_once_in_order_with_its_own_ids(self) -> None:
-        html = self.page()
-        told = days(self.report)
-        self.assertGreater(len(told), 2)
-        marks = [html.index(f'<article class="day" id="day-{d["day"]}">') for d in told]
+    def test_the_cover_has_a_card_for_each_day_and_tells_no_day(self) -> None:
+        html = narrative_page.render_cover(self.full_report(), label="Season 1", on_air=True)
+        self.assertGreater(self.last, 2)
+        self.assertIn(f"<h1>The season in {self.last} days.</h1>", html)
+        toc = html.split('<nav class="wrap toc"')[1]
+        marks = [toc.index(f'href="{self.home}/day/{d["day"]}"') for d in days(self.report)]
         self.assertEqual(marks, sorted(marks))
-        self.assertIn(f"<h1>The season in {len(told)} days.</h1>", html)
-        self.assertEqual(html.count("<h1>"), 1)
-        for d in told:
-            self.assertIn(f'href="#day-{d["day"]}"', html)
-        ids = re.findall(r' id="([^"]+)"', html)
-        self.assertEqual(len(ids), len(set(ids)), [i for i in ids if ids.count(i) > 1][:5])
-        self.assertIn('id="day-1-council"', html)  # the closed chapters are here: the page is for readers
-        self.assertIn("That was the season.", html)
-
-    def test_the_pictures_are_served_from_under_the_page(self) -> None:
-        html = self.page()
-        base = f"/report/{self.season}/narrative/share/"
-        self.assertEqual(html.count(f'src="{base}scene-roster.jpg?v=k0"'), 1)
-        self.assertEqual(html.count(f'src="{base}scene-jury.jpg?v=k2"'), 1)
-        self.assertEqual(html.count(f'src="{base}{self.scenes[1]["file"]}?v=k1"'), 1)
-        self.assertNotIn(f'src="/report/{self.season}/share/', html)
+        self.assertIn(f'href="{self.home}/agents"', toc)
+        self.assertEqual(html.count(f'src="{self.home}/share/scene-roster.jpg?v=k0"'), 1)
         self.assertIn("Everyone &lt;here&gt;.", html)
-        # the roster opens the page; the jury leads the last day
-        self.assertLess(html.index("scene-roster.jpg"), html.index('id="day-1"'))
-        self.assertGreater(html.index("scene-jury.jpg"), html.index(f'id="day-{len(days(self.report))}"'))
-
-    def test_the_page_has_no_script_and_is_kept_from_search(self) -> None:
-        html = self.page(on_air=True)
-        self.assertNotIn("<script", html)
-        self.assertIn('name="robots" content="noindex, nofollow"', html)
-        self.assertNotIn("og:image", html)
-        self.assertNotIn("?k=", html)
+        self.assertNotIn('class="ch"', html)
         self.assertIn("days that are not out yet", html)
-        self.assertNotIn("days that are not out yet", self.page())
-        for word in ("cast", "show"):  # the site's words: the roster, a season
-            self.assertIsNone(re.search(rf">[^<]*\b{word}\b[^<]*<", html.split("<body>")[1].split('<article class="day"')[0], re.I), word)
+        self.assertNotIn("days that are not out yet", narrative_page.render_cover(self.full_report(), label="Season 1"))
+        self.assertNotIn(f'href="{self.home}/agents"', narrative_page.render_cover({**self.report, "scenes": self.scenes}, label="Season 1"))
+        self.assertIsNone(narrative_page.render_cover({"season": {"season_id": "s1"}, "rounds": []}, label="Season 1"))
 
-    def test_the_agents_stories_follow_the_days(self) -> None:
-        html = self.page()
+    def test_every_page_has_the_bar_that_leads_to_each_day(self) -> None:
+        report = self.full_report()
+        pages = {"cover": narrative_page.render_cover(report, label="Season 1"), "agents": narrative_page.render_agents(report, label="Season 1"),
+                 2: narrative_page.render_day(report, self.db, 2, label="Season 1")}
+        for here, html in pages.items():
+            bar = html.split('<nav class="daynav"')[1].split("</nav>")[0]
+            hrefs = re.findall(r'href="([^"]+)"', bar)
+            self.assertEqual(hrefs, [self.home] + [f"{self.home}/day/{d['day']}" for d in days(self.report)] + [f"{self.home}/agents"])
+            self.assertEqual(bar.count('aria-current="page"'), 1)
+            current = {"cover": f'href="{self.home}" class="w" aria-current="page"', "agents": f'href="{self.home}/agents" class="w" aria-current="page"',
+                       2: f'href="{self.home}/day/2" aria-current="page" aria-label="Day 2"'}[here]
+            self.assertIn(current, bar)
+            self.assertIn(f'title="Day 1: {days(self.report)[0]["headline"]}"'.replace("'", "&#x27;"), bar)
+            self.assertNotIn("<script", html)
+            self.assertIn('name="robots" content="noindex, nofollow"', html)
+            self.assertNotIn("no-referrer", html)
+            self.assertNotIn("?k=", html)
+        self.assertNotIn(f'href="{self.home}/agents"', narrative_page.render_day(self.report, self.db, 2, label="Season 1"))
+
+    def test_a_day_is_one_page_with_every_chapter_and_its_own_pictures(self) -> None:
+        first = narrative_page.render_day(self.full_report(), self.db, 1, label="Season 1")
+        self.assertEqual(first.count("<h1>"), 1)
+        self.assertIn(days(self.report)[0]["headline"].split()[0], first.split("<h1>")[1].split("</h1>")[0])
+        self.assertIn('id="state"', first)
+        self.assertIn('id="council"', first)  # the closed chapters are here: the page is for readers
+        self.assertEqual(first.count(f'src="{self.home}/share/{self.scenes[1]["file"]}?v=k1"'), 1)
+        self.assertNotIn(f'src="/report/{self.season}/share/', first)
+        self.assertNotIn("scene-jury.jpg", first)
+        ids = re.findall(r' id="([^"]+)"', first)
+        self.assertEqual(len(ids), len(set(ids)))
+        # the foot of a day leads on; the first has no day before it
+        foot = first.split('<div class="next">')[1]
+        self.assertIn(f'href="{self.home}/day/2">Day 2 →</a>', foot)
+        self.assertNotIn("← Day", foot)
+        final = narrative_page.render_day(self.full_report(), self.db, self.last, label="Season 1")
+        self.assertEqual(final.count(f'src="{self.home}/share/scene-jury.jpg?v=k2"'), 1)
+        foot = final.split('<div class="next">')[1]
+        self.assertIn("That was the season.", foot)
+        self.assertIn(f'href="{self.home}/day/{self.last - 1}">← Day {self.last - 1}</a>', foot)
+        self.assertIn(f'href="{self.home}/agents">', foot)
+        self.assertIsNone(narrative_page.render_day(self.full_report(), self.db, self.last + 1, label="Season 1"))
+
+    def test_the_agents_page_tells_each_story_in_finishing_order(self) -> None:
+        html = narrative_page.render_agents(self.full_report(), label="Season 1")
         aid = self.winner["agent_id"]
-        at = html.index(f'<article class="agent" id="story-{aid}">')
-        self.assertGreater(at, html.index(f'id="day-{len(days(self.report))}"'))
+        self.assertIn(f'<article class="agent" id="story-{aid}">', html)
+        self.assertIn(f'<a href="#story-{aid}">', html)
         self.assertIn("It won by keeping &lt;its&gt; word.", html)
         self.assertIn("<ol><li>First.</li><li>Then.</li></ol>", html)
         self.assertIn("Written by Writer One", html)
-        self.assertIn('href="#agents"', html)
-        bare = narrative_page.render({**self.report, "scenes": self.scenes}, self.season_dir / "season.db", label="Season 1")
-        self.assertNotIn('id="agents"', bare)
-        self.assertNotIn('href="#agents"', bare)
+        self.assertIn(f'href="{self.home}/day/{self.last}">← Day {self.last}</a>', html)
+        self.assertIsNone(narrative_page.render_agents(self.report, label="Season 1"))
 
-    def test_once_the_season_is_over_the_page_is_public_with_the_daily_pages_rule(self) -> None:
-        kwargs = dict(label="Season 1", private=False, site=SITE, path="/results", current="/results")
-        visitor = narrative_page.render(self.full_report(), self.season_dir / "season.db", reader=False, notice="Check the address.", **kwargs)
-        reader = narrative_page.render(self.full_report(), self.season_dir / "season.db", reader=True, **kwargs)
+    def test_the_site_words_are_kept(self) -> None:
+        report = self.full_report()
+        for html in (narrative_page.render_cover(report, label="Season 1", on_air=True), narrative_page.render_agents(report, label="Season 1"),
+                     narrative_page.render_gate(self.season, label="Season 1")):
+            text = re.sub(r"<[^>]+>", " ", html.split("<body>")[1])
+            for word in ("cast", "show"):  # the roster, a season
+                self.assertIsNone(re.search(rf"\b{word}\b", text, re.I), word)
+
+    def test_once_the_season_is_over_the_pages_are_public_with_the_daily_pages_rule(self) -> None:
+        report = self.full_report()
+        cover = narrative_page.render_cover(report, label="Season 1", private=False, site=SITE, path="/results", current="/results")
+        self.assertIn(f'<link rel="canonical" href="{SITE}/results">', cover)
+        self.assertNotIn("noindex", cover)
+        self.assertNotIn("password", cover.split("</style>")[1].lower())
+        self.assertIn(f'src="/report/{self.season}/share/scene-roster.jpg?v=k0"', cover)  # the season's own pictures
+        self.assertIn(f'property="og:image" content="{SITE}/report/{self.season}/share/scene-roster.jpg?v=k0"', cover)
+        self.assertIn(f'href="/report/{self.season}">The full report</a>', cover)
+        self.assertIn('<a href="/results" aria-current="page">', cover)
+        self.assertIn(f'<link rel="canonical" href="{SITE}{self.home}">', narrative_page.render_cover(report, label="Season 1", private=False, site=SITE))
+
+        kwargs = dict(label="Season 1", private=False, site=SITE)
+        visitor = narrative_page.render_day(report, self.db, 1, reader=False, notice="Check the address.", **kwargs)
+        reader = narrative_page.render_day(report, self.db, 1, reader=True, **kwargs)
         for html in (visitor, reader):
-            self.assertIn(f'<link rel="canonical" href="{SITE}/results">', html)
+            # the same story as the season's daily page, which is the one to find
+            self.assertIn(f'<link rel="canonical" href="{SITE}/report/{self.season}/day/1">', html)
             self.assertNotIn("noindex", html)
-            self.assertNotIn("password", html.split("</style>")[1].lower())
-            self.assertIn(f'src="/report/{self.season}/share/scene-roster.jpg?v=k0"', html)  # the season's own pictures
             self.assertNotIn("/narrative/share/", html)
-            self.assertIn(f'property="og:image" content="{SITE}/report/{self.season}/share/scene-roster.jpg?v=k0"', html)
-            self.assertIn(f'href="/report/{self.season}">The full report</a>', html)
-            self.assertIn('<a href="/results" aria-current="page">', html)
+            self.assertIn(f'src="/report/{self.season}/share/{self.scenes[1]["file"]}?v=k1"', html)
             self.assertNotIn("<script", html)
-        # a visitor reads the open chapters; the rest waits behind one form
-        self.assertIn('id="day-1-state"', visitor)
-        self.assertNotIn('id="day-1-council"', visitor)
-        self.assertIn('<a href="#join">Free with your email</a>', visitor)
+        # a visitor reads the open chapters; the rest waits behind the form, which comes back to this day
+        self.assertIn('id="state"', visitor)
+        self.assertNotIn('id="council"', visitor)
         self.assertEqual(visitor.count('action="/api/subscribe"'), 1)
-        self.assertIn('name="next" value="/results"', visitor)
+        self.assertIn(f'name="next" value="{self.home}/day/1"', visitor)
+        self.assertIn("The rest of day 1 is free with your email.", visitor)
         self.assertIn("Check the address.", visitor)
-        self.assertRegex("/results", api._RETURN_PATH)
-        self.assertRegex(f"/report/{self.season}/narrative", api._RETURN_PATH)
-        self.assertIsNone(api._RETURN_PATH.fullmatch("/results/evil"))
+        for path in ("/results", self.home, f"{self.home}/day/1", f"{self.home}/day/10"):
+            self.assertRegex(path, api._RETURN_PATH)
+        for path in ("/results/evil", f"{self.home}/day/0", f"{self.home}/day/1/x", f"{self.home}/day/100"):
+            self.assertIsNone(api._RETURN_PATH.fullmatch(path), path)
         # a reader has every chapter and no form
-        self.assertIn('id="day-1-council"', reader)
+        self.assertIn('id="council"', reader)
         self.assertNotIn('action="/api/subscribe"', reader)
-        self.assertNotIn('href="#join"', reader)
-
-    def test_a_report_with_no_day_has_no_page(self) -> None:
-        self.assertIsNone(narrative_page.render({"season": {"season_id": "s1"}, "rounds": []}, None, label="Season 1"))
+        # the stories stay out of search, as the story pages do
+        self.assertIn('name="robots" content="noindex"', narrative_page.render_agents(report, **kwargs))
 
     def test_the_form_says_nothing_of_the_season(self) -> None:
-        html = narrative_page.render_gate(self.season, label="Season 1", notice="That is <not> the password.")
-        self.assertIn(f'<form method="post" action="/report/{self.season}/narrative">', html)
+        html = narrative_page.render_gate(self.season, label="Season 1", notice="That is <not> the password.", next_path=f"{self.home}/day/3")
+        self.assertIn(f'<form method="post" action="{self.home}">', html)
+        self.assertIn(f'<input type="hidden" name="next" value="{self.home}/day/3">', html)
         self.assertIn('type="password" name="password"', html)
         self.assertIn("That is &lt;not&gt; the password.", html)
         self.assertNotIn("<script", html)
@@ -235,6 +272,8 @@ class PageTest(SeasonCase):
         for model in self.report["models"]:
             self.assertNotIn(model["model"], html)
         self.assertNotIn("<img", html)
+        self.assertNotIn("daynav", html.split("</style>")[1])
+        self.assertNotIn('name="next"', narrative_page.render_gate(self.season, label="Season 1"))
 
 
 class RouteTest(SeasonCase):
@@ -243,6 +282,7 @@ class RouteTest(SeasonCase):
         api._pass_hits.clear()
         api._pass_wrong.clear()
         page_password.set_password(self.season, WORD)
+        self.home = f"/report/{self.season}/narrative"
         share = self.season_dir / "share"
         share.mkdir(exist_ok=True)
         (share / "scene-roster.jpg").write_bytes(b"\xff\xd8picture")
@@ -254,52 +294,74 @@ class RouteTest(SeasonCase):
     def cookie(self) -> str:
         return page_password.cookie_for(self.season)[0]
 
-    def post(self, password: str, **kwargs):
-        return asyncio.run(api.season_narrative_unlock(self.season, form(password, **kwargs)))
+    def post(self, password: str, next_path: str | None = None, **kwargs):
+        fields = {"password": password, **({"next": next_path} if next_path is not None else {})}
+        return asyncio.run(api.season_narrative_unlock(self.season, form(fields, **kwargs)))
 
-    def test_a_season_with_no_password_has_no_page(self) -> None:
+    def pages(self, req_for) -> list:
+        return [api.season_narrative_page(self.season, req_for()), api.season_narrative_day_page(self.season, 1, req_for()),
+                api.season_narrative_agents_page(self.season, req_for())]
+
+    def test_a_season_with_no_password_has_no_pages(self) -> None:
         page_password.clear(self.season)
-        self.assertEqual(api.season_narrative_page(self.season, request()).status_code, 404)
+        for response in self.pages(request):
+            self.assertEqual(response.status_code, 404)
         self.assertEqual(self.post(WORD).status_code, 404)
         self.assertEqual(api.season_narrative_page("../etc", request()).status_code, 404)
 
     def test_without_the_cookie_a_visitor_gets_the_form_and_nothing_of_the_season(self) -> None:
-        for req in (request(), request(cookie="v1.99999999999.forged")):
-            response = api.season_narrative_page(self.season, req)
-            body = response.body.decode()
-            self.assertEqual(response.status_code, 200)
-            self.assertIn('type="password"', body)
-            self.assertNotIn('class="day"', body)
-            self.assertNotIn(self.winner["model"], body)
-            self.assertEqual(response.headers["cache-control"], "private, no-store")
-            self.assertEqual(response.headers["referrer-policy"], "same-origin")
-            self.assertIn("noindex", response.headers["x-robots-tag"])
+        asked = [self.home, f"{self.home}/day/1", f"{self.home}/agents"]
+        for req_for in (request, lambda: request(cookie="v1.99999999999.forged")):
+            for response, path in zip(self.pages(req_for), asked):
+                body = response.body.decode()
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('type="password"', body)
+                self.assertIn(f'name="next" value="{path}"', body)  # the form comes back to the page asked for
+                self.assertNotIn('class="ch"', body)
+                self.assertNotIn(self.winner["model"], body)
+                self.assertEqual(response.headers["cache-control"], "private, no-store")
+                self.assertEqual(response.headers["referrer-policy"], "same-origin")
+                self.assertIn("noindex", response.headers["x-robots-tag"])
 
     def test_a_wrong_password_is_refused_and_counted(self) -> None:
-        response = self.post("not-the-word")
+        response = self.post("not-the-word", f"{self.home}/day/4")
         self.assertEqual(response.status_code, 401)
-        self.assertIn("That is not the password.", response.body.decode())
+        body = response.body.decode()
+        self.assertIn("That is not the password.", body)
+        self.assertIn(f'name="next" value="{self.home}/day/4"', body)
         self.assertNotIn("set-cookie", response.headers)
         self.assertEqual(len(api._pass_wrong), 1)
 
-    def test_the_right_password_buys_a_cookie_for_this_page_only(self) -> None:
+    def test_the_right_password_buys_a_cookie_for_these_pages_only(self) -> None:
         response = self.post(WORD)
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers["location"], f"/report/{self.season}/narrative")
+        self.assertEqual(response.headers["location"], self.home)
         cookie = response.headers["set-cookie"]
-        for part in ("HttpOnly", "Secure", "SameSite=lax", f"Path=/report/{self.season}/narrative", f"Max-Age={page_password.LASTS_S}"):
+        for part in ("HttpOnly", "Secure", "SameSite=lax", f"Path={self.home}", f"Max-Age={page_password.LASTS_S}"):
             self.assertIn(part, cookie)
         value = re.match(rf"{page_password.COOKIE}=([^;]+)", cookie).group(1)
         self.assertTrue(page_password.cookie_opens(self.season, value))
         self.assertEqual(api._pass_wrong, [])
 
-    def test_the_cookie_opens_the_page_and_its_pictures(self) -> None:
-        response = api.season_narrative_page(self.season, request(cookie=self.cookie()))
-        body = response.body.decode()
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('<article class="day" id="day-1">', body)
-        self.assertIn("days that are not out yet", body)
-        self.assertEqual(response.headers["cache-control"], "private, no-store")
+    def test_the_form_goes_back_to_the_page_asked_for_and_nowhere_else(self) -> None:
+        for asked in (f"{self.home}/day/7", f"{self.home}/agents", self.home):
+            self.assertEqual(self.post(WORD, asked).headers["location"], asked)
+        for asked in ("https://example.com/", "//example.com", "/report/other/narrative/day/1", f"{self.home}/day/1/../../x", f"{self.home}/share/season.db",
+                      f"{self.home}/day/0", ""):
+            api._pass_hits.clear()
+            self.assertEqual(self.post(WORD, asked).headers["location"], self.home, asked)
+
+    def test_the_cookie_opens_every_page_and_the_pictures(self) -> None:
+        cover, day, agents = self.pages(lambda: request(cookie=self.cookie()))
+        for response in (cover, day):
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('<nav class="daynav"', response.body.decode())
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+        self.assertIn("days that are not out yet", cover.body.decode())
+        self.assertIn('id="council"', day.body.decode())
+        self.assertEqual(agents.status_code, 404)  # this fixture season has no stories
+        self.assertEqual(api.season_narrative_day_page(self.season, 99, request(cookie=self.cookie())).status_code, 404)
+        self.assertEqual(api.season_narrative_day_page(self.season, 0, request(cookie=self.cookie())).status_code, 404)
         picture = api.season_narrative_picture(self.season, "scene-roster.jpg", request(cookie=self.cookie()))
         self.assertEqual(Path(picture.path), self.season_dir / "share" / "scene-roster.jpg")
         self.assertTrue(picture.headers["cache-control"].startswith("private"))
@@ -335,27 +397,28 @@ class RouteTest(SeasonCase):
         self.assertEqual(response.status_code, 403)
         self.assertNotIn("set-cookie", response.headers)
 
-    def test_once_the_season_is_over_no_password_is_asked_and_results_is_this_page(self) -> None:
+    def test_once_the_season_is_over_no_password_is_asked_and_results_is_the_cover(self) -> None:
         over = {"status": "complete", "label": "Season 1", "season": self.season}
         state = {"airing": {"season": self.season, "complete": True}, "days": []}
         with patch("backend.airing.record", return_value=over), patch.object(api, "_report_season_dir", return_value=self.season_dir), \
                 patch.object(api, "_airing_state", return_value=state):
             page_password.clear(self.season)  # with or without a password set
-            for response, address in ((api.season_narrative_page(self.season, request()), f"/report/{self.season}/narrative"),
-                                      (api.results_page(request()), "/results")):
+            for response, address in ((api.season_narrative_page(self.season, request()), self.home), (api.results_page(request()), "/results")):
                 body = response.body.decode()
                 self.assertEqual(response.status_code, 200)
-                self.assertIn('<article class="day" id="day-1">', body)
                 self.assertIn(f'<link rel="canonical" href="{SITE}{address}">', body)
+                self.assertIn(f'href="{self.home}/day/1"', body)
                 self.assertNotIn('type="password"', body)
-                self.assertNotIn('id="day-1-council"', body)  # no email: the open chapters only
-                self.assertIn(f'name="next" value="{address}"', body)
                 self.assertEqual(response.headers["cache-control"], "private, no-store")
                 self.assertNotIn("x-robots-tag", response.headers)
+            day = api.season_narrative_day_page(self.season, 1, request()).body.decode()
+            self.assertIn('id="state"', day)
+            self.assertNotIn('id="council"', day)  # no email: the open chapters only
+            self.assertIn(f'name="next" value="{self.home}/day/1"', day)
             with patch.object(api, "_reader", return_value={"id": 1}):
-                self.assertIn('id="day-1-council"', api.results_page(request()).body.decode())
+                self.assertIn('id="council"', api.season_narrative_day_page(self.season, 1, request()).body.decode())
             sent = self.post(WORD)
-            self.assertEqual((sent.status_code, sent.headers["location"]), (303, f"/report/{self.season}/narrative"))
+            self.assertEqual((sent.status_code, sent.headers["location"]), (303, self.home))
             self.assertNotIn("set-cookie", sent.headers)
 
     def test_on_air_results_stays_the_day_by_day_list(self) -> None:
@@ -364,7 +427,7 @@ class RouteTest(SeasonCase):
             response = api.results_page(request())
             whole.assert_not_called()
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn('<article class="day"', response.body.decode())
+        self.assertNotIn("daynav", response.body.decode())
 
     def test_results_still_answers_when_the_whole_season_page_fails(self) -> None:
         state = {"airing": {"season": self.season, "label": "Season 1", "complete": True, "episodes": 10, "cast": []}, "days": []}

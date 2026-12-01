@@ -1515,11 +1515,12 @@ def season_story_page(season_id: str, agent_id: str, k: str | None = None) -> Re
     return _stories_page(season_id, k, agent_id)
 
 
-# ---------------------------------------------------------- the whole season on one page, behind a password
-# Every day's story and every picture on one page (backend/narrative_page.py), read with a
-# password the operator sets (backend/page_password.py). A season with no password set has
-# no such page. The page tells the ending, so on air it reads the complete season: the
-# password is the whole check, and the tries are counted here.
+# ---------------------------------------------------------- the whole season in pages, behind a password while on air
+# The whole season in pages: a cover, a page for each day with its pictures, and the agents'
+# stories (backend/narrative_page.py). On air they are read with a password the operator sets
+# (backend/page_password.py), and a season with no password set has no such pages. They tell
+# the ending, so on air they read the complete season: the password is the whole check, and
+# the tries are counted here. Once the season is over they are open, and /results shows the cover.
 _pass_hits: dict[str, list[float]] = {}
 _pass_wrong: list[float] = []
 PASS_TRIES_PER_10_MIN = 8  # one visitor
@@ -1582,10 +1583,21 @@ def _season_over(season_id: str) -> bool:
     return bool(_SEASON_ID.fullmatch(season_id)) and (airing.record(season_id) or {}).get("status") == "complete"
 
 
-def _narrative_public(season_id: str, request: Request | None, *, path: str, current: str | None = None) -> Response | None:
-    """The whole-season page of a season that is over, for anyone: the open chapters,
-    and the rest for a reader who gave an email (as on a daily page). None when the
-    season has no public folder or no day to tell."""
+def _narrative_part(report: dict, season_dir: Path, part: str | int, **kwargs: Any) -> str | None:
+    """One of a season's pages: "cover", "agents" or a day's number (backend/narrative_page.py)."""
+    from . import narrative_page
+
+    if part == "cover":
+        return narrative_page.render_cover(report, **{k: v for k, v in kwargs.items() if k in ("label", "on_air", "private", "site", "path", "current")})
+    if part == "agents":
+        return narrative_page.render_agents(report, **{k: v for k, v in kwargs.items() if k in ("label", "private", "site")})
+    return narrative_page.render_day(report, season_dir / "season.db", int(part), **{k: v for k, v in kwargs.items() if k in ("label", "private", "reader", "site", "notice")})
+
+
+def _narrative_public(season_id: str, request: Request | None, part: str | int = "cover", *, path: str | None = None, current: str | None = None) -> Response | None:
+    """A page of a season that is over, for anyone: the open chapters of a day, and
+    the rest for a reader who gave an email (as on a daily page). None when the
+    season has no public folder or no such page."""
     from . import narrative_page
     from .season_report import cached_season_report
 
@@ -1595,8 +1607,8 @@ def _narrative_public(season_id: str, request: Request | None, *, path: str, cur
         return None
     label, _ = _narrative_label(season_id)
     notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
-    html = narrative_page.render(cached_season_report(season_dir), season_dir / "season.db", label=label, private=False,
-                                 reader=_reader(request) is not None, site=f"https://{PUBLIC_HOST}", path=path, current=current, notice=notice)
+    html = _narrative_part(cached_season_report(season_dir), season_dir, part, label=label, private=False, reader=_reader(request) is not None,
+                           site=f"https://{PUBLIC_HOST}", path=path, current=current, notice=notice)
     if html is None:
         return None
     return Response(content=html, media_type="text/html; charset=utf-8",
@@ -1604,48 +1616,73 @@ def _narrative_public(season_id: str, request: Request | None, *, path: str, cur
                              "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"})
 
 
-@app.api_route("/report/{season_id}/narrative", methods=["GET", "HEAD"], include_in_schema=False)
-def season_narrative_page(season_id: str, request: Request = None) -> Response:  # type: ignore[assignment]
-    """The whole season on one page. Without the cookie a right password buys, the form and nothing else."""
+def _narrative_page(season_id: str, request: Request | None, part: str | int) -> Response:
+    """A page of the whole season. Once the season is over, anyone's; on air, the
+    password's: without the cookie a right password buys, the form and nothing else."""
     from . import narrative_page
     from .season_report import cached_season_report
 
-    if _season_over(season_id):  # the season's page under Results: no password
-        return _narrative_public(season_id, request, path=f"/report/{season_id}/narrative") or _not_found_page()
+    if _season_over(season_id):
+        return _narrative_public(season_id, request, part) or _not_found_page()
     season_dir = _narrative_dir(season_id)
     if season_dir is None:
         return _not_found_page()
     label, on_air = _narrative_label(season_id)
     if not _narrative_open(season_id, request):
-        return _narrative_response(narrative_page.render_gate(season_id, label=label))
-    html = narrative_page.render(cached_season_report(season_dir), season_dir / "season.db", label=label, on_air=on_air)
+        home = narrative_page.base(season_id)
+        asked = home if part == "cover" else f"{home}/agents" if part == "agents" else f"{home}/day/{int(part)}"
+        return _narrative_response(narrative_page.render_gate(season_id, label=label, next_path=asked))
+    html = _narrative_part(cached_season_report(season_dir), season_dir, part, label=label, on_air=on_air)
     return _narrative_response(html) if html is not None else _not_found_page()
+
+
+@app.api_route("/report/{season_id}/narrative", methods=["GET", "HEAD"], include_in_schema=False)
+def season_narrative_page(season_id: str, request: Request = None) -> Response:  # type: ignore[assignment]
+    """The season's cover: its picture and a card for each day."""
+    return _narrative_page(season_id, request, "cover")
+
+
+@app.api_route("/report/{season_id}/narrative/day/{day}", methods=["GET", "HEAD"], include_in_schema=False)
+def season_narrative_day_page(season_id: str, day: int, request: Request = None) -> Response:  # type: ignore[assignment]
+    """One day of the whole season, with the bar that leads to every other day."""
+    return _narrative_page(season_id, request, day) if 1 <= day <= 99 else _not_found_page()
+
+
+@app.api_route("/report/{season_id}/narrative/agents", methods=["GET", "HEAD"], include_in_schema=False)
+def season_narrative_agents_page(season_id: str, request: Request = None) -> Response:  # type: ignore[assignment]
+    """Each agent's story, on one page."""
+    return _narrative_page(season_id, request, "agents")
 
 
 @app.post("/report/{season_id}/narrative", include_in_schema=False)
 async def season_narrative_unlock(season_id: str, request: Request) -> Response:
-    """The password form. A right password sets the cookie and sends the visitor to the page."""
+    """The password form. A right password sets the cookie and sends the visitor to the page they asked for."""
     from . import narrative_page, page_password
 
+    home = narrative_page.base(season_id)
     if _season_over(season_id):
-        return Response(status_code=303, headers={"Location": f"/report/{season_id}/narrative", "Cache-Control": "no-store"})
+        return Response(status_code=303, headers={"Location": home, "Cache-Control": "no-store"})
     if _narrative_dir(season_id) is None:
         return _not_found_page()
     label, _ = _narrative_label(season_id)
+    fields = await _posted(request)
+    # only one of this season's own pages: the form never sends a visitor anywhere else
+    asked = fields.get("next") or ""
+    to = asked if re.fullmatch(re.escape(home) + r"(?:/day/[1-9]\d?|/agents)?", asked) else home
 
     def again(notice: str, status_code: int) -> Response:
-        return _narrative_response(narrative_page.render_gate(season_id, label=label, notice=notice), status_code)
+        return _narrative_response(narrative_page.render_gate(season_id, label=label, notice=notice, next_path=to), status_code)
 
     if not _same_site(request):
         return again("Send this form from this page.", 403)
     if _pass_limited(_client_ip(request)):
         return again("Too many tries. Wait ten minutes, then try again.", 429)
-    if not page_password.check(season_id, (await _posted(request)).get("password")):
+    if not page_password.check(season_id, fields.get("password")):
         _pass_wrong.append(time.time())
         return again("That is not the password.", 401)
     value, lasts = page_password.cookie_for(season_id) or ("", 0)
-    response = Response(status_code=303, headers={"Location": f"/report/{season_id}/narrative", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
-    response.set_cookie(page_password.COOKIE, value, max_age=lasts, httponly=True, secure=True, samesite="lax", path=f"/report/{season_id}/narrative")
+    response = Response(status_code=303, headers={"Location": to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    response.set_cookie(page_password.COOKIE, value, max_age=lasts, httponly=True, secure=True, samesite="lax", path=home)
     return response
 
 
@@ -1743,7 +1780,7 @@ def season_report_data(season_id: str, name: str, k: str | None = None, request:
 # acts, so a mail scanner that follows links can neither confirm nor unsubscribe.
 _signup_hits: dict[str, list[float]] = {}
 SIGNUPS_PER_10_MIN = 8
-_RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}(?:/narrative)?|results|watch|history)?$")
+_RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}(?:/narrative(?:/day/[1-9]\d?)?)?|results|watch|history)?$")
 
 
 def _signup_limited(ip: str) -> bool:
@@ -1959,15 +1996,16 @@ def results_page(request: Request) -> Response:
     """The season on air, day by day: every released day with its picture, headline
     and opening line, linked to its day page, then the days still to come. The same
     for every visitor (the day pages themselves decide what a reader sees).
-    Once the season is over, the whole season on one page instead (Danny, 2026-12-01)."""
+    Once the season is over, the cover of the whole season instead, which leads to a
+    page for each day (Danny, 2026-12-01)."""
     from . import results_page as page, season_teaser
 
     state = _airing_state(None)
     facts = state.get("airing") or {}
     if facts.get("complete"):  # _airing_state names a finished season only when none is on air
-        # the season is over: Results is the whole season on one page (backend/narrative_page.py)
+        # the season is over: Results is the cover of the whole season, a page for each day (backend/narrative_page.py)
         try:
-            whole = _narrative_public(str(facts.get("season") or ""), request, path="/results", current="/results")
+            whole = _narrative_public(str(facts.get("season") or ""), request, "cover", path="/results", current="/results")
         except Exception as exc:  # noqa: BLE001 - Results must always answer: the day-by-day list still stands
             print(f"results: the whole-season page failed: {type(exc).__name__}: {exc}")
             whole = None

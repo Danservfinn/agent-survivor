@@ -292,11 +292,11 @@ A finished season can be released to the public one round a day (`backend/airing
 - Email (`backend/mailer.py`, `backend/episode_mail.py`) goes through Resend and is off until `~/.kublai/secrets/agent-survivor-mail.env` holds `MAIL_ON=1`, `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_POSTAL` (and `MAIL_REPLY_TO`, `RESEND_WEBHOOK_SECRET`). With it off, sign-ups are stored and their confirmations go out when it is turned on. `python -m backend.episode_mail test <address> [--print]` shows or sends one copy. Point Resend's webhook at `/api/mail/resend-webhook` so bounces and complaints stop further mail.
 - A season started with the site's button is private to the browser that started it (unlisted, opened by a key the button is given).
 
-### The whole season on one page
+### The whole season in pages
 
-`/report/<season>/narrative` (`backend/narrative_page.py`) is every day's chapters in order with every picture, then each agent's story. It writes nothing new: the days are the daily pages' own chapters and the stories are the reviewed ones.
+`/report/<season>/narrative` (`backend/narrative_page.py`) is the season's cover: its picture and a card for each day. Under it, `/day/<k>` is one page for each day with its chapters and pictures, and `/agents` is each agent's story. A bar at the top of every page leads to each day. Nothing new is written: a day is the daily page's own chapters and the stories are the reviewed ones.
 
-- **While the season is on air** the page is private and tells the ending. It is read with a password the operator sets, and a season with no password set has no such page:
+- **While the season is on air** the pages are private and tell the ending. They are read with a password the operator sets, and a season with no password set has no such pages:
 
   ```bash
   .venv/bin/python -m backend.page_password set <season>     # reads the password from standard input
@@ -304,8 +304,8 @@ A finished season can be released to the public one round a day (`backend/airing
   .venv/bin/python -m backend.page_password status
   ```
 
-  The store (`~/.kublai/state/agent-survivor/page-passwords.json`, 0600) keeps a salted hash, never the password. A right password sets a cookie for that page only, for 30 days; a new password ends the old cookies. Tries are limited to 8 in ten minutes for one visitor and 120 wrong tries an hour for all visitors together. The page's pictures are served from under its own address, behind the same cookie.
-- **Once the last day is out** the page needs no password and is what `/results` shows (Danny, 2026-12-01). It follows the daily pages' rule: anyone reads the open chapters of each day, and a reader who gave an email reads the rest.
+  The store (`~/.kublai/state/agent-survivor/page-passwords.json`, 0600) keeps a salted hash, never the password. A right password sets a cookie for these pages only, for 30 days, and sends the visitor to the page they asked for; a new password ends the old cookies. Tries are limited to 8 in ten minutes for one visitor and 120 wrong tries an hour for all visitors together. The pages' pictures are served from under their own address, behind the same cookie. The pages must not ask the browser for `no-referrer`: a form is then posted with `Origin: null` and refused.
+- **Once the last day is out** the pages need no password and `/results` shows the cover (Danny, 2026-12-01). A day follows the daily pages' rule: anyone reads its open chapters, and a reader who gave an email reads the rest.
 
 ### The daily page and its pictures
 
