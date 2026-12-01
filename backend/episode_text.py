@@ -43,7 +43,11 @@ def finale_headline(report: dict[str, Any]) -> str | None:
     tally = finale.get("tally") or {}
     if winner_id in tally:
         ordered = sorted(tally.items(), key=lambda kv: (kv[0] != winner_id, -kv[1]))
-        return f"{season['winner']} wins the season on a {'-'.join(str(n) for _, n in ordered)} jury vote"
+        score = "-".join(str(n) for _, n in ordered)
+        if (finale.get("runoff") or {}).get("ballots"):
+            # a tie at the top is not a win: the runoff decided it
+            return f"{season['winner']} wins the season in a jury runoff after a {score} split"
+        return f"{season['winner']} wins the season on a {score} jury vote"
     return f"{season['winner']} wins the season"
 
 

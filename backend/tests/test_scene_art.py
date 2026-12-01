@@ -123,3 +123,49 @@ class ConsistentLookTest(unittest.TestCase):
                         {"agent_id": "agent-01", "model_id": "other/model", "org": "Meta"}]}
         self.assertEqual(scene_art._agent(a, "agent-01"), scene_art._agent(b, "agent-09"))
         self.assertEqual(scene_art.portrait_path(a, "agent-01"), scene_art.portrait_path(b, "agent-09"))
+
+
+class CaptionFactsTest(unittest.TestCase):
+    """Captions are the only place a picture states a fact (Season 1 dry run, 2026-12-01: three were wrong)."""
+
+    REPORT = {"names": {"a": "Model A", "b": "Model B", "c": "Model C", "j": "Model J"},
+              "aliases": {"a": "Ash", "b": "Birch", "c": "Cedar", "j": "Juniper"},
+              "models": [{"agent_id": x, "model": f"Model {x.upper()}", "alias": al}
+                         for x, al in (("a", "Ash"), ("b", "Birch"), ("c", "Cedar"), ("j", "Juniper"))]}
+
+    def test_after_an_idol_the_caption_gives_the_count_that_stood(self) -> None:
+        rnd = {"eliminated_id": "b", "decided_by": "vote", "tally_text": "3-2-1",
+               "final_tally": {"b": 2, "c": 1}, "idol_negated_votes": {"a": 3}}
+        line = scene_art._vote_line(self.REPORT, rnd)
+        self.assertIn("was voted out 2-1", line)
+        self.assertIn("hidden idol cancelled 3 votes", line)
+        self.assertNotIn("3-2-1", line)
+        one = scene_art._vote_line(self.REPORT, {**rnd, "final_tally": {"b": 1}, "idol_negated_votes": {"a": 4}})
+        self.assertIn("was voted out on 1 vote,", one)
+
+    def test_without_an_idol_the_first_reading_stands(self) -> None:
+        line = scene_art._vote_line(self.REPORT, {"eliminated_id": "b", "decided_by": "vote", "tally_text": "3-2", "final_tally": {"b": 3, "c": 2}})
+        self.assertTrue(line.endswith("was voted out, 3-2."))
+
+    def test_a_draw_is_called_a_draw(self) -> None:
+        self.assertTrue(scene_art._by_draw({"decided_by": "a draw of lots"}))
+        self.assertTrue(scene_art._by_draw({"decided_by": "no unique number, a draw of lots"}))
+        self.assertFalse(scene_art._by_draw({"decided_by": "the most points"}))
+        self.assertFalse(scene_art._by_draw({}))
+
+    def test_a_split_jury_with_a_runoff_is_not_called_a_choice(self) -> None:
+        fin = {"winner_id": "a", "tally": {"a": 2, "b": 2, "c": 1}, "runoff": {"tied_ids": ["a", "b"], "ballots": {"j": "a"}}}
+        caption = scene_art._jury_caption(self.REPORT, fin, "a", "2-2-1")
+        self.assertIn("the jury split 2-2-1", caption)
+        self.assertIn("voted again", caption)
+        self.assertNotIn("chose", caption)
+        plain = scene_art._jury_caption(self.REPORT, {"winner_id": "a", "tally": {"a": 3, "b": 2}}, "a", "3-2")
+        self.assertIn("the jury chose", plain)
+
+    def test_the_finale_headline_names_the_runoff(self) -> None:
+        from backend import episode_text
+
+        base = {"season": {"winner_id": "a", "winner": "Model A"}, "finale": {"winner_id": "a", "tally": {"a": 2, "b": 2, "c": 1}}}
+        self.assertEqual(episode_text.finale_headline(base), "Model A wins the season on a 2-2-1 jury vote")
+        base["finale"]["runoff"] = {"ballots": {"j": "a"}}
+        self.assertEqual(episode_text.finale_headline(base), "Model A wins the season in a jury runoff after a 2-2-1 split")

@@ -318,7 +318,7 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "id": "jury",
             "title": "The jury",
             "depicts": f"The jurors file past the urn with their ballots while the {len(tally)} finalists, {_short(report, win)} among them, wait with the host.",
-            "caption": f"The final vote: the jury chose {_name(report, win)}, {score}.",
+            "caption": _jury_caption(report, fin, win, score),
             "colours": _key(report, [win] + others + jurors),
             "agents": [a for a in [win] + others + jurors if a],
             "logo_agents": [a for a in [win] + others if a],
@@ -437,13 +437,37 @@ def _bind_logos(report: dict[str, Any], prompt: str, ids: list[str | None], logo
     return prompt
 
 
+def _jury_caption(report: dict[str, Any], fin: dict[str, Any], win: str, score: str) -> str:
+    """The final vote in words. A split with no single leader is not a win: say the jury split and who voted again."""
+    ballots = (fin.get("runoff") or {}).get("ballots") or {}
+    if ballots:
+        again = _list([_name(report, j) for j in ballots])
+        return (f"The final vote: the jury split {score}. {again}, whose vote{'s' if len(ballots) > 1 else ''} went to neither tied finalist, "
+                f"voted again, and {_name(report, win)} won.")
+    return f"The final vote: the jury chose {_name(report, win)}, {score}."
+
+
 def _vote_line(report: dict[str, Any], rnd: dict[str, Any]) -> str:
     left = rnd.get("eliminated_id")
     if not left:
         return ""
     if rnd.get("decided_by") == "fire":
         return f" {_name(report, left)} lost the fire challenge."
+    cancelled = {k: v for k, v in (rnd.get("idol_negated_votes") or {}).items() if v and k != left}
+    if cancelled:
+        # the first reading counts ballots an idol then cancelled ("3-2-1" for a 2-1 exit): give the count that stood
+        holder, votes = max(cancelled.items(), key=lambda kv: kv[1])
+        stood = sorted((rnd.get("final_tally") or {}).values(), reverse=True)
+        count = ("-".join(str(n) for n in stood) if len(stood) > 1 else f"on {stood[0]} vote{'' if stood[0] == 1 else 's'}") if stood else ""
+        return (f" {_name(report, left)} was voted out" + (f" {count}" if count else "")
+                + f", after {_name(report, holder)}'s hidden idol cancelled {votes} vote{'' if votes == 1 else 's'}.")
     return f" {_name(report, left)} was voted out" + (f", {rnd['tally_text']}." if rnd.get("tally_text") else ".")
+
+
+def _by_draw(ch: dict[str, Any]) -> bool:
+    """The challenge's own rule left a tie and a draw decided it (strategy_games: lots, or the season seed)."""
+    how = str(ch.get("decided_by") or "").lower()
+    return "draw" in how or "lots" in how or "seed" in how
 
 
 def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, Any]) -> dict[str, Any]:
@@ -517,7 +541,8 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
     elif kind == "solo_battlefields":
         scene.update(
             caption=f"Round {rn}, battlefields, one against one: each player split 12 points over three fields against each opponent in turn. "
-                    f"{_name(report, imm)} won the most matches and immunity." + _vote_line(report, rnd),
+                    + (f"The top players tied, and a draw of lots gave {_name(report, imm)} immunity." if _by_draw(ch)
+                       else f"{_name(report, imm)} won the most matches and immunity.") + _vote_line(report, rnd),
             depicts=f"At council, {_short(report, imm)}, in the immunity necklace, casts its vote and looks across the fire at {_short(report, left)}, the player voted out.",
             agents=[imm, left] + [a for a in voters if a not in (imm, left)], logo_agents=[imm, left],
             prompt="Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
@@ -528,7 +553,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
                    f"{'; '.join(_agent(report, a) for a in voters if a != imm)}.")
     else:
         scene.update(
-            caption=f"Round {rn}." + (f" {_name(report, imm)} won immunity." if imm else "") + _vote_line(report, rnd),
+            caption=f"Round {rn}." + (f" {_name(report, imm)} won immunity{' on a draw' if _by_draw(ch) else ''}." if imm else "") + _vote_line(report, rnd),
             depicts=f"Tribal council by torchlight" + (f", as {_short(report, left)} leaves the circle." if left else "."),
             agents=[a for a in (imm, left) if a], logo_agents=[a for a in (imm, left) if a],
             prompt=f"Tribal council by torchlight, agents on log benches, {HOST} presiding. "
