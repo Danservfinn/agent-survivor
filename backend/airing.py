@@ -360,7 +360,8 @@ _SCENE_ROUND = re.compile(r"round-(\d+)$")
 
 
 def _cut_scenes(full_dir: Path, out_dir: Path, through_round: int) -> None:
-    """Painted scenes of released rounds only (share/scenes.json and their pictures)."""
+    """Painted scenes of released rounds only (share/scenes.json and their pictures).
+    A scene with no round of its own (the cast, the jury) is never in a cut."""
     source = _read_json(Path(full_dir) / "share" / "scenes.json")
     if not source:
         return
@@ -368,7 +369,8 @@ def _cut_scenes(full_dir: Path, out_dir: Path, through_round: int) -> None:
     for scene in source.get("scenes") or []:
         match = _SCENE_ROUND.search(str(scene.get("id") or ""))
         rn = scene.get("round") if isinstance(scene.get("round"), int) else (int(match.group(1)) if match else None)
-        if scene.get("id") == "roster" or (rn is not None and rn <= through_round):
+        # by round only: the cast picture puts the winner front and centre, so it waits for the finale
+        if rn is not None and rn <= through_round:
             picture = Path(full_dir) / "share" / str(scene.get("file") or "")
             if picture.is_file():
                 shutil.copy2(picture, Path(out_dir) / "share" / picture.name)

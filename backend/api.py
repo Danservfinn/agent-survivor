@@ -1423,17 +1423,41 @@ def season_report_page(season_id: str, k: str | None = None, s: str | None = Non
 
 
 @app.api_route("/report/{season_id}/day/{day}", methods=["GET", "HEAD"], include_in_schema=False)
-def season_report_day_page(season_id: str, day: int, request: Request = None) -> Response:  # type: ignore[assignment]
-    """One released day of a season on air: the teaser fixed on that day, so a post
-    about day 5 keeps day 5's link preview."""
-    from . import airing
+def season_report_day_page(season_id: str, day: int, k: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
+    """One released day of a season on air, told in chapters with its pictures
+    (backend/season_episode.py). Anyone gets the result, the lead picture and the
+    open chapters; the reader's cookie opens the rest. Each day has its own address,
+    so a post about day 5 keeps day 5's link preview."""
+    from . import airing, episode_story, live_season, season_episode
+    from .season_report import cached_season_report
 
     rec = airing.record(season_id) if _SEASON_ID.fullmatch(season_id) else None
     if not rec or rec.get("status") not in ("airing", "complete"):
         return _not_found_page()
-    if not 1 <= day <= int(rec.get("released") or 0):
+    key = _link_key(k)
+    private = airing.private_dir(season_id, key) if key else None
+    season_dir = private or Path(live_season.SEASONS_DIR) / season_id
+    if not (season_dir / "season.db").exists():
         return Response(status_code=303, headers={"Location": f"/report/{season_id}", "Cache-Control": "no-store"})
-    return _report_page(season_id, None, None, request, day)
+    report = cached_season_report(season_dir)
+    story = episode_story.build(report, day)
+    if story is None:  # not released yet (or never): the season page says what is out
+        return Response(status_code=303, headers={"Location": f"/report/{season_id}", "Cache-Control": "no-store"})
+    facts = airing.public_facts(rec)
+    from .episode_text import days as released_days
+
+    cards = {int(f.stem[4:]) for f in (season_dir / "share").glob("day-*.png") if f.stem[4:].isdigit()} if (season_dir / "share").is_dir() else set()
+    notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
+    query = f"k={key}" if private is not None else ""
+    html = season_episode.render(
+        story, facts, site=_site(), reader=private is not None or _reader(request) is not None, released=len(released_days(report)),
+        card_days=cards, notice=notice, share_query=query, link_query=query,
+    )
+    headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_episode.EPISODE_CSP,
+               "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
+    if private is not None:
+        headers["X-Robots-Tag"] = "noindex"
+    return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
 
 
 @app.api_route("/report/{season_id}/share/{name}", methods=["GET", "HEAD"], include_in_schema=False)

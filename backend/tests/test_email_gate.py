@@ -257,13 +257,34 @@ class GateTest(GateCase):
 
     def test_each_released_day_has_its_own_page(self) -> None:
         airing.release(self.sid, 2, purge=False)
-        day1 = api.season_report_day_page(self.sid, 1, request(cookie=self.reader_cookie())).body.decode()
-        self.assertIn("Day 1 of", day1)
+        public = api.season_report_day_page(self.sid, 1, request=request())
+        day1 = public.body.decode()
+        first = self.full["rounds"][0]
+        self.assertIn(f"Day 1 of {len(self.rec['episodes'])}", day1)
+        self.assertIn(self.full["names"][first["eliminated_id"]], day1)
         self.assertIn(f'href="{SITE}/report/{self.sid}/day/1"', day1)
-        self.assertNotIn("report-data", day1)  # the day page is the public page, cookie or not
-        ahead = api.season_report_day_page(self.sid, 3, request())
+        self.assertNotIn("<script", day1)
+        self.assertEqual(public.headers["cache-control"], "private, no-store")
+        # anyone: the result and the open chapters; the words wait behind the form
+        self.assertIn('id="state"', day1)
+        self.assertIn('action="/api/subscribe"', day1)
+        self.assertNotIn('class="ballots"', day1)
+        self.assertNotIn('class="talk"', day1)
+        reasons = [v["reason"] for v in first["votes"] if len(v.get("reason") or "") > 30]
+        for reason in reasons:
+            self.assertNotIn(reason[:60], day1)
+        # the reader: every chapter, and no form
+        full_day = api.season_report_day_page(self.sid, 1, request=request(cookie=self.reader_cookie())).body.decode()
+        self.assertIn('class="ballots"', full_day)
+        self.assertNotIn('action="/api/subscribe"', full_day)
+        if reasons:
+            self.assertIn(reasons[0][:40].replace("'", "&#x27;").replace('"', "&quot;"), full_day)
+        # the operator's key opens a day not yet released; nobody else can
+        ahead_private = api.season_report_day_page(self.sid, 3, self.rec["key"], request()).body.decode()
+        self.assertIn(f"Day 3 of {len(self.rec['episodes'])}", ahead_private)
+        ahead = api.season_report_day_page(self.sid, 3, request=request())
         self.assertEqual((ahead.status_code, ahead.headers["location"]), (303, f"/report/{self.sid}"))
-        self.assertEqual(api.season_report_day_page("20990101-000000-none", 1, request()).status_code, 404)
+        self.assertEqual(api.season_report_day_page("20990101-000000-none", 1, request=request()).status_code, 404)
 
     def test_the_key_opens_everything_for_the_operator_only(self) -> None:
         airing.release(self.sid, 1, purge=False)

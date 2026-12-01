@@ -537,6 +537,91 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
     return scene
 
 
+# every picture of a round's own moments opens with the same dress rule the round scenes use
+SUITS = (
+    "Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
+    "sunglasses and an earpiece, jacket closed. A lab logo appears only on the agents named below as wearing it, never on anyone else. "
+    "Any agent not described below wears a plain badge in his tie colour with no logo. "
+)
+CAMP_MAX = 4  # more faces than this and the image model stops keeping them apart
+
+
+def camp_talk(rnd: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The private talk of a round that its picture shows, and the broken promise in it
+    (if any): the talk where a player gave a listener its word and then voted another
+    way; else the longest talk the player who left took part in; else the longest talk."""
+    talks = [t for t in rnd.get("talks") or [] if len(t.get("participants") or []) >= 2 and t.get("lines")]
+    if not talks:
+        return None, None
+    broken = [p for p in rnd.get("promises") or [] if p.get("status") == "broken" and p.get("actual_id")]
+    for promise in broken:
+        for talk in talks:
+            if promise["by_id"] in talk["participants"] and promise["to_id"] in talk["participants"]:
+                return talk, promise
+    left = rnd.get("eliminated_id")
+    with_left = [t for t in talks if left in t["participants"]]
+    return max(with_left or talks, key=lambda t: len(t["lines"])), None
+
+
+def moment_scenes(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, Any], lead: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Two more pictures for a round's own page (the daily narrative), in the same look
+    as every other scene: a private talk at camp, and the player leaving. Captions
+    state only what that round's record holds."""
+    rn = rnd["round"]
+    left = rnd.get("eliminated_id")
+    out: list[dict[str, Any]] = []
+    talk, promise = camp_talk(rnd)
+    if talk:
+        seen = list(dict.fromkeys(([promise["by_id"], promise["to_id"]] if promise else []) + list(talk["participants"])))[:CAMP_MAX]
+        caption = f"Round {rn}, at camp: {_list([_name(report, a) for a in seen])} talk in private."
+        if promise:
+            caption += (f" {_name(report, promise['by_id'])} gave {_name(report, promise['to_id'])} its word on a vote for "
+                        f"{_name(report, promise['target_id'])}, then voted for {_name(report, promise['actual_id'])}.")
+        focus = seen[:2]
+        out.append({
+            "id": f"r{rn}-camp", "title": "At camp", "round": rn, "moment": "camp", "caption": caption,
+            "depicts": f"{_list([_short(report, a) for a in seen])} talk in private at camp.",
+            "agents": seen, "logo_agents": focus,
+            "prompt": SUITS + f"Dusk at a tribe's camp: a bamboo shelter under palms, a low fire, the sea behind. Exactly {len(seen)} agents stand in a "
+                      f"tight huddle away from the shelter, heads close, speaking low so nobody else hears: {'; '.join(_agent(report, a) for a in seen)}. "
+                      + (f"{_agent(report, promise['by_id']).capitalize()} holds out an open hand to {_agent(report, promise['to_id'])}, as if giving his word. " if promise else "")
+                      + "No one else is near them; far down the beach a few small figures in black suits sit by another fire.",
+        })
+    lead_is_exit = bool(lead) and str(lead.get("depicts") or "").startswith("Tribal council by torchlight")
+    if left and not lead_is_exit:
+        fire = rnd.get("decided_by") == "fire" or bool((rnd.get("fire") or {}).get("loser_id"))
+        watching = [a for a in rnd.get("in_play") or [] if a != left][:5]
+        if fire:
+            prompt = (SUITS + f"Night on the beach. Two small fire pits side by side: one burns high, the other has gone out and only smokes. "
+                      f"{_agent(report, left).capitalize()} stands up from the dead fire and turns to walk away, while {HOST} watches with a lit torch in hand.")
+        else:
+            prompt = (SUITS + f"Night at tribal council, torches all around. {HOST[0].upper() + HOST[1:]} lowers a brass snuffer over the flame of a bamboo torch held by "
+                      f"{_agent(report, left)}, who stands apart from the log benches, smoke curling from the torch. On the benches behind, exactly "
+                      f"{len(watching)} agents sit and watch without expression: {'; '.join(_agent(report, a) for a in watching)}.")
+        out.append({
+            "id": f"r{rn}-exit", "title": "The exit", "round": rn, "moment": "exit",
+            "caption": f"Round {rn}:" + _vote_line(report, rnd),
+            "depicts": f"{_short(report, left)} leaves the game" + (" after losing the fire challenge." if fire else " as its torch is put out."),
+            "agents": [left] + ([] if fire else watching), "logo_agents": [left], "prompt": prompt,
+        })
+    for scene in out:
+        scene["colours"] = _key(report, scene["agents"])
+    return out
+
+
+def episode_scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every picture a season's daily pages use: season_scenes (each round's lead
+    picture) with that round's camp and exit pictures after it."""
+    by_round = {r["round"]: r for r in report.get("rounds") or []}
+    out: list[dict[str, Any]] = []
+    for scene in season_scenes(report, facts):
+        rnd = by_round.get(scene.get("round"))
+        out.append({**scene, "moment": "lead"} if rnd else scene)
+        if rnd:
+            out += moment_scenes(report, facts, rnd, scene)
+    return out
+
+
 def season_scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]]:
     """One picture per round (its story scene when it has one), then the jury, after the cast portrait."""
     story = {s["id"]: s for s in scenes(report, facts)}
@@ -685,16 +770,23 @@ def _compress(path: Path) -> Path:
     return out
 
 
-def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any], *, only: list[str] | None = None, post=None) -> dict[str, Any]:
+def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any], *, only: list[str] | None = None, post=None,
+          moments: bool = False) -> dict[str, Any]:
     """Paint every scene not already painted from the same prompt; write share/scenes.json.
-    `post(payload) -> dict` sends one OpenRouter chat request (injected for tests)."""
+    `post(payload) -> dict` sends one OpenRouter chat request (injected for tests).
+    `moments` adds each round's camp and exit pictures (the daily pages); without it
+    those already painted are kept as they are."""
     import time
 
     share = Path(season_dir) / "share"
     share.mkdir(parents=True, exist_ok=True)
     kept = {s["id"]: s for s in load(season_dir)}
     out, spent, painted = [], 0.0, 0
-    for scene in season_scenes(report, facts):
+    wanted = episode_scenes(report, facts) if moments else season_scenes(report, facts)
+    if not moments:
+        named = {scene["id"] for scene in wanted}
+        out += [old for sid, old in kept.items() if old.get("moment") in ("camp", "exit") and sid not in named]
+    for scene in wanted:
         if only and scene["id"] not in only:
             if scene["id"] in kept:
                 out.append(kept[scene["id"]])

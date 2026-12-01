@@ -1217,7 +1217,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         # illustrations of key scenes, when an operator has painted them (scripts/build_scene_art.py)
         # the image's own hash versions its address: a repainted picture never reuses a cached copy
         "scenes": [
-            {**{k: sc.get(k) for k in ("id", "title", "depicts", "caption", "colours", "file", "model")},
+            {**{k: sc.get(k) for k in ("id", "title", "depicts", "caption", "colours", "file", "model", "round", "moment")},
              "key": hashlib.sha256((season_dir / "share" / sc["file"]).read_bytes()).hexdigest()[:16]}
             for sc in scene_art.load(season_dir)
         ],

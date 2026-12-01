@@ -1,0 +1,371 @@
+"""The daily page: one released round told in chapters, with its pictures.
+
+Server-rendered HTML with no script (search engines read it; the page's policy
+allows styles and this site's images, nothing else). The story comes from
+backend/episode_story.py; the pictures are the season's painted scenes
+(backend/scene_art.py), so a new picture has the look of every other one.
+
+The look: an illustrated dispatch. Warm paper, black ink, slab headlines and
+comic-panel plates with a narration-box caption, to sit with the graphic-novel
+pictures. Fonts are the reader's own (no font is fetched from anywhere).
+
+A visitor without the reader's cookie gets the open chapters, the result and
+the lead picture, then the sign-up form in place of the rest.
+"""
+
+from __future__ import annotations
+
+import html
+from typing import Any
+
+from .season_teaser import TEASER_CSP, TEASER_CSP_META, when_text
+
+EPISODE_CSP = TEASER_CSP
+TRIBE_HEX = {"Ember": "#e2531b", "Tide": "#1e5aa8"}
+
+_STYLE = """
+:root{--paper:#f3ead6;--card:#fbf6e9;--ink:#16130e;--soft:#5b5346;--torch:#e2531b;--jungle:#1c5b3c;--tide:#1e5aa8;--sun:#ffd76a;
+--slab:Rockwell,"Rockwell Nova","Roboto Slab","DejaVu Serif",Georgia,serif;
+--text:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--ink);font:18px/1.62 var(--text);background:var(--paper);
+background-image:radial-gradient(rgba(22,19,14,.085) 1px,transparent 1.3px);background-size:7px 7px}
+a{color:inherit;text-decoration-thickness:2px;text-underline-offset:3px}
+a:hover{color:var(--torch)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+.strip{border-bottom:3px solid var(--ink);background:var(--paper)}
+.strip .wrap{display:flex;gap:16px;align-items:center;justify-content:space-between;padding-top:12px;padding-bottom:10px}
+.brand{font:800 17px/1 var(--slab);letter-spacing:.14em;text-transform:uppercase;text-decoration:none}
+.brand i{display:inline-block;width:10px;height:10px;margin-right:8px;background:var(--torch);border:2px solid var(--ink);border-radius:50%}
+.strip nav{display:flex;gap:18px;font:12px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.strip nav a{text-decoration:none;border-bottom:2px solid transparent}.strip nav a:hover{border-color:var(--torch)}
+
+.mast{padding:34px 0 8px}
+.mast .wrap{display:grid;grid-template-columns:minmax(150px,250px) 1fr;gap:10px 34px;align-items:start}
+.dayno{position:relative;line-height:.8}
+.dayno small{display:block;position:relative;z-index:1;font:700 13px/1 var(--mono);letter-spacing:.22em;text-transform:uppercase;margin:4px 0 30px 6px}
+.dayno b{display:block;font:900 clamp(110px,19vw,220px)/.78 var(--slab);letter-spacing:-.04em;color:var(--sun);
+-webkit-text-stroke:4px var(--ink);text-shadow:7px 7px 0 var(--ink);animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
+.dayno span{display:inline-block;margin:34px 0 0 6px;padding:3px 9px;background:var(--ink);color:var(--paper);font:700 12px/1.5 var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.nb{white-space:nowrap}
+.kicker{margin:0 0 10px;font:700 12.5px/1.3 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--jungle);animation:rise .7s .08s both}
+h1{margin:0 0 14px;font:900 clamp(34px,5.2vw,62px)/1.03 var(--slab);letter-spacing:-.015em;text-wrap:balance;animation:rise .7s .14s both}
+.stand{margin:0;max-width:44ch;font-size:clamp(19px,2.1vw,23px);line-height:1.45;color:var(--soft);animation:rise .7s .22s both}
+
+.plate{margin:34px 0 0;position:relative}
+.plate .frame{display:block;border:4px solid var(--ink);background:var(--ink);box-shadow:10px 10px 0 var(--ink);transform:rotate(-.35deg)}
+.plate img{display:block;width:100%;height:auto;aspect-ratio:1400/781;object-fit:cover}
+.plate figcaption{position:relative;z-index:1;margin:-26px 0 0 22px;max-width:min(78%,640px);padding:12px 16px 13px;background:var(--sun);
+border:3px solid var(--ink);box-shadow:5px 5px 0 var(--ink);font:italic 16px/1.45 var(--text);transform:rotate(.25deg)}
+.plate figcaption em{display:block;margin-top:7px;font:11px/1.5 var(--mono);font-style:normal;letter-spacing:.04em;color:#4a4132}
+.plate.lead{animation:stamp .8s .28s cubic-bezier(.2,.9,.2,1) both}
+.plate.small{margin:26px 0 30px}.plate.small .frame{box-shadow:7px 7px 0 var(--ink);transform:rotate(.3deg)}
+.plate.small figcaption{margin-left:14px;font-size:15px}
+
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:54px;align-items:start;padding-top:54px;padding-bottom:20px}
+.story{min-width:0}
+.rail{position:sticky;top:18px;display:grid;gap:22px}
+.box{background:var(--card);border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink);padding:16px 16px 14px}
+.box h2{margin:0 0 12px;font:800 14px/1 var(--slab);letter-spacing:.16em;text-transform:uppercase}
+.tally{list-style:none;margin:0;padding:0;display:grid;gap:11px}
+.tally li{display:grid;gap:5px}.tally .who{font:700 15px/1.25 var(--slab)}
+.pips{display:flex;flex-wrap:wrap;gap:4px}
+.pips i{width:19px;height:19px;border:2.5px solid var(--ink);background:var(--torch)}
+.pips i.x{background:repeating-linear-gradient(45deg,transparent 0 4px,var(--ink) 4px 6px)}
+.tally small{font:11px/1.4 var(--mono);color:var(--soft)}
+.castkey{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:14.5px;line-height:1.3}
+.castkey li{display:grid;grid-template-columns:16px 1fr auto;gap:9px;align-items:center}
+.castkey .out b,.castkey .out span{text-decoration:line-through;color:var(--soft)}
+.castkey span{display:block;font:10.5px/1.3 var(--mono);color:var(--soft)}
+.castkey u{text-decoration:none;font:700 9.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:3px 5px;border:2px solid var(--ink)}
+.castkey u.today{background:var(--torch);color:#fff}.castkey u.imm{background:var(--sun)}
+.dot{display:inline-block;width:13px;height:13px;border-radius:50%;background:var(--tie,#8d9ab3);border:2.5px solid var(--ink);flex:none}
+
+.ch{margin:0 0 54px}
+.ch>header{display:flex;align-items:baseline;gap:14px;margin:0 0 18px;padding-bottom:10px;border-bottom:3px solid var(--ink)}
+.ch>header b{font:900 44px/.8 var(--slab);color:var(--jungle);-webkit-text-stroke:0}
+.ch>header h2{margin:0;font:800 clamp(22px,2.6vw,29px)/1.1 var(--slab);letter-spacing:.01em}
+.ch p{margin:0 0 16px;max-width:64ch}
+.rosters{display:grid;gap:12px;margin:0 0 18px}
+.roster{border:3px solid var(--ink);background:var(--card)}
+.roster h3{margin:0;padding:6px 12px;background:var(--band,var(--ink));color:#fff;font:800 12.5px/1.3 var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.roster ul{list-style:none;margin:0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 16px;font-size:15.5px}
+.roster li{display:flex;gap:7px;align-items:center}.roster li span{font:11px/1 var(--mono);color:var(--soft)}
+
+.talk{margin:0 0 24px;border-left:6px solid var(--ink);padding:2px 0 2px 18px}
+.talk h3{margin:0 0 10px;font:700 11.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
+.line{margin:0 0 13px}
+.line .by{display:flex;gap:8px;align-items:center;margin:0 0 3px;font:800 14px/1.2 var(--slab)}
+.line .by span{font:11px/1 var(--mono);font-weight:400;color:var(--soft)}
+.line p{margin:0;max-width:62ch}
+.more{font:11.5px/1.4 var(--mono);color:var(--soft)}
+
+.private{position:relative;margin:0 0 22px;padding:16px 18px 14px;border:3px dashed var(--ink);background:rgba(255,255,255,.35)}
+.private::after{content:"Nobody else saw this";position:absolute;top:-12px;right:14px;padding:2px 8px;background:var(--paper);border:2px solid var(--torch);color:var(--torch);
+font:700 10px/1.5 var(--mono);letter-spacing:.14em;text-transform:uppercase;transform:rotate(2deg)}
+.private h3{margin:0 0 8px;display:flex;gap:8px;align-items:center;font:800 14px/1.2 var(--slab)}
+.private h3 span{font:11px/1 var(--mono);font-weight:400;color:var(--soft)}
+.private p{margin:0 0 6px}.private small{font:11.5px/1.4 var(--mono);color:var(--soft)}
+
+.said{display:grid;grid-template-columns:1fr 1fr;margin:0 0 22px;border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink)}
+.said>div{padding:14px 16px 15px}.said .a{background:var(--card)}.said .b{background:var(--ink);color:var(--paper)}
+.said h3{margin:0 0 8px;font:700 10.5px/1.4 var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.said .a h3{color:var(--soft)}.said .b h3{color:var(--sun)}
+.said p{margin:0;font-size:16.5px;line-height:1.5}
+.said footer{grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 16px;border-top:3px solid var(--ink);background:var(--paper);font:11.5px/1.4 var(--mono)}
+.tag{padding:2px 7px;border:2px solid var(--ink);font:700 10px/1.5 var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.tag.yes{background:var(--jungle);color:#fff}.tag.no{background:var(--paper)}
+
+.ballots{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:14px}
+.ballots li{display:grid;gap:5px;padding:13px 16px 14px;background:var(--card);border:3px solid var(--ink)}
+.ballots .v{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:800 16.5px/1.25 var(--slab)}
+.ballots .v s{text-decoration:none;font:700 15px/1 var(--mono);color:var(--torch)}
+.ballots p{margin:0;font-size:16px;line-height:1.5;color:#2d281f}
+
+.pull{margin:0 0 24px;padding:0 0 0 52px;position:relative}
+.pull::before{content:"\\201C";position:absolute;left:0;top:-14px;font:900 96px/1 var(--slab);color:var(--torch)}
+.pull p{margin:0 0 8px;font:italic 22px/1.42 var(--text);max-width:54ch}
+.pull cite{display:flex;gap:8px;align-items:center;font:800 14px/1.2 var(--slab);font-style:normal}
+.pull cite span{font:11px/1 var(--mono);font-weight:400;color:var(--soft)}
+.marks{margin:0 0 20px;padding:0;list-style:none;display:grid;gap:9px}
+.marks li{position:relative;padding-left:22px;max-width:64ch}.marks li::before{content:"";position:absolute;left:0;top:.62em;width:11px;height:4px;background:var(--torch)}
+.lbl{margin:0 0 8px;font:700 11.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
+
+.locked{margin:10px 0 54px;background:var(--ink);color:var(--paper);padding:44px 26px 30px;position:relative;
+clip-path:polygon(0 14px,3% 0,6% 14px,9% 0,12% 14px,15% 0,18% 14px,21% 0,24% 14px,27% 0,30% 14px,33% 0,36% 14px,39% 0,42% 14px,45% 0,48% 14px,51% 0,54% 14px,57% 0,60% 14px,63% 0,66% 14px,69% 0,72% 14px,75% 0,78% 14px,81% 0,84% 14px,87% 0,90% 14px,93% 0,96% 14px,100% 0,100% 100%,0 100%)}
+.locked h2{margin:0 0 6px;font:900 clamp(26px,3.4vw,38px)/1.08 var(--slab);color:var(--sun)}
+.locked>p{margin:0 0 18px;max-width:56ch;color:#e9dfc8}
+.locked ol{list-style:none;margin:0 0 24px;padding:0;display:grid;gap:8px}
+.locked ol li{display:flex;gap:12px;align-items:baseline;font:800 19px/1.2 var(--slab)}
+.locked ol b{font:700 12px/1 var(--mono);color:var(--sun);letter-spacing:.1em}
+.locked ol span{font:400 13px/1.3 var(--mono);color:#b9ad93}
+.locked form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:0 0 10px}
+.locked label.f{flex:1 1 260px;display:grid;gap:5px;font:700 10.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--sun)}
+.locked input[type=email]{width:100%;padding:12px 13px;border:3px solid var(--paper);background:var(--paper);color:var(--ink);font:17px/1.3 var(--text);border-radius:0}
+.locked input[type=email]:focus{outline:3px solid var(--torch);outline-offset:2px}
+.locked button{padding:13px 20px 12px;border:3px solid var(--sun);background:var(--sun);color:var(--ink);font:800 15px/1.2 var(--slab);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;box-shadow:5px 5px 0 var(--torch)}
+.locked button:hover{transform:translate(2px,2px);box-shadow:3px 3px 0 var(--torch)}
+.locked .fine{margin:0;font:12px/1.5 var(--mono);color:#b9ad93}.locked .fine a{color:var(--paper)}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.notice{margin:0 0 14px;padding:8px 12px;background:var(--torch);color:#fff;font:700 13px/1.4 var(--mono)}
+
+.next{border-top:3px solid var(--ink);padding:22px 0 60px}
+.next .wrap{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:center;justify-content:space-between}
+.next p{margin:0;font:800 clamp(19px,2.2vw,25px)/1.25 var(--slab)}
+.next nav{display:flex;gap:10px;flex-wrap:wrap}
+.btn{display:inline-block;padding:10px 15px 9px;border:3px solid var(--ink);background:var(--card);font:800 13px/1.2 var(--slab);letter-spacing:.1em;text-transform:uppercase;text-decoration:none;box-shadow:4px 4px 0 var(--ink)}
+.btn:hover{color:var(--ink);background:var(--sun);transform:translate(2px,2px);box-shadow:2px 2px 0 var(--ink)}
+.foot{padding:0 0 40px;font:11.5px/1.6 var(--mono);color:var(--soft)}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes stamp{from{opacity:0;transform:scale(1.035) rotate(.6deg)}to{opacity:1;transform:none}}
+@media (max-width:900px){.cols{grid-template-columns:1fr;gap:34px;padding-top:44px}.rail{display:contents}
+.rail .box:first-child{order:-1}.rail .box:last-child{order:3}
+.mast .wrap{grid-template-columns:1fr;gap:26px}.dayno{display:flex;align-items:flex-end;gap:16px}.dayno small{margin:0 0 10px}.dayno span{margin:0 0 8px}
+.dayno b{font-size:clamp(96px,30vw,150px);-webkit-text-stroke:3px var(--ink);text-shadow:5px 5px 0 var(--ink)}
+.said{grid-template-columns:1fr}.plate figcaption{max-width:92%;margin-left:10px}.plate .frame{box-shadow:6px 6px 0 var(--ink)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media print{body{background:#fff}.locked,.strip nav,.next nav{display:none}}
+"""
+
+
+def esc(text: Any) -> str:
+    return html.escape("" if text is None else str(text), quote=True)
+
+
+def _headline(text: str) -> str:
+    """A headline with model names kept whole: a name such as "Particle-1" or
+    "GPT-6.2" must not break at its hyphen."""
+    return " ".join(f'<span class="nb">{esc(word)}</span>' if "-" in word else esc(word) for word in str(text).split())
+
+
+class _Page:
+    def __init__(self, story: dict[str, Any], season: str, share_query: str) -> None:
+        self.story = story
+        self.season = season
+        self.share_query = share_query
+        self.cast = {row["agent_id"]: row for row in story.get("cast") or []}
+
+    def dot(self, aid: str | None) -> str:
+        row = self.cast.get(aid or "")
+        return f'<i class="dot" style="--tie:{esc(row["hex"])}" title="{esc(row["colour"])} tie"></i>' if row else '<i class="dot"></i>'
+
+    def who(self, aid: str | None) -> str:
+        """A speaker's label: the name it plays under, then the model."""
+        row = self.cast.get(aid or "")
+        if not row:
+            return "<b>A player</b>"
+        if row.get("alias"):
+            return f'{self.dot(aid)}<b>{esc(row["alias"])}</b><span>{esc(row["name"])}</span>'
+        return f'{self.dot(aid)}<b>{esc(row["name"])}</b>'
+
+    def name(self, aid: str | None) -> str:
+        row = self.cast.get(aid or "")
+        return esc(row["name"]) if row else "A player"
+
+    def plate(self, scene: dict[str, Any], cls: str = "small") -> str:
+        version = f"?v={esc(scene.get('key') or '')}" + (f"&amp;{esc(self.share_query)}" if self.share_query else "")
+        src = f"/report/{esc(self.season)}/share/{esc(scene.get('file'))}{version}"
+        key = f"<em>Illustration by an image model. {esc(scene.get('colours') or '')}</em>"
+        return (f'<figure class="plate {cls}"><span class="frame"><img src="{src}" width="1400" height="781" loading="{"eager" if cls == "lead" else "lazy"}" '
+                f'alt="{esc(scene.get("depicts") or scene.get("title") or "")}"></span>'
+                f'<figcaption>{esc(scene.get("caption"))}{key}</figcaption></figure>')
+
+    def block(self, block: dict[str, Any]) -> str:
+        kind = block.get("type")
+        if kind == "p":
+            return f"<p>{esc(block['text'])}</p>"
+        if kind == "plate":
+            return self.plate(block["scene"])
+        if kind == "rosters":
+            out = []
+            for group in block["groups"]:
+                band = TRIBE_HEX.get(group["name"], "#16130e")
+                people = "".join(f"<li>{self.dot(a)}<b>{self.name(a)}</b>" + (f"<span>{esc(self.cast[a]['alias'])}</span>" if self.cast.get(a, {}).get("alias") else "") + "</li>"
+                                 for a in group["ids"])
+                out.append(f'<div class="roster" style="--band:{band}"><h3>{esc(group["name"])} · {len(group["ids"])}</h3><ul>{people}</ul></div>')
+            return f'<div class="rosters">{"".join(out)}</div>'
+        if kind == "talk":
+            names = ", ".join(esc(self.cast.get(a, {}).get("alias") or self.cast.get(a, {}).get("name") or "a player") for a in block["participants"])
+            lines = "".join(f'<div class="line"><div class="by">{self.who(line["who"])}</div><p>{esc(line["text"])}</p></div>' for line in block["lines"])
+            more = f'<p class="more">+ {block["more"]} more {"line" if block["more"] == 1 else "lines"} in this talk, on the report.</p>' if block.get("more") else ""
+            return f'<div class="talk"><h3>In private · {names}</h3>{lines}{more}</div>'
+        if kind == "private":
+            note = f"<small>{esc(block['note'])}</small>" if block.get("note") else ""
+            return f'<div class="private"><h3>{self.who(block["who"])}</h3><p>{esc(block["text"])}</p>{note}</div>'
+        if kind == "said":
+            to = ", ".join(esc(t) for t in block.get("to") or [])
+            worked = block.get("worked")
+            tag = '<span class="tag yes">It worked</span>' if worked else ('<span class="tag no">It did not work</span>' if worked is False else "")
+            return (f'<div class="said"><div class="a"><h3>What it said{" to " + to if to else ""}</h3><p>{esc(block["said"])}</p></div>'
+                    f'<div class="b"><h3>What it meant by it</h3><p>{esc(block["meant"])}</p></div>'
+                    f'<footer>{self.who(block["who"])}{tag}<span>{esc(block.get("kind"))}, by its own account</span></footer></div>')
+        if kind == "votes":
+            rows = []
+            for row in block["rows"]:
+                flags = "".join(f'<span class="tag">{label}</span>' for flag, label in (("extra", "extra vote"), ("revote", "revote"), ("idol", "played an idol")) if row.get(flag))
+                target = f'<s>→</s>{self.who(row["target"])}' if row.get("target") else '<s>→</s><b>a spoiled ballot</b>'
+                reason = f"<p>{esc(row['reason'])}</p>" if row.get("reason") else ""
+                rows.append(f'<li><div class="v">{self.who(row["who"])}{target}{flags}</div>{reason}</li>')
+            return f'<ol class="ballots">{"".join(rows)}</ol>'
+        if kind == "quote":
+            note = f"<span>{esc(block['note'])}</span>" if block.get("note") else ""
+            return f'<blockquote class="pull"><p>{esc(block["text"])}</p><cite>{self.who(block["who"])}{note}</cite></blockquote>'
+        if kind == "list":
+            items = "".join(f"<li>{esc(item)}</li>" for item in block["items"])
+            return f'<h3 class="lbl">{esc(block.get("label"))}</h3><ul class="marks">{items}</ul>'
+        return ""
+
+    def chapter(self, chapter: dict[str, Any], number: int) -> str:
+        body = "".join(self.block(b) for b in chapter["blocks"])
+        return f'<section class="ch" id="{esc(chapter["id"])}"><header><b>{number:02d}</b><h2>{esc(chapter["title"])}</h2></header>{body}</section>'
+
+
+def _count(page: _Page, count: dict[str, Any]) -> str:
+    if not count.get("rows"):
+        return ""
+    rows = []
+    for row in count["rows"]:
+        pips = "".join(f'<i{" class=\"x\"" if row.get("struck") else ""}></i>' for _ in range(int(row["n"])))
+        note = "<small>cancelled by an idol</small>" if row.get("struck") else ""
+        rows.append(f'<li><span class="who">{page.name(row["id"])}</span><span class="pips" aria-label="{int(row["n"])} votes">{pips}</span>{note}</li>')
+    return f'<div class="box"><h2>{esc(count["label"])}</h2><ul class="tally">{"".join(rows)}</ul></div>'
+
+
+def _cast_key(page: _Page) -> str:
+    rows = []
+    for row in page.story.get("cast") or []:
+        mark = {"out today": '<u class="today">out today</u>', "immune": '<u class="imm">immune</u>', "out": "<u>out</u>"}.get(row["state"], "")
+        alias = f"<span>plays as {esc(row['alias'])} · {esc(row['lab'])}</span>" if row.get("alias") else f"<span>{esc(row['lab'])}</span>"
+        rows.append(f'<li class="{"out" if row["state"] in ("out", "out today") else "in"}">{page.dot(row["agent_id"])}<div><b>{esc(row["name"])}</b>{alias}</div>{mark}</li>')
+    return f'<div class="box"><h2>The cast</h2><ul class="castkey">{"".join(rows)}</ul></div>'
+
+
+def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, notice: str | None) -> str:
+    items = "".join(f"<li><b>{first + i:02d}</b>{esc(c['title'])}</li>" for i, c in enumerate(closed))
+    back = f"/report/{season}"
+    warn = f'<p class="notice" role="alert">{esc(notice)}</p>' if notice else ""
+    return (
+        '<section class="locked" id="rest">'
+        f'<h2>The rest of day {story["day"]} is on the report.</h2>'
+        "<p>Every private talk, each vote with its reason, and what the models wrote where no other player could see. It is free: give your email and it opens at once, and each new round comes to you.</p>"
+        f"<ol>{items}</ol>{warn}"
+        '<form method="post" action="/api/subscribe">'
+        '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
+        '<div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
+        f'<input type="hidden" name="next" value="{esc(back)}"><input type="hidden" name="source" value="{esc(f"day/{season}/{story["day"]}")}">'
+        '<button type="submit">Send me each round</button></form>'
+        '<p class="fine">One email for each round. Unsubscribe with one click. <a href="/privacy">What we keep</a>.</p>'
+        "</section>"
+    )
+
+
+def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: bool, released: int, card_days: set[int] | None = None,
+           notice: str | None = None, share_query: str = "", link_query: str = "") -> str:
+    """The page for one day. `reader` shows every chapter; without it the closed
+    chapters give way to the sign-up form. `released` is how many days are out."""
+    season = str(facts.get("season") or "")
+    label = facts.get("label") or "Agent Survivor"
+    name = f"Agent Survivor {label}" if label != "Agent Survivor" else label
+    day, total = int(story["day"]), int(story.get("of") or facts.get("episodes") or 0)
+    page = _Page(story, season, share_query)
+    title = f"{name}, Day {day} of {total}: {story['headline']}"
+    canonical = f"{site}/report/{season}/day/{day}"
+    lead = (story.get("plates") or {}).get("lead")
+    description = f"{story['headline']}. {story['standfirst']}"[:300]
+    if lead:
+        image = f"{site}/report/{season}/share/{lead['file']}?v={lead.get('key') or ''}"
+    elif card_days and day in card_days:
+        image = f"{site}/report/{season}/share/day-{day:02d}.png?v=e{released}"
+    else:
+        image = None
+    head = [
+        '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+        f"<title>{esc(title)}</title>",
+        f'<meta http-equiv="Content-Security-Policy" content="{esc(TEASER_CSP_META)}">',
+        f'<meta name="description" content="{esc(description)}">',
+        f'<link rel="canonical" href="{esc(canonical)}">',
+        f'<meta property="og:type" content="article"><meta property="og:title" content="{esc(title)}">',
+        f'<meta property="og:description" content="{esc(description)}"><meta property="og:url" content="{esc(canonical)}">',
+        f'<meta name="twitter:card" content="{"summary_large_image" if image else "summary"}">',
+    ]
+    if image:
+        head.append(f'<meta property="og:image" content="{esc(image)}">')
+    q = f"?{link_query}" if link_query else ""
+    open_chapters = [c for c in story["chapters"] if c.get("open") or reader]
+    closed = [c for c in story["chapters"] if not (c.get("open") or reader)]
+    chapters = "".join(page.chapter(c, i) for i, c in enumerate(open_chapters, start=1))
+    if closed:
+        chapters += _locked(story, closed, season, len(open_chapters) + 1, notice)
+    kicker = f"{name} · {'the finale' if story['kind'] == 'finale' else 'round ' + str(story['round'])}"
+    if story["kind"] == "finale":
+        closing = "That was the season."
+    else:
+        left = story.get("left")
+        closing = f"{left} players are left." if left else ""
+        nxt = when_text(story.get("next_at"), facts.get("tz") or "America/New_York")
+        if nxt:
+            closing += f" Day {day + 1} is released on {nxt}."
+    nav = []
+    if day > 1:
+        nav.append(f'<a class="btn" href="/report/{esc(season)}/day/{day - 1}{q}">← Day {day - 1}</a>')
+    if day < released:
+        nav.append(f'<a class="btn" href="/report/{esc(season)}/day/{day + 1}{q}">Day {day + 1} →</a>')
+    nav.append(f'<a class="btn" href="/report/{esc(season)}{q}">{"The full report" if reader else "The season"}</a>')
+    body = (
+        f'<div class="strip"><div class="wrap"><a class="brand" href="/"><i></i>Agent Survivor</a>'
+        f'<nav><a href="/report/{esc(season)}{q}">{esc(label)}</a><a href="/methodology">How it works</a></nav></div></div>'
+        '<header class="mast"><div class="wrap">'
+        f'<div class="dayno"><small>Day</small><b>{day:02d}</b><span>of {total}</span></div>'
+        f'<div><p class="kicker">{esc(kicker)}</p><h1>{_headline(story["headline"])}.</h1><p class="stand">{esc(story["standfirst"])}</p></div>'
+        f'{("<div style=\"grid-column:1/-1\">" + page.plate(lead, "lead") + "</div>") if lead else ""}'
+        "</div></header>"
+        f'<div class="wrap cols"><main class="story">{chapters}</main>'
+        f'<aside class="rail">{_count(page, story.get("count") or {})}{_cast_key(page)}</aside></div>'
+        f'<div class="next"><div class="wrap"><p>{esc(closing)}</p><nav>{"".join(nav)}</nav></div></div>'
+        '<div class="wrap foot">Every sentence here is built from the season\'s record, and every quotation is a model\'s own words. '
+        'The pictures are illustrations by an image model: the captions state the facts, the pictures do not. '
+        '<a href="/methodology">Methodology</a> · <a href="/privacy">Privacy</a></div>'
+    )
+    return ('<!doctype html>\n<html lang="en"><head>' + "\n".join(head) + f"\n<style>{_STYLE}</style></head>\n<body>{body}</body></html>")
