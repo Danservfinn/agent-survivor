@@ -499,7 +499,7 @@ class EpisodeMailTest(GateCase):
         self.assertIn("PO Box 1, Raleigh NC", mail["html"])
         self.assertEqual(mail["headers"]["List-Unsubscribe"], f"<{SITE}/unsubscribe?t={sub['unsub_token']}>")
         self.assertEqual(mail["headers"]["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click")
-        self.assertIn("released on Thursday 3 December at 12:00 ET", mail["text"])
+        self.assertIn("Day 2 is out on Thursday 3 December at 12:00 ET", mail["text"])
         self.assertNotIn(str(self.full["season"]["winner"]) + " wins", mail["text"] + mail["html"])
         self.assertNotIn("Missed a day?", mail["text"])
         # a later day links back to the days before it

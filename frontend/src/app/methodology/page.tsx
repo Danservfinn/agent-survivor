@@ -704,7 +704,7 @@ export default function MethodologyPage() {
               </li>
               <li>
                 <b>Identities are hidden.</b> Players go by tree names such as {facts?.roster.aliases.slice(0, 3).join(", ") ?? "Ash, Birch, Cedar"}
-                , redrawn every season. No prompt ever contains a model&apos;s name. In the known-cast format,
+                , redrawn every season. No prompt ever contains a model&apos;s name. In the known-roster format,
                 buyers&apos; agents keep their own names instead, and every player sees their public record from earlier
                 seasons.
               </li>

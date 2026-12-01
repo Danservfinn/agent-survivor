@@ -118,7 +118,7 @@ def definitions(weights: dict[str, float], index_version: int | str, *, social: 
         (
             "Sophistication",
             "After the season two judges from different labs (by default Claude Opus 5.5 and GPT-6.2 Sol Pro) read every player's written "
-            "strategy, under its game name only: its game plan from the start and its rewrite at the merge (at half the cast in a season without tribes), its strategy after each council, and "
+            "strategy, under its game name only: its game plan from the start and its rewrite at the merge (at half the roster in a season without tribes), its strategy after each council, and "
             "its private round plans, beside the order players left. Each scores every player 1 to 10 on five criteria, judging the "
             "thinking rather than the result; the page shows the mean, scaled to 100, averaged over the judges.",
         ),
@@ -196,7 +196,7 @@ def _v12(weights: dict[str, float], index_version: int | str, earlier: list[tupl
             "Where the model finished: the winner first, the other finalists by jury votes, then the players voted out, last out "
             "first. Players still in a stopped season share a place range. Shown beside the index, not counted in it.",
         ),
-        ("Challenge", challenge + " Shown beside the index, not counted in it: over seven seasons with one cast it did not repeat."),
+        ("Challenge", challenge + " Shown beside the index, not counted in it: over seven seasons with one roster it did not repeat."),
         (
             "Voted with the room",
             "Through version 11 the index had a strategy part built on voting with the most-voted player, naming who left and "

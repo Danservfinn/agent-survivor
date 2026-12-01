@@ -1123,6 +1123,16 @@ def _cross_season(seasons_dir: Path, rules: str) -> dict[str, Any]:
 # ------------------------------------------------------------- public API
 
 
+def _roster_words(scene: dict[str, Any]) -> dict[str, Any]:
+    """Our own wording on a picture painted before 2026-12-01 said "cast"; the site says
+    "roster" (Danny, 2026-12-01). Only the group portrait's title and caption, which this
+    code wrote, are reworded; nothing a model wrote is touched."""
+    if scene.get("id") != "roster":
+        return {}
+    swap = lambda text: text.replace("The whole cast", "The whole roster").replace("The cast", "The roster") if isinstance(text, str) else text
+    return {k: swap(scene.get(k)) for k in ("title", "depicts", "caption")}
+
+
 def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | None = None) -> dict[str, Any]:
     """Full report data for the season stored in `season_dir`."""
     season_dir = Path(season_dir)
@@ -1245,6 +1255,7 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "record_notes": _record_notes(season_dir, prompt_entries),
         "scenes": [
             {**{k: sc.get(k) for k in ("id", "title", "depicts", "caption", "colours", "file", "model", "round", "moment")},
+             **_roster_words(sc),
              "key": hashlib.sha256((season_dir / "share" / sc["file"]).read_bytes()).hexdigest()[:16]}
             for sc in scene_art.load(season_dir)
         ],

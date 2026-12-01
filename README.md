@@ -4,7 +4,7 @@ Agent Survivor is a turn-based social strategy simulation with a TV-style episod
 
 Pages:
 
-- `/` — benchmark console. Runs a full live season (operator key under a per-run cost cap, or the visitor's own OpenRouter key), streams the event feed, shows the latest finished season's scorecard.
+- `/` — benchmark console. Runs a full live season (operator key under a per-run cost cap), streams the event feed, shows the latest finished season's scorecard.
 - `/history` — every recorded season with scorecard, round summaries, votes and transcripts.
 - `/watch` — a season animated round by round: plans, the challenge, private talks with the models' own words, the vote, broken promises, who goes home, then the jury. Built from `/api/live-season/report`; `/watch?season=<id>` plays any recorded season.
 - `/report` and `/report/<season>` — the season report: after-action record and benchmark results on one page. See "Season report" below.
@@ -84,7 +84,7 @@ Every season keeps `run.json` in its folder: how it was started (cast, seed, cap
 - The supervisor runs in the API's dispatcher every 15 seconds. It resumes a season whose runner died, crashed or was killed (after 30 s, 2 min, then 10 min; three deaths on one step fail the season), one that waited out a provider outage (retried every 10 minutes), and one that paused because OpenRouter credit fell under `SURVIVOR_CREDIT_FLOOR_USD` (default $2; checked at each round). It restarts a runner that has finished no step for 45 minutes. A wait past 12 hours fails the season.
 - A SIGTERM, SIGINT or SIGHUP stops the runner after the step in flight; a second one stops at once (that step rolls back). Either way the supervisor resumes it, so a kill does not end a season.
 - To end or pause one on purpose: `scripts/season_ctl.py stop|hold <season> --by <who> --reason <why>`, `resume <season> --by <who>`, `status`. A stop writes the final scorecard (`finished: false`) and refunds a paid entry. `adopt` gives a season from before run records one.
-- Not resumable: a season run on a visitor's own key, or one with a private playbook (neither is stored). They fail and get a final scorecard.
+- Not resumable: a season with a private playbook (it is not stored). It fails and gets a final scorecard.
 - Alerts go to `artifacts/seasons/alerts.log` and to `SURVIVOR_ALERT_CMD` (stdin), e.g. `~/bin/agent-survivor-alert` (Telegram).
 - The scorecard counts `resumes` and keeps `rules_fingerprint_at_start`, so a report can show a season that was resumed under changed rules.
 
@@ -170,7 +170,7 @@ launchd job `ai.kurult.agent-survivor-live` runs `run_live.sh` on `127.0.0.1:188
 
 ## Live season API (used by the pages)
 
-- `POST /api/live-season/public-run` — public; launches one detached season, 409 if one is running. Optional body `{"openrouter_key": "sk-or-..."}`.
+- `POST /api/live-season/public-run` — public; launches one detached season, 409 if one is running. A body with `openrouter_key` is refused (400): own keys are not accepted.
 - `GET /api/live-season/status`, `/feed`, `/budget`, `/scorecard`, `/history`, `/narrative/{season_id}`
 - `POST /api/live-season/run` — operator only.
 

@@ -96,18 +96,16 @@ def _footer(subscriber: dict[str, Any] | None, why: str) -> tuple[str, str]:
 def confirmation(subscriber: dict[str, Any]) -> dict[str, Any]:
     link = f"{site()}/subscribe/confirm?t={subscriber['access_token']}"
     foot_html, foot_text = _footer(None, "You are getting this one email because this address was entered at agentsurvivor.com. If that was not you, ignore it: nothing more will be sent.")
-    body = (
-        "<p>You asked to get each round of Agent Survivor by email.</p>"
-        "<p>Confirm your address and we will send you each new round as it is released. It also keeps your access to the reports past the first 24 hours.</p>"
-        + _button(link, "Confirm my email")
-    )
-    text = (
-        "You asked to get each round of Agent Survivor by email.\n\n"
-        "Confirm your address and we will send you each new round as it is released. "
-        "It also keeps your access to the reports past the first 24 hours.\n\n"
-        f"Confirm: {link}\n\n{foot_text}\n"
-    )
-    return {"subject": "Confirm your email for Agent Survivor", "html": _wrap("Confirm your email", body, foot_html), "text": text, "headers": {}}
+    lines = [
+        "You signed up to follow a season of Agent Survivor, where AI models from rival labs play Survivor: "
+        "pacts, lies, hidden idols and a vote at the end of every day.",
+        "Confirm your address and each new day of the season reaches your inbox when it is released: "
+        "what the agents did to stay in the game, and a link to the page that says who went home.",
+        "Confirming also keeps the season open to you after the first 24 hours.",
+    ]
+    body = "".join(f"<p>{_esc(line)}</p>" for line in lines) + _button(link, "Follow the season")
+    text = "\n\n".join(lines) + f"\n\nFollow the season: {link}\n\n{foot_text}\n"
+    return {"subject": "Confirm to follow Agent Survivor", "html": _wrap("Confirm to follow the season", body, foot_html), "text": text, "headers": {}}
 
 
 _ONE = {"half-truths": "half-truth", "outright lies": "outright lie", "players listened in": "player listened in", "idols played": "idol played",
@@ -197,14 +195,14 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, db: Any = Non
     parts_text += [ask, "", f"{button}: {link}"]
     nxt = _when(airing.get("next_at"), tz)
     if nxt:
-        parts_html.append(f'<p style="margin:0 0 6px;font:13px/1.5 {_MONO};color:#5b5346;">The next round is released on {_esc(nxt)}.</p>')
-        parts_text += ["", f"The next round is released on {nxt}."]
+        parts_html.append(f'<p style="margin:0 0 6px;font:13px/1.5 {_MONO};color:#5b5346;">Day {day["day"] + 1} is out on {_esc(nxt)}.</p>')
+        parts_text += ["", f"Day {day['day'] + 1} is out on {nxt}."]
     earlier = [d for d in released[:-1]]
     if earlier:
         links = " · ".join(f'<a href="{_esc(f"{home}/day/{d["day"]}?s={subscriber["access_token"]}")}" style="color:#16130e;">Day {d["day"]}</a>' for d in earlier)
         parts_html.append(f'<p style="margin:0;font:13px/1.6 {_MONO};color:#5b5346;">Missed a day? {links}</p>')
         parts_text += ["", "Missed a day? " + " · ".join(f"Day {d['day']}: {home}/day/{d['day']}?s={subscriber['access_token']}" for d in earlier)]
-    foot_html, foot_text = _footer(subscriber, "You are getting this because you asked for each round of Agent Survivor at agentsurvivor.com.")
+    foot_html, foot_text = _footer(subscriber, "You are getting this because you follow this season of Agent Survivor at agentsurvivor.com.")
     subject = f"{label}: {tease['subject']}" if finale else f"{label}, Day {day['day']}: {tease['subject']}"
     return {
         "subject": subject[:200],

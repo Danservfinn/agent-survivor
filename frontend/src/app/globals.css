@@ -285,14 +285,8 @@ h3 { font: 700 18px/1.2 var(--slab); margin: 0 0 4px; }
 .run-card h3 { font-size: 17px; }
 .run-card p { font-size: 16px; margin: 0; max-width: 60ch; }
 .run-card p.muted { color: var(--muted); font-size: 14px; margin-top: 8px; }
-.byok-more { grid-column: 1 / -1; }
 .run-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; color: var(--faint); font-family: var(--mono); font-size: 11.5px; }
 .run-meta b { color: var(--ink); font-weight: 600; }
-.byok { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; color: var(--muted); font-size: 13px; }
-.byok label { font-family: var(--mono); font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; }
-.byok input { width: 240px; max-width: 100%; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--ink); font-family: var(--mono); font-size: 13px; padding: 7px 10px; }
-.byok input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
-.byok .note { color: var(--faint); }
 
 /* ---------- live console */
 .live-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }

@@ -367,32 +367,14 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
     public_gate.PUBLIC_RUN_MAX_COST_CENTS; there is no daily cap. One season
     runs at a time. Runs public_gate.PUBLIC_ROSTER (lab_mix_openrouter, one model per lab).
 
-    Body (optional): {"openrouter_key": "sk-or-..."} — run the season on the
-    visitor's own OpenRouter key instead of the operator's. The key is used
-    only for this run's subprocess environment, never logged or persisted.
+    Visitors' own OpenRouter keys are not accepted (Danny, 2026-12-01: "remove
+    the option to use your own openrouter key"); a body that carries one is refused,
+    so a page loaded before the change cannot start a season it thinks is on its key.
     """
     from .live_season import current_status
 
-    byok_raw = (payload or {}).get("openrouter_key")
-    byok: str | None = None
-    if byok_raw:
-        byok = str(byok_raw).strip()
-        if not (byok.startswith("sk-or-") and 40 <= len(byok) <= 200
-                and all(c.isalnum() or c in "-_" for c in byok)):
-            raise HTTPException(status_code=400, detail="that doesn't look like an OpenRouter key (expected sk-or-...)")
-        import urllib.error
-        import urllib.request
-        try:
-            req = urllib.request.Request(
-                "https://openrouter.ai/api/v1/credits",
-                headers={"Authorization": f"Bearer {byok}"},
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                resp.read()
-        except urllib.error.HTTPError as exc:
-            raise HTTPException(status_code=400, detail=f"OpenRouter rejected that key (HTTP {exc.code})")
-        except Exception:
-            raise HTTPException(status_code=400, detail="could not verify that key with OpenRouter, try again")
+    if (payload or {}).get("openrouter_key"):
+        raise HTTPException(status_code=400, detail="seasons run on our key only; own OpenRouter keys are no longer accepted")
 
     runner = APP_ROOT / "scripts" / "run_public_season.py"
     seasons_dir = APP_ROOT / "artifacts" / "seasons"
@@ -404,9 +386,6 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
 
     run_key = secrets.token_urlsafe(18)
     child_env["SURVIVOR_SEASON_KEY"] = run_key
-    if byok:
-        child_env["OPENROUTER_API_KEY"] = byok
-        child_env["SURVIVOR_BYOK"] = "1"
 
     # One season at a time. The runner is a detached process, so the check must
     # look at the runner itself; the lock closes the gap between check and launch.
@@ -435,10 +414,7 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
                 start_new_session=True,
                 env=child_env,
             )
-    msg = "season launched, poll /api/live-season/status"
-    if byok:
-        msg = "season launched on your OpenRouter key, poll /api/live-season/status"
-    return {"ok": True, "started": True, "message": msg, "byok": bool(byok), "key": run_key}
+    return {"ok": True, "started": True, "message": "season launched, poll /api/live-season/status", "key": run_key}
 
 
 @app.get("/api/live-season/feed")
@@ -1955,7 +1931,7 @@ def subscribe_confirm_page(t: str | None = None) -> Response:
                         link=(_default_report_path(), "Go to the season page"))
     if subscriber["status"] == "confirmed":
         return _message("You're in", "Each new round reaches your inbox the moment it airs, and the reports are open to you.", link=(_default_report_path(), "Read the report"))
-    return _message("Confirm your email", f"Press the button to confirm {subscriber['email']} and follow Agent Survivor, one email a round.",
+    return _message("Confirm your email", f"Press the button to confirm {subscriber['email']} and follow the season, one email a round.",
                     action="/subscribe/confirm", token=t, button="Confirm my email")
 
 
