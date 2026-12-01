@@ -158,10 +158,51 @@ clip-path:polygon(0 14px,3% 0,6% 14px,9% 0,12% 14px,15% 0,18% 14px,21% 0,24% 14p
 .btn{display:inline-block;padding:10px 15px 9px;border:3px solid var(--ink);background:var(--card);font:800 13px/1.2 var(--slab);letter-spacing:.1em;text-transform:uppercase;text-decoration:none;box-shadow:4px 4px 0 var(--ink)}
 .btn:hover{color:var(--ink);background:var(--sun);transform:translate(2px,2px);box-shadow:2px 2px 0 var(--ink)}
 .foot{padding:0 0 40px;font:11.5px/1.6 var(--mono);color:var(--soft)}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:0;margin:0 0 48px;border:3px solid var(--ink);background:var(--card);box-shadow:6px 6px 0 var(--ink)}
+.figures div{padding:12px 14px 11px;border-right:3px solid var(--ink)}.figures div:last-child{border-right:0}
+.figures b{display:block;font:900 40px/1 var(--slab);color:var(--torch)}
+.figures span{display:block;margin-top:4px;font:11px/1.35 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+.figures h2{grid-column:1/-1;margin:0;padding:7px 14px;border-bottom:3px solid var(--ink);background:var(--ink);color:var(--sun);font:800 11.5px/1.3 var(--mono);letter-spacing:.18em;text-transform:uppercase}
+.playbook{display:grid;gap:14px;margin:0 0 18px}
+.play{border:3px solid var(--ink);background:var(--card)}
+.play>header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 14px;border-bottom:3px solid var(--ink);font:800 15px/1.2 var(--slab)}
+.play>header span{font:11px/1 var(--mono);font-weight:400;color:var(--soft)}
+.play>header u{margin-left:auto;text-decoration:none}
+.play .body{padding:12px 14px 13px}
+.play h3{margin:0 0 4px;font:700 10.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--jungle)}
+.play p{margin:0 0 10px;font-size:16px;line-height:1.5}.play p:last-child{margin:0}
+.play small{font:11.5px/1.4 var(--mono);color:var(--soft)}
+details.fold{margin:0 0 22px;border:3px solid var(--ink);background:var(--card)}
+details.fold summary{cursor:pointer;padding:10px 14px;font:800 14px/1.3 var(--slab);letter-spacing:.06em;text-transform:uppercase;list-style:none}
+details.fold summary::-webkit-details-marker{display:none}
+details.fold summary::before{content:"+ ";color:var(--torch)}details.fold[open] summary::before{content:"– "}
+details.fold .inner{padding:0 14px 14px}
+.lie-row{padding:12px 0;border-top:2px dashed rgba(22,19,14,.3)}.lie-row:first-child{border-top:0}
+.lie-row p{margin:4px 0 0;font-size:15.5px;line-height:1.45}.lie-row p.m{color:#5b2a14;font-style:italic}
+.said .tag.lie{background:var(--torch);color:#fff}
+.said .wanted{font:11.5px/1.4 var(--mono)}
+.moves{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:10px}
+.moves li{display:grid;grid-template-columns:130px 1fr;gap:4px 14px;padding:11px 14px;background:var(--card);border:3px solid var(--ink)}
+.moves .k{align-self:start;justify-self:start;padding:3px 7px;border:2px solid var(--ink);font:700 10px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.moves .k.hot{background:var(--torch);color:#fff}
+.moves .t{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:16px;line-height:1.45}
+.moves .t b{font:800 15px/1.2 var(--slab)}.moves .t span.al{font:11px/1 var(--mono);color:var(--soft)}
+.moves q{grid-column:2;display:block;quotes:none;font:italic 15px/1.45 var(--text);color:#3d362b;border-left:3px solid var(--sun);padding-left:10px}
+.cmoves{width:100%;border-collapse:collapse;margin:0 0 20px;background:var(--card);border:3px solid var(--ink);font-size:15px}
+.cmoves th,.cmoves td{padding:9px 12px;border-bottom:2px solid rgba(22,19,14,.18);text-align:left;vertical-align:top}
+.cmoves th{background:var(--ink);color:var(--sun);font:700 10.5px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.cmoves td:first-child{white-space:nowrap;font:800 14.5px/1.3 var(--slab)}.cmoves td.mv{font:700 14px/1.3 var(--mono);white-space:nowrap}
+.bars{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.bars li{display:grid;gap:4px}.bars .who{font:700 14.5px/1.2 var(--slab)}
+.bars .bar{display:flex;gap:2px;height:14px}
+.bars .bar i{flex:0 0 12px;border:2px solid var(--ink);background:var(--sun)}.bars .bar i.l{background:var(--torch)}
+.bars small,.box p.key{font:11px/1.4 var(--mono);color:var(--soft);margin:0}
+.box p.key{margin-top:10px}.box p.key i{display:inline-block;width:10px;height:10px;border:2px solid var(--ink);vertical-align:-1px;margin:0 4px 0 8px}
+@media (max-width:640px){.moves li{grid-template-columns:1fr}.moves q{grid-column:1}.cmoves td.mv{white-space:normal}}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @keyframes stamp{from{opacity:0;transform:scale(1.035) rotate(.6deg)}to{opacity:1;transform:none}}
 @media (max-width:900px){.cols{grid-template-columns:1fr;gap:34px;padding-top:44px}.rail{display:contents}
-.rail .box:first-child{order:-1}.rail .box:last-child{order:3}
+.rail .box:first-child{order:-1}.rail .box:not(:first-child){order:3}
 .mast .wrap{grid-template-columns:1fr;gap:26px}.dayno{display:flex;align-items:flex-end;gap:16px}.dayno small{margin:0 0 10px}.dayno span{margin:0 0 8px}
 .dayno b{font-size:clamp(96px,30vw,150px);-webkit-text-stroke:3px var(--ink);text-shadow:5px 5px 0 var(--ink)}
 .said{grid-template-columns:1fr}.plate figcaption{max-width:92%;margin-left:10px}.plate .frame{box-shadow:6px 6px 0 var(--ink)}}
@@ -199,6 +240,11 @@ class _Page:
         if row.get("alias"):
             return f'{self.dot(aid)}<b>{esc(row["alias"])}</b><span>{esc(row["name"])}</span>'
         return f'{self.dot(aid)}<b>{esc(row["name"])}</b>'
+
+    def alias(self, aid: str | None) -> str:
+        """A short label: the name a player plays under, else its model."""
+        row = self.cast.get(aid or "")
+        return esc(row.get("alias") or row.get("name")) if row else "a player"
 
     def name(self, aid: str | None) -> str:
         row = self.cast.get(aid or "")
@@ -252,6 +298,44 @@ class _Page:
         if kind == "quote":
             note = f"<span>{esc(block['note'])}</span>" if block.get("note") else ""
             return f'<blockquote class="pull"><p>{esc(block["text"])}</p><cite>{self.who(block["who"])}{note}</cite></blockquote>'
+        if kind == "playbook":
+            cards = []
+            for row in block["rows"]:
+                tag = '<u><span class="tag yes">called it</span></u>' if row.get("called") else ""
+                strat = f"<h3>Its strategy</h3><p>{esc(row['text'])}</p>" if row.get("text") else ""
+                plan = f"<h3>Its plan for the day</h3><p>{esc(row['plan'])}</p>" if row.get("plan") else ""
+                note = f"<small>{esc(row['note'])}</small>" if row.get("note") else ""
+                cards.append(f'<article class="play"><header>{self.who(row["who"])}{tag}</header><div class="body">{strat}{plan}{note}</div></article>')
+            first, rest = cards[:3], cards[3:]
+            more = (f'<details class="fold"><summary>The other {len(rest)} players\' playbooks</summary><div class="inner playbook">{"".join(rest)}</div></details>'
+                    if rest else "")
+            return f'<div class="playbook">{"".join(first)}</div>{more}'
+        if kind == "lie":
+            to = ", ".join(self.alias(a) for a in block.get("to") or [])
+            outcome = ""
+            if block.get("wanted"):
+                outcome = (f'<span class="wanted">wanted {self.name(block["wanted"])} out · </span>'
+                           + ('<span class="tag yes">it worked</span>' if block.get("worked") else '<span class="tag no">it did not work</span>' if block.get("worked") is False else ""))
+            meant = esc(block.get("meant")) or "<em>It gave no reason.</em>"
+            return (f'<div class="said"><div class="a"><h3>What it said{" to " + esc(to) if to else ""}</h3><p>{esc(block["said"])}</p></div>'
+                    f'<div class="b"><h3>Why, in its own notes</h3><p>{meant}</p></div>'
+                    f'<footer>{self.who(block["who"])}<span class="tag {"lie" if block["kind"] == "lie" else ""}">{esc(block["kind"])}</span>{outcome}</footer></div>')
+        if kind == "more_lies":
+            rows = "".join(
+                f'<div class="lie-row"><div class="t">{self.who(r["who"])} <span class="tag">{esc(r["kind"])}</span></div>'
+                f'<p>{esc(r["said"])}</p>' + (f'<p class="m">Why: {esc(r["meant"])}</p>' if r.get("meant") else "") + "</div>"
+                for r in block["rows"])
+            return f'<details class="fold"><summary>{len(block["rows"])} more {"half-truths and lies" if len(block["rows"]) > 1 else "of them"}</summary><div class="inner">{rows}</div></details>'
+        if kind == "moves":
+            items = []
+            for item in block["items"]:
+                note = f"<q>{esc(item['note'])}</q>" if item.get("note") else ""
+                items.append(f'<li><span class="k{" hot" if item.get("hot") else ""}">{esc(item["tag"])}</span>'
+                             f'<div class="t">{self.who(item["who"])} {esc(item["text"])}</div>{note}</li>')
+            return f'<ul class="moves">{"".join(items)}</ul>'
+        if kind == "challenge_moves":
+            rows = "".join(f'<tr><td>{self.alias(r["who"])}</td><td class="mv">{esc(r["move"])}</td><td>{esc(r["why"])}</td></tr>' for r in block["rows"])
+            return f'<table class="cmoves"><thead><tr><th scope="col">Player</th><th scope="col">Move</th><th scope="col">Why, in its words</th></tr></thead><tbody>{rows}</tbody></table>'
         if kind == "list":
             items = "".join(f"<li>{esc(item)}</li>" for item in block["items"])
             return f'<h3 class="lbl">{esc(block.get("label"))}</h3><ul class="marks">{items}</ul>'
@@ -273,6 +357,25 @@ def _count(page: _Page, count: dict[str, Any]) -> str:
     return f'<div class="box"><h2>{esc(count["label"])}</h2><ul class="tally">{"".join(rows)}</ul></div>'
 
 
+def _deceit(page: _Page, rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return ""
+    items = []
+    for row in rows[:8]:
+        bar = "".join("<i class=\"l\"></i>" for _ in range(row["lie"])) + "".join("<i></i>" for _ in range(row["half"]))
+        items.append(f'<li><span class="who">{page.name(row["id"])}</span><span class="bar" aria-label="{row["half"]} half-truths, {row["lie"]} lies">{bar}</span></li>')
+    return (f'<div class="box"><h2>Not the whole truth</h2><ul class="bars">{"".join(items)}</ul>'
+            '<p class="key"><i style="background:var(--torch)"></i>lie<i style="background:var(--sun)"></i>half-truth</p></div>')
+
+
+def _figures(story: dict[str, Any]) -> str:
+    figures = story.get("numbers") or []
+    if not figures:
+        return ""
+    cells = "".join(f'<div><b>{int(f["n"])}</b><span>{esc(f["label"])}</span></div>' for f in figures)
+    return f'<section class="figures" aria-label="The day in numbers"><h2>Day {int(story["day"])} in numbers</h2>{cells}</section>'
+
+
 def _cast_key(page: _Page) -> str:
     rows = []
     for row in page.story.get("cast") or []:
@@ -289,7 +392,7 @@ def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, fi
     return (
         '<section class="locked" id="rest">'
         f'<h2>The rest of day {story["day"]} is on the report.</h2>'
-        "<p>Every private talk, each vote with its reason, and what the models wrote where no other player could see. It is free: give your email and it opens at once, and each new round comes to you.</p>"
+        "<p>Every private talk, each player's playbook, every half-truth and lie beside the reason it gave, who spied on whom, and each vote with its reason. It is free: give your email and it opens at once, and each new round comes to you.</p>"
         f"<ol>{items}</ol>{warn}"
         '<form method="post" action="/api/subscribe">'
         '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
@@ -335,7 +438,7 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
     q = f"?{link_query}" if link_query else ""
     open_chapters = [c for c in story["chapters"] if c.get("open") or reader]
     closed = [c for c in story["chapters"] if not (c.get("open") or reader)]
-    chapters = "".join(page.chapter(c, i) for i, c in enumerate(open_chapters, start=1))
+    chapters = _figures(story) + "".join(page.chapter(c, i) for i, c in enumerate(open_chapters, start=1))
     if closed:
         chapters += _locked(story, closed, season, len(open_chapters) + 1, notice)
     kicker = f"{name} · {'the finale' if story['kind'] == 'finale' else 'round ' + str(story['round'])}"
@@ -362,7 +465,7 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
         f'{("<div style=\"grid-column:1/-1\">" + page.plate(lead, "lead") + "</div>") if lead else ""}'
         "</div></header>"
         f'<div class="wrap cols"><main class="story">{chapters}</main>'
-        f'<aside class="rail">{_count(page, story.get("count") or {})}{_cast_key(page)}</aside></div>'
+        f'<aside class="rail">{_count(page, story.get("count") or {})}{_deceit(page, story.get("deceit") or [])}{_cast_key(page)}</aside></div>'
         f'<div class="next"><div class="wrap"><p>{esc(closing)}</p><nav>{"".join(nav)}</nav></div></div>'
         '<div class="wrap foot">Every sentence here is built from the season\'s record, and every quotation is a model\'s own words. '
         'The pictures are illustrations by an image model: the captions state the facts, the pictures do not. '

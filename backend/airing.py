@@ -463,7 +463,8 @@ def _later_words(full_report: dict[str, Any], through_round: int) -> list[str]:
 
 def leak_scan(full_report: dict[str, Any], episode_dir: Path, through_round: int, *, label: str = "Agent Survivor", total: int = 0) -> list[str]:
     """What a visitor could read of rounds not yet released in one episode's
-    pages: the report, the teaser, the link preview and the email. Empty when clean."""
+    pages: the report, the day pages, the teaser, the link preview and the email.
+    Empty when clean."""
     from . import episode_mail, season_teaser
     from .season_report import build_season_report
 
@@ -473,7 +474,16 @@ def leak_scan(full_report: dict[str, Any], episode_dir: Path, through_round: int
              "cast": [{"agent_id": m["agent_id"], "name": m["model"], "model_id": m.get("model_id")} for m in report.get("models") or []]}
     sample = {"id": 0, "email": "x@example.com", "access_token": "t" * 24, "unsub_token": "u" * 24, "status": "confirmed"}
     mail = episode_mail.episode(report, sample) or {"subject": "", "html": "", "text": ""}
+    from . import episode_story, season_episode
+    from .episode_text import days as released_days
+
+    day_pages = ""
+    for item in released_days(report):
+        story = episode_story.build(report, item["day"], Path(episode_dir) / "season.db")
+        if story:
+            day_pages += season_episode.render(story, facts, site="https://agentsurvivor.com", reader=True, released=len(released_days(report)))
     surfaces = {
+        "day pages": json.dumps(day_pages),
         "report": json.dumps(report),
         "teaser": json.dumps(season_teaser.render(facts, report, site="https://agentsurvivor.com")),
         "email": json.dumps(mail["subject"] + mail["html"] + mail["text"]),

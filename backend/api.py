@@ -1440,7 +1440,7 @@ def season_report_day_page(season_id: str, day: int, k: str | None = None, reque
     if not (season_dir / "season.db").exists():
         return Response(status_code=303, headers={"Location": f"/report/{season_id}", "Cache-Control": "no-store"})
     report = cached_season_report(season_dir)
-    story = episode_story.build(report, day)
+    story = episode_story.build(report, day, season_dir / "season.db")
     if story is None:  # not released yet (or never): the season page says what is out
         return Response(status_code=303, headers={"Location": f"/report/{season_id}", "Cache-Control": "no-store"})
     facts = airing.public_facts(rec)

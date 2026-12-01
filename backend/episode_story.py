@@ -45,8 +45,14 @@ TIE_HEX = {
 
 
 def _clip(text: Any, limit: int = LINE_MAX) -> str:
+    """Text on one line, cut at `limit`. A line the record itself holds cut short
+    (the engine keeps a capped copy) is marked with an ellipsis too."""
     text = " ".join(str(text or "").split())
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    if len(text) > limit:
+        return text[: limit - 1].rstrip() + "…"
+    if len(text) > 200 and text[-1] not in ".!?…\"'’”)]":
+        return text + "…"
+    return text
 
 
 def _join(items: list[str]) -> str:
@@ -112,6 +118,201 @@ def plates(report: dict[str, Any], round_number: int | None) -> dict[str, dict[s
     return out
 
 
+# --------------------------------------------------------------- the schemes
+LIE_KINDS = {"half": "half-truth", "lie": "lie"}
+LIES_SHOWN = 6
+
+
+def _json(value: Any, default: Any) -> Any:
+    import json
+
+    try:
+        parsed = json.loads(value) if isinstance(value, str) and value else default
+    except ValueError:
+        return default
+    return default if parsed is None else parsed
+
+
+def round_moves(db: Any, round_number: int, report: dict[str, Any]) -> dict[str, Any]:
+    """Everything a round's record holds about how the players worked each other:
+    strategy notes, statements a player marked as not the whole truth (with its own
+    reason and the vote it wanted), eavesdropping, idol hunts, the auction, vote
+    peeks, ballots shown, challenge moves with their reasons, immunity decisions and
+    who turned on whom. Read only from `db`, the shown folder's own database, so a
+    cut copy can never reach past its last round. Tables an older season lacks are skipped."""
+    import sqlite3
+    from contextlib import closing
+    from pathlib import Path
+
+    rn = int(round_number)
+    out: dict[str, Any] = {"strategies": [], "lies": [], "statements": 0, "spying": [], "idols": [], "auction": [], "peeks": [],
+                           "shown": [], "challenge_moves": [], "immunity": [], "turns": []}
+    if db is None or not Path(db).exists():
+        return out
+    rnd = next((r for r in report.get("rounds") or [] if r["round"] == rn), {})
+    left = rnd.get("eliminated_id")
+
+    def rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+        try:
+            return conn.execute(sql, args).fetchall()
+        except sqlite3.OperationalError:
+            return []
+
+    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)) as conn:
+        conn.row_factory = sqlite3.Row
+        for row in rows(conn, "SELECT agent_id, text FROM Strategies WHERE round = ? ORDER BY id", (rn,)):
+            if row["text"]:
+                out["strategies"].append({"who": row["agent_id"], "text": _clip(row["text"], 900)})
+        statements = rows(conn, "SELECT agent_id, truth, said, purpose, goal_vote, listeners FROM Lies WHERE round = ? ORDER BY id", (rn,))
+        out["statements"] = len(statements)
+        for row in statements:
+            if row["truth"] not in LIE_KINDS or not row["said"]:
+                continue
+            goal = row["goal_vote"]
+            out["lies"].append({
+                "who": row["agent_id"], "kind": LIE_KINDS[row["truth"]], "said": _clip(row["said"], 520),
+                "meant": _clip(row["purpose"], 420), "to": [a for a in _json(row["listeners"], []) if isinstance(a, str)],
+                "wanted": goal, "worked": (goal == left) if goal and left else None,
+            })
+        # outright lies first, then the ones that got the vote they were told for
+        out["lies"].sort(key=lambda lie: (lie["kind"] != "lie", lie["worked"] is not True, lie["wanted"] is None))
+        talks = {r["id"]: _json(r["actor_ids"], []) for r in rows(conn, "SELECT id, actor_ids FROM StoryEvents WHERE round = ? AND kind IN ('conversation', 'group_conversation', 'followup')", (rn,))}
+        for row in rows(conn, "SELECT spy_id, target_id, event_id, caught FROM Spying WHERE round = ? ORDER BY id", (rn,)):
+            out["spying"].append({"who": row["spy_id"], "on": talks.get(row["event_id"]) or ([row["target_id"]] if row["target_id"] else []), "caught": bool(row["caught"])})
+        searches = rows(conn, "SELECT agent_id, found FROM IdolSearches WHERE round = ? ORDER BY id", (rn,))
+        notes = {}
+        for row in rows(conn, "SELECT actor_ids, dialogue FROM StoryEvents WHERE round = ? AND kind = 'idol_search' ORDER BY id", (rn,)):
+            actors = _json(row["actor_ids"], [])
+            if actors:
+                notes.setdefault(actors[0], row["dialogue"] or "")
+        for row in searches:
+            out["idols"].append({"who": row["agent_id"], "found": bool(row["found"]), "note": _clip(notes.get(row["agent_id"], ""), 260)})
+        for row in rows(conn, "SELECT agent_id, kind, price, used_round FROM Advantages WHERE round_won = ? ORDER BY id", (rn,)):
+            out["auction"].append({"who": row["agent_id"], "kind": str(row["kind"]).replace("_", " "), "price": row["price"], "used": row["used_round"] == rn})
+        for row in rows(conn, "SELECT actor_ids, dialogue FROM StoryEvents WHERE round = ? AND kind = 'vote_peek' ORDER BY id", (rn,)):
+            actors = _json(row["actor_ids"], [])
+            out["peeks"].append({"who": actors[0] if actors else None, "note": _clip(row["dialogue"], 300)})
+        for row in rows(conn, "SELECT voter_id FROM Votes WHERE round = ? AND shown = 1 AND voter_id != 'host' ORDER BY id", (rn,)):
+            out["shown"].append(row["voter_id"])
+        for table in ("TribeMoves", "StrategyPicks"):
+            col = "move" if table == "TribeMoves" else "pick"
+            for row in rows(conn, f"SELECT agent_id, {col} AS move, why FROM {table} WHERE round = ? ORDER BY id", (rn,)):
+                if row["why"]:
+                    move = _json(row["move"], row["move"])
+                    shown = "-".join(str(x) for x in move) if isinstance(move, list) else str(move)
+                    out["challenge_moves"].append({"who": row["agent_id"], "move": _clip(shown, 60), "why": _clip(row["why"], 360)})
+        for row in rows(conn, "SELECT agent_id, text FROM RoundThoughts WHERE round = ? AND step = 'immunity_choice' ORDER BY id", (rn,)):
+            if row["text"]:
+                out["immunity"].append({"who": row["agent_id"], "text": _clip(row["text"], 420)})
+        because = {(r["agent_id"], r["about"]): r["because"] for r in rows(conn, "SELECT agent_id, about, because FROM Feelings WHERE round = ?", (rn,))}
+    for model in report.get("models") or []:
+        for turn in ((model.get("character") or {}).get("turns") or []):
+            if turn.get("round") == rn and turn.get("direction") == "turned against":
+                out["turns"].append({"who": model["agent_id"], "about": turn.get("about"), "from": turn.get("from"), "to": turn.get("to"),
+                                     "because": _clip(because.get((model["agent_id"], turn.get("about"))) or "", 260)})
+    return out
+
+
+def numbers(moves: dict[str, Any], rnd: dict[str, Any]) -> list[dict[str, Any]]:
+    """The round in figures, for everyone: how much was said, and how much of it was not the truth."""
+    lies = moves.get("lies") or []
+    broken = sum(1 for p in rnd.get("promises") or [] if p.get("status") == "broken")
+    figures = [
+        {"n": moves.get("statements") or 0, "label": "things said in private"},
+        {"n": sum(1 for l in lies if l["kind"] == "half-truth"), "label": "half-truths"},
+        {"n": sum(1 for l in lies if l["kind"] == "lie"), "label": "outright lies"},
+        {"n": broken, "label": "promises broken"},
+        {"n": len(moves.get("spying") or []), "label": "players listened in"},
+        {"n": len(rnd.get("idols_played") or []), "label": "idols played"},
+    ]
+    return [f for f in figures if f["n"]] if moves.get("statements") else [f for f in figures[3:] if f["n"]]
+
+
+def deceit(moves: dict[str, Any]) -> list[dict[str, Any]]:
+    """Who told how many half-truths and lies this round, most first."""
+    counts: dict[str, dict[str, int]] = {}
+    for lie in moves.get("lies") or []:
+        row = counts.setdefault(lie["who"], {"half-truth": 0, "lie": 0})
+        row[lie["kind"]] += 1
+    return [{"id": aid, "half": c["half-truth"], "lie": c["lie"]} for aid, c in sorted(counts.items(), key=lambda kv: (-(kv[1]["lie"] + kv[1]["half-truth"]), kv[0]))]
+
+
+def _playbook_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, moves: dict[str, Any]) -> dict[str, Any] | None:
+    plans = {p["agent_id"]: p for p in rnd.get("plans") or []}
+    entries = []
+    for item in moves.get("strategies") or []:
+        plan = plans.get(item["who"]) or {}
+        note = []
+        if plan.get("expected_out_id"):
+            note.append(f"expected {who.model(plan['expected_out_id'])} to go")
+        if plan.get("confidence") is not None:
+            note.append(f"{round(float(plan['confidence']) * 100)}% sure")
+        entries.append({"who": item["who"], "text": item["text"], "plan": _clip(plan.get("plan"), 400), "note": ", ".join(note),
+                        "called": bool(plan.get("called_it"))})
+    if not entries:  # a season before strategy notes: the private plans alone
+        for plan in rnd.get("plans") or []:
+            if plan.get("plan"):
+                entries.append({"who": plan["agent_id"], "text": "", "plan": _clip(plan["plan"], 400),
+                                "note": f"expected {who.model(plan['expected_out_id'])} to go" if plan.get("expected_out_id") else "", "called": bool(plan.get("called_it"))})
+    if not entries:
+        return None
+    left = rnd.get("eliminated_id")
+    entries.sort(key=lambda e: (e["who"] != left, not e["called"], e["who"]))
+    called = sum(1 for e in entries if e["called"])
+    lead = (f"Before the talks, each player writes down its strategy and a plan for the day that no other player sees. "
+            f"{called} of {len(entries)} named the player who went home.")
+    return {"id": "playbook", "title": "The playbook", "open": False, "blocks": [{"type": "p", "text": lead}, {"type": "playbook", "rows": entries}]}
+
+
+def _lies_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, moves: dict[str, Any]) -> dict[str, Any] | None:
+    lies = moves.get("lies") or []
+    if not lies:
+        return None
+    aimed = [l for l in lies if l["wanted"]]
+    worked = [l for l in aimed if l["worked"]]
+    half = sum(1 for l in lies if l["kind"] == "half-truth")
+    text = (f"Every player marks each thing it says as true, a half-truth or a lie, and writes down why. Of {moves['statements']} things said in private, "
+            f"{len(lies)} were not the whole truth: {_plural(half, 'half-truth')} and {_plural(len(lies) - half, 'outright lie')}.")
+    if aimed:
+        text += f" {len(aimed)} were told to get a particular player voted out, and {len(worked)} of those got their wish."
+    blocks: list[dict[str, Any]] = [{"type": "p", "text": text}]
+    for lie in lies[:LIES_SHOWN]:
+        blocks.append({"type": "lie", **lie})
+    if len(lies) > LIES_SHOWN:
+        blocks.append({"type": "more_lies", "rows": lies[LIES_SHOWN:]})
+    return {"id": "lies", "title": "The lies", "open": False, "blocks": blocks}
+
+
+def _table_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, moves: dict[str, Any]) -> dict[str, Any] | None:
+    items: list[dict[str, Any]] = []
+    for spy in moves.get("spying") or []:
+        on = [a for a in spy["on"] if a != spy["who"]]
+        items.append({"tag": "caught spying" if spy["caught"] else "eavesdrop", "hot": spy["caught"], "who": spy["who"],
+                      "text": f"listened in on the private talk of {_join([who.full(a) for a in on]) or 'two players'}" + (", and was seen doing it." if spy["caught"] else ", unseen.")})
+    for hunt in moves.get("idols") or []:
+        items.append({"tag": "idol found" if hunt["found"] else "idol hunt", "hot": hunt["found"], "who": hunt["who"],
+                      "text": "searched camp and found a hidden immunity idol." if hunt["found"] else "searched camp for an idol.",
+                      "note": hunt["note"] if not hunt["found"] else ""})
+    for won in moves.get("auction") or []:
+        items.append({"tag": "auction", "hot": False, "who": won["who"],
+                      "text": f"won the {won['kind']} at auction" + (f" for {won['price']} tokens" if won.get("price") is not None else "") + (", and used it this round." if won["used"] else ".")})
+    for peek in moves.get("peeks") or []:
+        items.append({"tag": "vote peek", "hot": False, "who": peek["who"], "text": "looked at how everyone voted last time.", "note": peek["note"]})
+    for voter in dict.fromkeys(moves.get("shown") or []):
+        n = (moves.get("shown") or []).count(voter)
+        items.append({"tag": "showed ballot", "hot": False, "who": voter, "text": f"showed {'both its ballots' if n == 2 else 'its ballot' if n == 1 else f'its {n} ballots'} to the room as it voted."})
+    for choice in moves.get("immunity") or []:
+        items.append({"tag": "immunity", "hot": False, "who": choice["who"], "text": "decided what to do with its immunity.", "note": choice["text"]})
+    for turn in moves.get("turns") or []:
+        items.append({"tag": "turned", "hot": True, "who": turn["who"], "text": f"turned against {who.full(turn['about'])}: {turn['from']} became {turn['to']}.",
+                      "note": turn["because"]})
+    if not items:
+        return None
+    return {"id": "table", "title": "Under the table", "open": False, "blocks": [
+        {"type": "p", "text": "The moves nobody announces: who listened in, who hunted idols, who bought an edge, and who turned on whom."},
+        {"type": "moves", "items": items}]}
+
+
 def _state_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names) -> dict[str, Any]:
     tribes = rnd.get("tribes") or {}
     members = tribes.get("members") or {}
@@ -141,6 +342,15 @@ def _challenge_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names,
     if plate:
         blocks.append({"type": "plate", "scene": plate})
     return {"id": "challenge", "title": "The challenge", "open": True, "blocks": blocks}
+
+
+def _moves_chapter(moves: dict[str, Any]) -> dict[str, Any] | None:
+    rows = moves.get("challenge_moves") or []
+    if not rows:
+        return None
+    return {"id": "moves", "title": "Every move, and why", "open": False, "blocks": [
+        {"type": "p", "text": "What each player played in the challenge, with the reason it gave. Some play to win; some lose on purpose."},
+        {"type": "challenge_moves", "rows": rows}]}
 
 
 def _camp_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, plate: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -272,8 +482,9 @@ def _finale_chapters(report: dict[str, Any], who: _Names) -> list[dict[str, Any]
     return chapters
 
 
-def build(report: dict[str, Any], day: int) -> dict[str, Any] | None:
-    """The story of released day `day` of this report, or None when that day is not out."""
+def build(report: dict[str, Any], day: int, db: Any = None) -> dict[str, Any] | None:
+    """The story of released day `day` of this report, or None when that day is not out.
+    `db` is the shown folder's season.db, for the round's schemes (round_moves)."""
     released = days(report)
     item = next((d for d in released if d["day"] == day), None)
     if item is None:
@@ -304,15 +515,20 @@ def build(report: dict[str, Any], day: int) -> dict[str, Any] | None:
         opening += f" {tribes['losing_tribe']} lost {game or 'the challenge'} and went to council."
     elif game:
         opening += f" The challenge was {game}."
+    moves = round_moves(db, rnd["round"], report)
     chapters = [
         _state_chapter(report, rnd, who),
         _challenge_chapter(report, rnd, who, None),
+        _moves_chapter(moves),
+        _playbook_chapter(report, rnd, who, moves),
         _camp_chapter(report, rnd, who, shots.get("camp")),
-        _private_chapter(report, rnd, who),
+        _lies_chapter(report, rnd, who, moves) or _private_chapter(report, rnd, who),
+        _table_chapter(report, rnd, who, moves),
         _council_chapter(report, rnd, who),
         _exit_chapter(report, rnd, who, shots.get("exit")),
     ]
     return {
+        "numbers": numbers(moves, rnd), "deceit": deceit(moves),
         "day": day, "of": total, "round": rnd["round"], "kind": "round", "headline": round_headline(report, rnd), "standfirst": opening,
         "count": {"label": "The vote" if tally else "The result",
                   "rows": [{"id": aid, "n": n, "struck": bool(cancelled.get(aid))} for aid, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))]},

@@ -42,6 +42,59 @@ class EpisodeStoryTest(unittest.TestCase):
                 self.assertIn(states[model["agent_id"]], ("in", "immune"))
         self.assertIsNone(episode_story.build(self.report, 99))
 
+    def test_the_schemes_of_a_round_come_from_that_round_only(self) -> None:
+        import shutil
+        import sqlite3
+        from contextlib import closing
+
+        from backend import airing
+
+        db = self.season_dir / "season.db"
+        rnd = [r for r in self.report["rounds"] if r["eliminated_id"]][0]
+        rn, left = rnd["round"], rnd["eliminated_id"]
+        speaker = rnd["in_play"][0] if rnd["in_play"][0] != left else rnd["in_play"][1]
+        work = Path(self.tmp.name) / "schemes"
+        work.mkdir()
+        shutil.copy2(db, work / "season.db")
+        with closing(sqlite3.connect(work / "season.db")) as conn:
+            conn.execute("DELETE FROM Lies")
+            rows = [(rn, speaker, "camp_talk_0", "I am with you all the way.", "half", "Keep them calm while the vote moves.", left, json.dumps([left])),
+                    (rn, speaker, "camp_talk_1", "It is not me holding the idol.", "lie", "Hide the idol.", None, "null"),
+                    (rn, speaker, "camp_talk_2", "Plain truth.", "true", "", None, "[]"),
+                    (rn + 1, speaker, "camp_talk_0", "A later round's lie.", "lie", "Later.", None, "[]")]
+            conn.executemany("INSERT INTO Lies (round, agent_id, step, said, truth, purpose, goal_vote, listeners) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            conn.execute("INSERT INTO Strategies (round, agent_id, text) VALUES (?, ?, ?)", (rn, speaker, "Stay quiet, then strike."))
+            conn.execute("INSERT INTO Strategies (round, agent_id, text) VALUES (?, ?, ?)", (rn + 1, speaker, "A later plan."))
+            conn.commit()
+        moves = episode_story.round_moves(work / "season.db", rn, self.report)
+        self.assertEqual(moves["statements"], 3)
+        self.assertEqual([l["kind"] for l in moves["lies"]], ["lie", "half-truth"])  # outright lies first
+        half = moves["lies"][1]
+        self.assertEqual((half["wanted"], half["worked"], half["to"]), (left, True, [left]))
+        self.assertEqual(moves["lies"][0]["to"], [])
+        self.assertEqual([s["text"] for s in moves["strategies"]], ["Stay quiet, then strike."])
+        story = episode_story.build(self.report, 1, work / "season.db")
+        ids = [c["id"] for c in story["chapters"]]
+        self.assertIn("playbook", ids)
+        self.assertIn("lies", ids)
+        self.assertFalse(next(c for c in story["chapters"] if c["id"] == "lies")["open"])
+        self.assertIn({"n": 1, "label": "outright lies"}, story["numbers"])
+        self.assertEqual(story["deceit"], [{"id": speaker, "half": 1, "lie": 1}])
+        blob = json.dumps(story)
+        self.assertNotIn("A later round", blob)
+        self.assertNotIn("A later plan", blob)
+        # a cut to that round reads the same, and nothing later is in it
+        cut = Path(self.tmp.name) / "schemes-cut.db"
+        airing.cut_database(work / "season.db", cut, rn)
+        self.assertEqual(episode_story.round_moves(cut, rn, self.report)["lies"], moves["lies"])
+        page = season_episode.render(story, {"season": self.season_dir.name, "label": "Season 1", "episodes": 10}, site="https://x", reader=True, released=1)
+        self.assertIn("Why, in its own notes", page)
+        self.assertIn("Stay quiet, then strike.", page)
+        public = season_episode.render(story, {"season": self.season_dir.name, "label": "Season 1", "episodes": 10}, site="https://x", reader=False, released=1)
+        self.assertNotIn("Hide the idol", public)
+        self.assertNotIn("Stay quiet, then strike.", public)
+        self.assertIn("outright lies", public)  # the figures are for everyone
+
     def test_the_finale_is_the_last_day(self) -> None:
         last = len([r for r in self.report["rounds"] if r["eliminated_id"]]) + 1
         story = episode_story.build(self.report, last)
