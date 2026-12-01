@@ -138,7 +138,7 @@ figure.scene figcaption { font-size: 14px; line-height: 1.5; margin-top: 8px; }
 /* each agent's story (backend/agent_stories.py): the card's lead, read before the numbers */
 .agent-story { max-width: 68ch; font-size: 16px; line-height: 1.62; color: var(--ink); margin: 4px 0 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .agent-story p { margin: 0 0 12px; }
-.agent-story ul { margin: 0 0 12px; padding-left: 20px; }
+.agent-story ul, .agent-story ol { margin: 0 0 12px; padding-left: 20px; }
 .agent-story li { margin: 0 0 6px; }
 .agent-story .story-h { font-size: 15px; letter-spacing: .01em; margin: 18px 0 8px; }
 .agent-story .story-note { font-size: 12.5px; color: var(--faint); margin: 10px 0 0; }
@@ -821,7 +821,7 @@ function sceneFigure(id) {
 function letterBlocks(blocks) {
   return blocks.map(function (b) {
     if (b.type === "scene") return sceneFigure(b.scene);
-    return b.type === "ul" ? h("ul", null, b.items.map(function (item) { return h("li", null, letterSpans(item)); })) : h("p", null, letterSpans(b.spans));
+    return b.type === "ul" || b.type === "ol" ? h(b.type, null, b.items.map(function (item) { return h("li", null, letterSpans(item)); })) : h("p", null, letterSpans(b.spans));
   });
 }
 /* under the letter's opening: how the game works, and who played (remediation C1, C2) */
@@ -1127,7 +1127,7 @@ function storyBlock(m) {
   }
   function blocks(list) {
     return (list || []).map(function (b) {
-      return b.type === "ul" ? h("ul", null, b.items.map(function (item) { return h("li", null, spans(item)); }))
+      return b.type === "ul" || b.type === "ol" ? h(b.type, null, b.items.map(function (item) { return h("li", null, spans(item)); }))
         : b.type === "p" ? h("p", null, spans(b.spans)) : null;
     });
   }

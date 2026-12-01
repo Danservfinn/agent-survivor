@@ -245,3 +245,13 @@ class PromisesCardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NumberedListTest(unittest.TestCase):
+    def test_numbered_lines_become_an_ordered_list(self):
+        parsed = season_letter.parse("Intro line.\n\n## Steps\n\n1. **Round 7.** First step.\n2. Second step.\n3. Third step.\n\nAfter.\n- a bullet\n")
+        blocks = parsed["sections"][0]["blocks"]
+        self.assertEqual([b["type"] for b in blocks], ["ol", "p", "ul"])
+        self.assertEqual(len(blocks[0]["items"]), 3)
+        self.assertEqual(blocks[0]["items"][0][0], {"text": "Round 7.", "bold": True})
+        self.assertEqual(blocks[0]["items"][1], [{"text": "Second step."}])

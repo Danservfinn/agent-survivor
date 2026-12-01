@@ -1460,6 +1460,61 @@ def season_report_day_page(season_id: str, day: int, k: str | None = None, reque
     return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
 
 
+def _stories_season_dir(season_id: str, key: str | None) -> Path | None:
+    """The folder whose stories a visitor may read. While a season is on air only the
+    holder of its key reads them (the complete season, never one day's cut: the stories
+    tell the ending); otherwise the season's own visibility decides, as for its report."""
+    from . import airing
+
+    if not _SEASON_ID.fullmatch(season_id):
+        return None
+    rec = airing.record(season_id)
+    if rec and rec.get("status") == "airing":
+        private = airing.private_dir(season_id, key) if key else None
+        return private if private is not None and "episodes" not in private.parts else None
+    try:
+        return _report_season_dir(season_id, key)
+    except HTTPException:
+        return None
+
+
+def _stories_page(season_id: str, k: str | None, agent_id: str | None) -> Response:
+    from . import airing, story_pages
+    from .season_report import cached_season_report
+
+    key = _link_key(k)
+    season_dir = _stories_season_dir(season_id, key)
+    if season_dir is None:
+        return _not_found_page()
+    report = cached_season_report(season_dir)
+    if not report.get("stories"):
+        return _not_found_page()
+    rec = airing.record(season_id) or {}
+    label = rec.get("label") or "Agent Survivor"
+    query = f"k={key}" if key else ""
+    html = (story_pages.render_index(report, label=label, key_query=query) if agent_id is None
+            else story_pages.render_story(report, agent_id, label=label, key_query=query))
+    if html is None:
+        return _not_found_page()
+    headers = {"Cache-Control": GATED_CACHE_CONTROL, "Content-Security-Policy": story_pages.STORY_CSP,
+               "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Robots-Tag": "noindex"}
+    return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
+
+
+@app.api_route("/report/{season_id}/stories", methods=["GET", "HEAD"], include_in_schema=False)
+def season_stories_index(season_id: str, k: str | None = None) -> Response:
+    """Every agent's story for a finished season (backend/story_pages.py)."""
+    return _stories_page(season_id, k, None)
+
+
+@app.api_route("/report/{season_id}/stories/{agent_id}", methods=["GET", "HEAD"], include_in_schema=False)
+def season_story_page(season_id: str, agent_id: str, k: str | None = None) -> Response:
+    """One agent's story (backend/story_pages.py)."""
+    if not re.fullmatch(r"agent-\d{1,3}", agent_id):
+        return _not_found_page()
+    return _stories_page(season_id, k, agent_id)
+
+
 @app.api_route("/report/{season_id}/share/{name}", methods=["GET", "HEAD"], include_in_schema=False)
 def season_report_share_image(season_id: str, name: str, k: str | None = None) -> Response:
     """One share file of a season: an image (season.png, leaderboard.png, moment-1.png,

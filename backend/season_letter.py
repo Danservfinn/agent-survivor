@@ -70,17 +70,21 @@ def _spans(text: str) -> list[dict[str, Any]]:
     return out
 
 
+_NUMBERED = re.compile(r"^\d+\.\s+")
+
+
 def _blocks(lines: list[str]) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     paragraph: list[str] = []
     items: list[str] = []
+    ordered = [False]  # the list being collected is numbered ("1. ") rather than bulleted
 
     def flush() -> None:
         if paragraph:
             blocks.append({"type": "p", "spans": _spans(" ".join(paragraph))})
             paragraph.clear()
         if items:
-            blocks.append({"type": "ul", "items": [_spans(item) for item in items]})
+            blocks.append({"type": "ol" if ordered[0] else "ul", "items": [_spans(item) for item in items]})
             items.clear()
 
     for line in lines:
@@ -100,10 +104,12 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
             continue
         if not stripped:
             flush()
-        elif stripped.startswith("- "):
-            if paragraph:
+        elif stripped.startswith("- ") or _NUMBERED.match(stripped):
+            numbered = not stripped.startswith("- ")
+            if paragraph or (items and numbered != ordered[0]):
                 flush()
-            items.append(stripped[2:].strip())
+            ordered[0] = numbered
+            items.append(_NUMBERED.sub("", stripped, count=1).strip() if numbered else stripped[2:].strip())
         else:
             if items:
                 flush()
