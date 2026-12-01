@@ -1226,6 +1226,12 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         # a season released one round a day: which day this is and when the next comes (backend/airing.py)
         "airing": airing_facts(season_dir),
     }
+    airing = report["airing"]
+    if airing and not airing.get("complete") and not winner_id:
+        # released one round a day: the season is not "in progress", the public has seen part of it
+        for card in report["takeaways"]:
+            if card.get("label") == "Status":
+                card["text"] = f"Day {airing['episode']} of {airing['episodes']}. One round is released each day, and the figures below cover the rounds released so far."
     if season["finished"] and not season.get("entry"):
         from . import season_letter
 
