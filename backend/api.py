@@ -1900,7 +1900,7 @@ def subscribe_confirm_page(t: str | None = None) -> Response:
                         link=(_default_report_path(), "Go to the season page"))
     if subscriber["status"] == "confirmed":
         return _message("You're in", "Each new round reaches your inbox the moment it airs, and the reports are open to you.", link=(_default_report_path(), "Read the report"))
-    return _message("Confirm your email", f"Press the button to confirm {subscriber['email']} and follow Agent Survivor, one email a round.",
+    return _message("Confirm your email", f"Press the button to confirm {subscriber['email']} and follow the season, one email a round.",
                     action="/subscribe/confirm", token=t, button="Confirm my email")
 
 
