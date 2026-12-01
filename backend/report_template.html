@@ -776,6 +776,11 @@ function hero() {
     h("details", { class: "run" }, h("summary", { text: "Run details" }), h("div", { class: "tags" }, tags.map(function (t) { return h("span", { class: "tag", text: t }); }))),
     S.mode !== "live" ? h("div", { class: "banner" }, h("strong", { text: "Test run. " }), "No model was called in this season. Players followed scripted fallback moves, so nothing on this page is a benchmark result.") : null,
     S.mode === "live" && !S.finished ? h("div", { class: "banner" }, h("strong", { text: STOPPED ? "Stopped season. " : "Unfinished season. " }), (STOPPED ? "This season stopped after round " + LAST_PLAYED + " because " + stopReason() + ". It has no winner. " : "This season has no final result yet. ") + "The figures cover only the rounds that were played, and players still in the game share their place.") : null,
+    // an operator's ruling on the season, shown where nobody can miss it (backend/fire_replay.py)
+    (D.rulings || []).map(function (r) {
+      return h("div", { class: "banner ruling" }, h("strong", { text: "Round " + r.round + ": the fire was played again. " }),
+        "The first fire ended level and a draw decided it (" + named((r.first_fire || "").replace(/\.$/, "")) + "). The operator ruled that a fire must end on skill, and it was played again under rules v48, whose puzzles get harder each set until one player gets fewer right. Everything after the final four's choice was played again; the first run's record is kept for audit.");
+    }),
     stops.length ? h("div", { class: "card tl" },
       h("div", { class: "tl-head" }, h("span", { class: "tl-label", text: "Elimination order" }), h("span", { class: "tl-winner", text: S.winner ? "Winner: " + S.winner : "" })),
       h("div", { class: "tl-scroll" }, h("div", { class: "tl-track" }, stops))) : null,

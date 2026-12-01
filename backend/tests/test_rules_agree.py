@@ -180,8 +180,9 @@ class RulesAgreeWithEngineTest(unittest.TestCase):
         self.assertEqual(fire.FIRE_AT, 4)
         self.says("At the final four nobody is voted out")
         self.says("the other two make fire: a duel in which both answer the same five puzzles")
-        self.assertEqual(fire.DUEL_SETS, 2)
-        self.says("level: the harder puzzles, then five more puzzles, then a draw fixed by the season seed")
+        # rules v48: the fire climbs a ladder until one player gets fewer right
+        self.assertEqual(fire.MAX_DUEL_SETS, 12)
+        self.says("level: the harder puzzles, then five more puzzles, one step harder, and so on until one gets fewer right")
         # rules v39: the final four's immunity is the puzzle ladder, and always has a holder
         self.says("The final four's immunity challenge is always five puzzles")
         self.says("then a draw fixed by the season seed (also if nobody gets one right)")

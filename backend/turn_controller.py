@@ -8559,9 +8559,9 @@ def _deadlock(
 
 FIRE_FORMAT = (
     "Fire: this is a duel between {names}, not a challenge for immunity. Each of you answers the same five "
-    "puzzles; the one with fewer right goes home{stakes}. Level players are separated by the harder puzzles, "
-    "then by five more puzzles, then by a draw fixed by the season seed. Answer time decides nothing, and "
-    "nothing is gained by answering wrong."
+    "puzzles; the one with fewer right goes home{stakes}. Level players are separated by the harder puzzles; "
+    "if still level, you both get five more puzzles, harder than the last set, and so on until one of you gets "
+    "fewer right. This is set {set_number}. Answer time decides nothing, and nothing is gained by answering wrong."
 )
 
 
@@ -8570,15 +8570,17 @@ def _run_duel(conn, round_number: int, player_ids: list[str]) -> dict[str, Any]:
     seed = _season_seed()
     alive = sorted(player_ids)
     sets: list[dict[str, Any]] = []
-    for set_index in range(fire.DUEL_SETS):
+    replay = fire.replay_number(conn, round_number)
+    for set_index in range(fire.MAX_DUEL_SETS):
         level = fire.duel_level(first_ladder_level(), set_index)
-        puzzles = fire.duel_puzzles(seed, round_number, set_index, level)
+        puzzles = fire.duel_puzzles(seed, round_number, set_index, level, replay=replay)
         players = [_agent_row(conn, aid) for aid in alive]
         if should_use_live_llm():
             names = " and ".join(_agent_name(conn, aid) for aid in alive)
             stakes = " tonight" if len(alive) == 2 else " tonight, and the rest stay"
             attempts = _live_challenge_attempts(
-                conn, round_number, puzzles, players, challenge_format=FIRE_FORMAT.format(names=names, stakes=stakes)
+                conn, round_number, puzzles, players,
+                challenge_format=FIRE_FORMAT.format(names=names, stakes=stakes, set_number=set_index + 1),
             )
         else:
             attempts = _deterministic_challenge_attempts(round_number + set_index, puzzles, players)
@@ -8596,8 +8598,8 @@ def _run_duel(conn, round_number: int, player_ids: list[str]) -> dict[str, Any]:
         })
         alive = fire.lowest(scores)
         if len(alive) == 1:
-            return {"players": sorted(player_ids), "sets": sets, "loser_id": alive[0], "drawn": False}
-    return {"players": sorted(player_ids), "sets": sets, "loser_id": fire.seeded_draw(alive, seed, round_number), "drawn": True}
+            return {"players": sorted(player_ids), "sets": sets, "loser_id": alive[0], "drawn": False, "replay": replay}
+    return {"players": sorted(player_ids), "sets": sets, "loser_id": fire.seeded_draw(alive, seed, round_number), "drawn": True, "replay": replay}
 
 
 def _duel_score_text(conn, duel: dict[str, Any]) -> str:
@@ -8605,7 +8607,7 @@ def _duel_score_text(conn, duel: dict[str, Any]) -> str:
     for number, played in enumerate(duel["sets"], start=1):
         scores = ", ".join(f"{_agent_name(conn, aid)} {s['right']}" for aid, s in sorted(played["scores"].items()))
         parts.append(f"set {number}: {scores}" if len(duel["sets"]) > 1 else scores)
-    return "; ".join(parts) + ("; still level, so the seeded draw decided" if duel.get("drawn") else "")
+    return "; ".join(parts) + (f"; still level after {len(duel['sets'])} sets, so the seeded draw decided" if duel.get("drawn") else "")
 
 
 def _round_event_payload(conn, round_number: int, kind: str) -> dict[str, Any] | None:
@@ -8617,8 +8619,8 @@ def _round_event_payload(conn, round_number: int, kind: str) -> dict[str, Any] |
 
 FIRE_CHOICE_SCENE = (
     "Final four: nobody is voted out tonight. You hold immunity, so you go to the final three. Choose ONE of the "
-    "other three to take with you; the other two make fire, a duel on five puzzles, and the loser goes home and "
-    "joins the jury. Think about who you can beat in front of the jury, and who would beat you in the duel or at "
+    "other three to take with you; the other two make fire, a duel on sets of five puzzles that get harder until "
+    "one gets fewer right, and the loser goes home and joins the jury. Think about who you can beat in front of the jury, and who would beat you in the duel or at "
     "the final vote. Put that player's id in target_id. Your dialogue is said aloud to everyone."
 )
 
@@ -9859,8 +9861,8 @@ def _estimated_live_calls_for_step(conn, game: dict[str, Any], step: str) -> int
     if step == "fire_choice":
         return 1
     if step == "fire_duel":
-        # one call per player in the fire, two sets at most
-        return 2 * fire.DUEL_SETS
+        # one call per player in the fire per set; the ladder climbs until one gets fewer right
+        return 2 * fire.EXPECTED_SETS
     if step == "jury_runoff":
         return 0  # only on a tied jury
     if step == "host_questioning":

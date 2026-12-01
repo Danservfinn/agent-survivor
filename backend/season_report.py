@@ -28,7 +28,7 @@ from typing import Any
 
 from .season_character import build_character
 from .council_record import councils as council_records, tally_text
-from . import glossary, live_cost, prompt_log, report_facts, rules_changelog, scene_art, season_story, season_video
+from . import fire_replay, glossary, live_cost, prompt_log, report_facts, rules_changelog, scene_art, season_story, season_video
 from .benchmark_scoring import LADDER_RUNGS, SURVIVOR_INDEX_VERSION, WEIGHTS, plan_confidence, score_season
 
 REPORT_VERSION = 1
@@ -1198,6 +1198,8 @@ def build_season_report(season_dir: Path | str, *, seasons_dir: Path | str | Non
         "earlier_index": _earlier_index(season_dir),
         # illustrations of key scenes, when an operator has painted them (scripts/build_scene_art.py)
         # the image's own hash versions its address: a repainted picture never reuses a cached copy
+        # the operator's rulings: a fire played again (backend/fire_replay.py)
+        "rulings": fire_replay.rulings(season_dir),
         "scenes": [
             {**{k: sc.get(k) for k in ("id", "title", "depicts", "caption", "colours", "file", "model")},
              "key": hashlib.sha256((season_dir / "share" / sc["file"]).read_bytes()).hexdigest()[:16]}

@@ -26,9 +26,11 @@ class DuelRulesTest(unittest.TestCase):
         # level on both: both go on to the next set
         self.assertEqual(fire.lowest(fire.set_scores({"a": [4], "b": [4]})), ["a", "b"])
 
-    def test_the_second_set_is_one_level_up_and_never_past_the_top(self) -> None:
+    def test_each_set_is_one_step_up_and_climbs_past_the_top(self) -> None:
+        # rules v48: past the top ladder level the fire goes on into master+N puzzles
+        # (through v47 it stayed at the top, and two players level on all ten went to a draw)
         self.assertEqual(fire.duel_level(1, 1), 2)
-        self.assertEqual(fire.duel_level(len(LADDER_LEVELS) - 1, 1), len(LADDER_LEVELS) - 1)
+        self.assertEqual(fire.duel_level(len(LADDER_LEVELS) - 1, 1), len(LADDER_LEVELS))
 
     def test_duel_puzzles_are_new_and_fixed_by_the_seed(self) -> None:
         duel = fire.duel_puzzles(7, 9, 0, 1)

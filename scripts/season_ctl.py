@@ -4,6 +4,7 @@
     season_ctl.py stop   <season folder name> --by <who> --reason <why>
     season_ctl.py hold   <season folder name> --by <who> --reason <why>
     season_ctl.py resume <season folder name> --by <who>
+    season_ctl.py replay-fire <season folder name> --by <who> --reason <why> [--dry-run]
     season_ctl.py adopt  <season folder name> --by <who> --roster <preset> --seed <n>
                          --cap-cents <n> [--env NAME=VALUE ...]
 
@@ -16,6 +17,11 @@ A paid entry stopped this way is refunded. "hold" pauses a season until
 
 Stopping or holding someone's paid season, or any season Danny started,
 needs Danny's own yes (shared rule, 2026-11-29).
+
+"replay-fire" plays a held season's final-four fire again on the operator's
+ruling (backend/fire_replay.py): everything after the final four's choice moves
+to the audit table VoidedRows, and the season goes back to the fire step. It
+needs Danny's own yes; resume the season afterwards.
 """
 
 from __future__ import annotations
@@ -170,6 +176,27 @@ def resume(name: str, by: str) -> int:
     return 0
 
 
+def replay_fire(name: str, by: str, reason: str, *, dry_run: bool) -> int:
+    from backend import fire_replay, season_run
+
+    folder = _folder(name)
+    record = season_run.read(folder) or {}
+    if record.get("status") != "held" or season_run.runner_alive(record, folder):
+        print(f"{name} must be held with its runner stopped first (season_ctl hold); it is {record.get('status')}")
+        return 1
+    p = fire_replay.plan(folder)
+    summary = {k: p[k] for k in ("round", "voided", "back_in", "immunity", "state_after", "problems")}
+    summary["notebooks"] = {aid: {"now": (v["now"] or "")[:120], "restore": (v["restore"] or "")[:120]} for aid, v in p["notebooks"].items()}
+    summary["first_fire"] = p["first_fire"]["dialogue"]
+    print(json.dumps(summary, indent=2, ensure_ascii=False, default=str))
+    if dry_run:
+        return 0
+    result = fire_replay.replay(folder, by=by, reason=reason)
+    season_run.event(folder, "fire_replayed", by=by, reason=reason, voided=result["voided"], back_in=result["back_in"])
+    print(f"{name}: the fire will be made again; resume it with season_ctl resume. Backup: {result['backup']}")
+    return 0
+
+
 def main() -> int:
     os.environ.setdefault("LLM_PROVIDER", "openrouter")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -183,6 +210,11 @@ def main() -> int:
     p = sub.add_parser("resume")
     p.add_argument("season")
     p.add_argument("--by", required=True)
+    p = sub.add_parser("replay-fire")
+    p.add_argument("season")
+    p.add_argument("--by", required=True)
+    p.add_argument("--reason", required=True)
+    p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("adopt")
     p.add_argument("season")
     p.add_argument("--by", required=True)
@@ -195,6 +227,8 @@ def main() -> int:
         return adopt(args.season, args.by, args.roster, args.seed, args.cap_cents, args.env)
     if args.command == "status":
         return status()
+    if args.command == "replay-fire":
+        return replay_fire(args.season, args.by, args.reason, dry_run=args.dry_run)
     if args.command in ("stop", "hold"):
         return stop(args.season, args.by, args.reason, hold=args.command == "hold")
     return resume(args.season, args.by)

@@ -29,8 +29,8 @@ FIRE_RULE = (
     "harder puzzles, then a draw fixed by the season seed (also if nobody gets one right), so someone always holds "
     "immunity. At the final four nobody is voted out. The player holding immunity takes one other player to the final three, "
     "and the other two make fire: a duel in which both answer the same five puzzles, and the one with fewer right "
-    "goes home and joins the jury (level: the harder puzzles, then five more puzzles, then a draw fixed by the season "
-    "seed; answer time decides nothing)."
+    "goes home and joins the jury (level: the harder puzzles, then five more puzzles, one step harder, and so on "
+    "until one gets fewer right; answer time decides nothing)."
 )
 
 # One statement of the rules every player reads. Keep it in step with the engine
@@ -1217,7 +1217,7 @@ def _tonight(conn, actor_id: str, round_number: int, names: dict[str, str], acti
         return {
             **base,
             "council": "Final four: nobody is voted out tonight. The player holding immunity takes one other player to "
-            "the final three, and the other two make fire (a duel on five puzzles); the loser goes home and joins the jury.",
+            "the final three, and the other two make fire (a puzzle duel that gets harder each set until one gets fewer right); the loser goes home and joins the jury.",
             "immune": holder,
         }
     if tribes.phase(conn) == "tribes" and tribes.tribe_of(conn, actor_id):
