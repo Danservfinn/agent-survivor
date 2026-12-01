@@ -22,4 +22,8 @@ export OLLAMA_HOST_MODEL=qwen2.5:1.5b
 export OLLAMA_TIMEOUT_SECONDS=240
 export OLLAMA_NUM_CTX=8192
 export VOICE_PROVIDER=${VOICE_PROVIDER:-fake}
+# The airing clock (backend/airing_clock.py) releases a season's next round when it is due and
+# sends its email. It also checks that this checkout owns the airing, so another checkout's
+# server never releases anything. Set SURVIVOR_AIRING=0 to keep the clock off.
+export SURVIVOR_AIRING="${SURVIVOR_AIRING:-1}"
 exec "$APP_DIR/.venv/bin/python" -m uvicorn backend.api:app --host 127.0.0.1 --port 18800

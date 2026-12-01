@@ -542,6 +542,7 @@ def api_live_season_history() -> dict:
     from . import season_visibility
     from .live_season import SEASONS_DIR
     from .benchmark_scoring import score_season
+    from .season_report import airing_facts
 
     out = []
     for season_dir in sorted(Path(SEASONS_DIR).iterdir(), reverse=True):
@@ -585,6 +586,8 @@ def api_live_season_history() -> dict:
                         else None
                     ),
                     "ended_as": report.get("ended_as"),
+                    # a season released one round a day: which day it is on (backend/airing.py)
+                    "airing": airing_facts(season_dir),
                     "index_version": card.get("index_version"),
                     "game": card.get("game"),
                     "rows": card.get("rows"),

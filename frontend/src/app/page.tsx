@@ -1,5 +1,6 @@
 "use client";
 
+import { AiringBlock } from "./airing-block";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SeasonCircle } from "./season-circle";
@@ -158,6 +159,11 @@ export default function Benchmark() {
   const feedBoxRef = useRef<HTMLDivElement | null>(null);
   // true while the feed should follow the newest event; false once the user scrolls up
   const feedPinned = useRef(true);
+  // a season started with the button is private: only this browser, holding its key, sees it
+  const runKey = useRef<string | null>(null);
+  const [ownReport, setOwnReport] = useState<string | null>(null);
+  const [busyElsewhere, setBusyElsewhere] = useState(false);
+  const keyParam = () => (runKey.current ? `k=${encodeURIComponent(runKey.current)}` : "");
 
   const log = useCallback((text: string, kind: Line["kind"] = "info") => {
     setLines((prev) => [...prev, { text, kind }]);
@@ -182,13 +188,23 @@ export default function Benchmark() {
       .catch(() => setBudget(null));
     // if a live season is already running (maybe started on another device),
     // attach to it instead of showing a dead panel
-    fetch("/api/live-season/status")
+    try {
+      runKey.current = localStorage.getItem("agent-survivor-run-key");
+    } catch {
+      runKey.current = null;
+    }
+    fetch(`/api/live-season/status?${keyParam()}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.status === "running") {
+        if (data?.status === "running" && data.private) {
+          // someone else's season: nothing of it is shown here
+          setBusyElsewhere(true);
+        } else if (data?.status === "running") {
           setLiveRunning(true);
-          log("a live season is already in progress, attaching to it");
+          log("your season is in progress, attaching to it");
           pollLiveSeason();
+        } else if (data?.status === "done" && data.report?.report_url) {
+          setOwnReport(data.report.report_url);
         }
       })
       .catch(() => {});
@@ -204,7 +220,8 @@ export default function Benchmark() {
         const qs = feedSeasonId.current
           ? `after=${lastEventId.current}&season=${encodeURIComponent(feedSeasonId.current)}`
           : `after=${lastEventId.current}`;
-        const res = await fetch(`/api/live-season/feed?${qs}`);
+        const res = await fetch(`/api/live-season/feed?${qs}${runKey.current ? `&${keyParam()}` : ""}`);
+        if (!res.ok) return;
         const data: Feed = await res.json();
         if (!alive || data.season_id === null) return;
         // adopt only the season this page launched (or whatever is running
@@ -251,7 +268,7 @@ export default function Benchmark() {
       await new Promise((r) => setTimeout(r, 5000));
       let sdata: { status?: string; error?: string; report?: LiveScorecard } | null = null;
       try {
-        const sres = await fetch("/api/live-season/status");
+        const sres = await fetch(`/api/live-season/status?${keyParam()}`);
         sdata = await sres.json().catch(() => null);
       } catch {
         sdata = null;
@@ -277,7 +294,8 @@ export default function Benchmark() {
         log("the season hit a server error, it was not charged", "info");
         break;
       }
-      const rep = sdata.report;
+      const rep = sdata.report as (LiveScorecard & { report_url?: string }) | undefined;
+      if (rep?.report_url) setOwnReport(rep.report_url);
       if (rep?.ok && rep.interrupted) {
         log(
           `season interrupted at ${rep.interrupted.step}: the model provider stayed unavailable, so the season stopped and is not a result`,
@@ -346,8 +364,9 @@ export default function Benchmark() {
     }
     const data = await res.json().catch(() => null);
     if (res.status === 409) {
-      log("a season is already running, attaching to it");
-      await pollLiveSeason();
+      log("another season is playing right now; try again when it has finished", "info");
+      setLiveRunning(false);
+      setBusyElsewhere(true);
       return;
     }
     if (!res.ok || !data?.ok) {
@@ -355,6 +374,16 @@ export default function Benchmark() {
       setLiveRunning(false);
       return;
     }
+    if (data?.key) {
+      runKey.current = data.key;
+      try {
+        localStorage.setItem("agent-survivor-run-key", data.key);
+      } catch {
+        /* without storage the season still plays; this tab keeps the key */
+      }
+    }
+    setOwnReport(null);
+    log("this season is private to you: only this browser sees it and its report");
     log(data?.byok
       ? "season launched on your key. full seasons take one to two hours, this page will update when it lands"
       : "season launched. full seasons take one to two hours, this page will update when it lands");
@@ -426,6 +455,8 @@ export default function Benchmark() {
           )}
         </div>
       </header>
+
+      <AiringBlock />
 
       {(showLive || lines.length > 0) && (
         <section className="sec" id="live" aria-label="Live season">
@@ -627,15 +658,23 @@ export default function Benchmark() {
                   <p className="muted">We pay for it, up to {usd(budget.per_run_cap_cents)} a season.</p>
                 )}
               </div>
-              <button className="btn-solid btn-big" onClick={runLive} disabled={liveRunning}>
+              <button className="btn-solid btn-big" onClick={runLive} disabled={liveRunning || busyElsewhere}>
                 {liveRunning ? (
                   <>
-                    <span className="pulse" aria-hidden="true" /> A season is playing
+                    <span className="pulse" aria-hidden="true" /> Your season is playing
                   </>
+                ) : busyElsewhere ? (
+                  "Another season is playing; try later"
                 ) : (
                   "Start a season"
                 )}
               </button>
+              <p className="muted">A season you start is private: only this browser sees it and its report.</p>
+              {ownReport ? (
+                <p className="enter-note">
+                  Your last season has finished. <a href={ownReport}>Read its report</a> (the link is private; keep it to come back).
+                </p>
+              ) : null}
               <details className="more byok-more">
                 <summary>Use your own OpenRouter key instead</summary>
                 <div className="byok">

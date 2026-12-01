@@ -35,7 +35,7 @@ STATIC_PAGES = ("/", "/methodology", "/history", "/watch")
 # season under fast-changing rules is not a ranking anyone should quote
 INDEX_MIN_SEASONS = 3
 # the export's page files and the address each one is canonical at
-_CANONICAL_PATHS = {"": "/", "index.html": "/", "methodology": "/methodology", "history": "/history", "watch": "/watch", "enter": "/enter"}
+_CANONICAL_PATHS = {"": "/", "index.html": "/", "methodology": "/methodology", "history": "/history", "watch": "/watch", "enter": "/enter", "privacy": "/privacy"}
 
 # crawlers named so that nobody reading the file has to infer they are allowed
 NAMED_CRAWLERS = (
@@ -386,10 +386,18 @@ def _playing_now(seasons: list[Path]) -> str:
     body = "".join(
         f"<tr><td>{esc(m.get('model'))}</td><td>{esc(m.get('org'))}</td><td class=\"ix-sub\">{esc(m.get('alias'))}</td></tr>" for m in models
     )
+    airing = report.get("airing") or {}
+    if airing.get("episode") and not airing.get("complete"):
+        # released one round a day (backend/airing.py): the season is over, the public has seen part of it
+        heading = f"On now: {esc(airing.get('label') or 'the season')}, day {esc(airing.get('episode'))} of {esc(airing.get('episodes'))}"
+        note = f'This season is released one round a day and joins the Index with its finale. <a href="/report/{esc(live.name)}">Follow it on its page</a>.'
+    else:
+        heading = f"Playing now: {_plural(len(models), 'model')}"
+        note = f'This season is not finished, so it is not in the Index yet. <a href="/report/{esc(live.name)}">Follow it on its report</a>.'
     return (
         '<section class="ix-sec" id="playing"><div class="wrap">'
-        f"<h2>Playing now: {_plural(len(models), 'model')}</h2>"
-        f'<p class="ix-note">This season is not finished, so it is not in the Index yet. <a href="/report/{esc(live.name)}">Follow it on its report</a>.</p>'
+        f"<h2>{heading}</h2>"
+        f'<p class="ix-note">{note}</p>'
         '<div class="ix-wrap"><table class="ix-table"><thead><tr><th scope="col">Model</th><th scope="col">Lab</th><th scope="col">Played as</th></tr></thead>'
         f"<tbody>{body}</tbody></table></div></div></section>"
     )
