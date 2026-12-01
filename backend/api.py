@@ -1515,6 +1515,152 @@ def season_story_page(season_id: str, agent_id: str, k: str | None = None) -> Re
     return _stories_page(season_id, k, agent_id)
 
 
+# ---------------------------------------------------------- the whole season on one page, behind a password
+# Every day's story and every picture on one page (backend/narrative_page.py), read with a
+# password the operator sets (backend/page_password.py). A season with no password set has
+# no such page. The page tells the ending, so on air it reads the complete season: the
+# password is the whole check, and the tries are counted here.
+_pass_hits: dict[str, list[float]] = {}
+_pass_wrong: list[float] = []
+PASS_TRIES_PER_10_MIN = 8  # one visitor
+PASS_WRONG_PER_HOUR = 120  # every visitor together: a short password must not fall to many guessers at once
+_NARRATIVE_PICTURE = re.compile(r"^scene-[a-z0-9-]{1,32}\.jpg$")
+
+
+def _pass_limited(ip: str) -> bool:
+    now = time.time()
+    _pass_wrong[:] = [t for t in _pass_wrong if now - t < 3600]
+    if len(_pass_hits) > 5000:
+        for key in [k for k, v in _pass_hits.items() if not v or now - v[-1] >= 600]:
+            del _pass_hits[key]
+    hits = [t for t in _pass_hits.get(ip, []) if now - t < 600]
+    hits.append(now)
+    _pass_hits[ip] = hits
+    return len(hits) > PASS_TRIES_PER_10_MIN or len(_pass_wrong) >= PASS_WRONG_PER_HOUR
+
+
+def _narrative_dir(season_id: str) -> Path | None:
+    """The complete season's folder, for a season whose page has a password set."""
+    from . import airing, page_password
+
+    if not _SEASON_ID.fullmatch(season_id) or not page_password.has(season_id):
+        return None
+    rec = airing.record(season_id)
+    if rec and rec.get("status") == "airing":
+        return airing.full_dir(season_id)
+    try:
+        return _report_season_dir(season_id, None)
+    except HTTPException:
+        return None
+
+
+def _narrative_open(season_id: str, request: Request | None) -> bool:
+    from . import page_password
+
+    return request is not None and page_password.cookie_opens(season_id, request.cookies.get(page_password.COOKIE))
+
+
+def _narrative_response(html: str, status_code: int = 200) -> Response:
+    from . import narrative_page
+
+    return Response(content=html, status_code=status_code, media_type="text/html; charset=utf-8",
+                    headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": narrative_page.NARRATIVE_CSP,
+                             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow"})
+
+
+def _narrative_label(season_id: str) -> tuple[str, bool]:
+    from . import airing
+
+    rec = airing.record(season_id) or {}
+    return str(rec.get("label") or "Agent Survivor"), rec.get("status") == "airing"
+
+
+def _season_over(season_id: str) -> bool:
+    """Every day of this season has been released."""
+    from . import airing
+
+    return bool(_SEASON_ID.fullmatch(season_id)) and (airing.record(season_id) or {}).get("status") == "complete"
+
+
+def _narrative_public(season_id: str, request: Request | None, *, path: str, current: str | None = None) -> Response | None:
+    """The whole-season page of a season that is over, for anyone: the open chapters,
+    and the rest for a reader who gave an email (as on a daily page). None when the
+    season has no public folder or no day to tell."""
+    from . import narrative_page
+    from .season_report import cached_season_report
+
+    try:
+        season_dir = _report_season_dir(season_id, None)
+    except HTTPException:
+        return None
+    label, _ = _narrative_label(season_id)
+    notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
+    html = narrative_page.render(cached_season_report(season_dir), season_dir / "season.db", label=label, private=False,
+                                 reader=_reader(request) is not None, site=f"https://{PUBLIC_HOST}", path=path, current=current, notice=notice)
+    if html is None:
+        return None
+    return Response(content=html, media_type="text/html; charset=utf-8",
+                    headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": narrative_page.NARRATIVE_CSP,
+                             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"})
+
+
+@app.api_route("/report/{season_id}/narrative", methods=["GET", "HEAD"], include_in_schema=False)
+def season_narrative_page(season_id: str, request: Request = None) -> Response:  # type: ignore[assignment]
+    """The whole season on one page. Without the cookie a right password buys, the form and nothing else."""
+    from . import narrative_page
+    from .season_report import cached_season_report
+
+    if _season_over(season_id):  # the season's page under Results: no password
+        return _narrative_public(season_id, request, path=f"/report/{season_id}/narrative") or _not_found_page()
+    season_dir = _narrative_dir(season_id)
+    if season_dir is None:
+        return _not_found_page()
+    label, on_air = _narrative_label(season_id)
+    if not _narrative_open(season_id, request):
+        return _narrative_response(narrative_page.render_gate(season_id, label=label))
+    html = narrative_page.render(cached_season_report(season_dir), season_dir / "season.db", label=label, on_air=on_air)
+    return _narrative_response(html) if html is not None else _not_found_page()
+
+
+@app.post("/report/{season_id}/narrative", include_in_schema=False)
+async def season_narrative_unlock(season_id: str, request: Request) -> Response:
+    """The password form. A right password sets the cookie and sends the visitor to the page."""
+    from . import narrative_page, page_password
+
+    if _season_over(season_id):
+        return Response(status_code=303, headers={"Location": f"/report/{season_id}/narrative", "Cache-Control": "no-store"})
+    if _narrative_dir(season_id) is None:
+        return _not_found_page()
+    label, _ = _narrative_label(season_id)
+
+    def again(notice: str, status_code: int) -> Response:
+        return _narrative_response(narrative_page.render_gate(season_id, label=label, notice=notice), status_code)
+
+    if not _same_site(request):
+        return again("Send this form from this page.", 403)
+    if _pass_limited(_client_ip(request)):
+        return again("Too many tries. Wait ten minutes, then try again.", 429)
+    if not page_password.check(season_id, (await _posted(request)).get("password")):
+        _pass_wrong.append(time.time())
+        return again("That is not the password.", 401)
+    value, lasts = page_password.cookie_for(season_id) or ("", 0)
+    response = Response(status_code=303, headers={"Location": f"/report/{season_id}/narrative", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    response.set_cookie(page_password.COOKIE, value, max_age=lasts, httponly=True, secure=True, samesite="lax", path=f"/report/{season_id}/narrative")
+    return response
+
+
+@app.api_route("/report/{season_id}/narrative/share/{name}", methods=["GET", "HEAD"], include_in_schema=False)
+def season_narrative_picture(season_id: str, name: str, request: Request = None) -> Response:  # type: ignore[assignment]
+    """One of the page's pictures, for a visitor who holds its cookie."""
+    season_dir = _narrative_dir(season_id) if _NARRATIVE_PICTURE.fullmatch(name) else None
+    if season_dir is None or not _narrative_open(season_id, request):
+        raise HTTPException(status_code=404, detail="Not Found")
+    image = season_dir / "share" / name
+    if not image.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    return FileResponse(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
 @app.api_route("/report/{season_id}/share/{name}", methods=["GET", "HEAD"], include_in_schema=False)
 def season_report_share_image(season_id: str, name: str, k: str | None = None) -> Response:
     """One share file of a season: an image (season.png, leaderboard.png, moment-1.png,
@@ -1597,7 +1743,7 @@ def season_report_data(season_id: str, name: str, k: str | None = None, request:
 # acts, so a mail scanner that follows links can neither confirm nor unsubscribe.
 _signup_hits: dict[str, list[float]] = {}
 SIGNUPS_PER_10_MIN = 8
-_RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}|watch|history)?$")
+_RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}(?:/narrative)?|results|watch|history)?$")
 
 
 def _signup_limited(ip: str) -> bool:
@@ -1812,10 +1958,21 @@ def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
 def results_page(request: Request) -> Response:
     """The season on air, day by day: every released day with its picture, headline
     and opening line, linked to its day page, then the days still to come. The same
-    for every visitor (the day pages themselves decide what a reader sees)."""
+    for every visitor (the day pages themselves decide what a reader sees).
+    Once the season is over, the whole season on one page instead (Danny, 2026-12-01)."""
     from . import results_page as page, season_teaser
 
     state = _airing_state(None)
+    facts = state.get("airing") or {}
+    if facts.get("complete"):  # _airing_state names a finished season only when none is on air
+        # the season is over: Results is the whole season on one page (backend/narrative_page.py)
+        try:
+            whole = _narrative_public(str(facts.get("season") or ""), request, path="/results", current="/results")
+        except Exception as exc:  # noqa: BLE001 - Results must always answer: the day-by-day list still stands
+            print(f"results: the whole-season page failed: {type(exc).__name__}: {exc}")
+            whole = None
+        if whole is not None:
+            return whole
     return _etagged(page.render(state, site=f"https://{PUBLIC_HOST}"), "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request,
                     {"Content-Security-Policy": season_teaser.TEASER_CSP})
 

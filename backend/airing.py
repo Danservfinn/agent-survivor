@@ -832,6 +832,17 @@ def private_dir(season: str, key: str | None) -> Path | None:
     return folder if (folder / "season.db").exists() else None
 
 
+def full_dir(season: str) -> Path | None:
+    """The complete season's folder while it is on air, for a caller that has made
+    its own check of who is asking (the password page, backend/api.py). None for a
+    season that is not on air: once the last day is out, the public folder is complete."""
+    rec = record(season)
+    if not rec or rec.get("status") != "airing":
+        return None
+    folder = _vault(season) / "full" / season
+    return folder if (folder / "season.db").exists() else None
+
+
 def status_text(rec: dict[str, Any]) -> str:
     facts = public_facts(rec)
     lines = [f"{rec['season']}  ({rec.get('label')})  status: {rec.get('status')}{'  ON HOLD' if rec.get('hold') else ''}",

@@ -223,10 +223,12 @@ def _headline(text: str) -> str:
 
 
 class _Page:
-    def __init__(self, story: dict[str, Any], season: str, share_query: str) -> None:
+    def __init__(self, story: dict[str, Any], season: str, share_query: str, share_base: str | None = None) -> None:
         self.story = story
         self.season = season
         self.share_query = share_query
+        # where the pictures are served from: a page behind its own gate serves its own (backend/narrative_page.py)
+        self.share_base = share_base or f"/report/{season}/share/"
         self.cast = {row["agent_id"]: row for row in story.get("cast") or []}
 
     def dot(self, aid: str | None) -> str:
@@ -253,7 +255,7 @@ class _Page:
 
     def plate(self, scene: dict[str, Any], cls: str = "small") -> str:
         version = f"?v={esc(scene.get('key') or '')}" + (f"&amp;{esc(self.share_query)}" if self.share_query else "")
-        src = f"/report/{esc(self.season)}/share/{esc(scene.get('file'))}{version}"
+        src = f"{esc(self.share_base)}{esc(scene.get('file'))}{version}"
         key = f"<em>Illustration by an image model. {esc(scene.get('colours') or '')}</em>"
         return (f'<figure class="plate {cls}"><span class="frame"><img src="{src}" width="1400" height="781" loading="{"eager" if cls == "lead" else "lazy"}" '
                 f'alt="{esc(scene.get("depicts") or scene.get("title") or "")}"></span>'

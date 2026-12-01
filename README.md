@@ -292,6 +292,21 @@ A finished season can be released to the public one round a day (`backend/airing
 - Email (`backend/mailer.py`, `backend/episode_mail.py`) goes through Resend and is off until `~/.kublai/secrets/agent-survivor-mail.env` holds `MAIL_ON=1`, `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_POSTAL` (and `MAIL_REPLY_TO`, `RESEND_WEBHOOK_SECRET`). With it off, sign-ups are stored and their confirmations go out when it is turned on. `python -m backend.episode_mail test <address> [--print]` shows or sends one copy. Point Resend's webhook at `/api/mail/resend-webhook` so bounces and complaints stop further mail.
 - A season started with the site's button is private to the browser that started it (unlisted, opened by a key the button is given).
 
+### The whole season on one page
+
+`/report/<season>/narrative` (`backend/narrative_page.py`) is every day's chapters in order with every picture, then each agent's story. It writes nothing new: the days are the daily pages' own chapters and the stories are the reviewed ones.
+
+- **While the season is on air** the page is private and tells the ending. It is read with a password the operator sets, and a season with no password set has no such page:
+
+  ```bash
+  .venv/bin/python -m backend.page_password set <season>     # reads the password from standard input
+  .venv/bin/python -m backend.page_password clear <season>
+  .venv/bin/python -m backend.page_password status
+  ```
+
+  The store (`~/.kublai/state/agent-survivor/page-passwords.json`, 0600) keeps a salted hash, never the password. A right password sets a cookie for that page only, for 30 days; a new password ends the old cookies. Tries are limited to 8 in ten minutes for one visitor and 120 wrong tries an hour for all visitors together. The page's pictures are served from under its own address, behind the same cookie.
+- **Once the last day is out** the page needs no password and is what `/results` shows (Danny, 2026-12-01). It follows the daily pages' rule: anyone reads the open chapters of each day, and a reader who gave an email reads the rest.
+
 ### The daily page and its pictures
 
 `/report/<season>/day/<k>` tells one released round in chapters (`backend/episode_story.py`, drawn by `backend/season_episode.py`): where it stood, the challenge, the talks at camp, what each player wrote in private, the council and the exit. Every sentence is built from the record and every quotation is a model's own words. Anyone gets the result, the lead picture and the first chapters; the reader's cookie opens the rest.
