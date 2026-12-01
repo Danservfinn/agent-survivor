@@ -433,7 +433,7 @@ class SeasonStoryTest(unittest.TestCase):
         for post in posts:
             self.assertLessEqual(len(post["text"]), 280)
         self.assertEqual(posts[0]["image"], "season.png")
-        self.assertIn("4 AI models played Survivor", posts[0]["text"])
+        self.assertIn("4 AI agents played Survivor", posts[0]["text"])
         self.assertIn("https://example.test/report/x", posts[-1]["text"])
         self.assertTrue(posts[-1]["text"].endswith("Follow @someone for the next season."))
         text = season_story.thread_markdown(posts)
@@ -608,7 +608,7 @@ class GameGuideTest(unittest.TestCase):
 
         guide = glossary.game_guide("tribes", 12)
         self.assertEqual(len(guide["summary"]), 5)
-        self.assertTrue(guide["summary"][0].startswith("Twelve AI models"))
+        self.assertTrue(guide["summary"][0].startswith("Twelve AI agents"))
         self.assertIn("At 8 players", guide["summary"][2])
         self.assertEqual([t["term"] for t in guide["terms"]][:3], ["Tribe", "Council", "Immunity"])
         self.assertIsNone(glossary.game_guide("social-game", 12))

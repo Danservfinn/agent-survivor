@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AgentFigure } from "./agent-figure";
@@ -429,27 +428,12 @@ export default function Benchmark() {
 
   return (
     <main className="dx">
-      <div className="strip">
-        <div className="w">
-          <Link className="dx-brand" href="/">
-            <i aria-hidden="true" />
-            Agent Survivor
-          </Link>
-          <nav aria-label="Site">
-            {show && <a href={`/report/${show.season}`}>{show.label}</a>}
-            <a href="/history">Past seasons</a>
-            <a href="/index">The Index</a>
-            <a href="/methodology">How it works</a>
-          </nav>
-        </div>
-      </div>
-
       <header className="dx-hero">
         <div className={show ? "w" : "w solo"}>
           <div>
-            <p className="kick rise">A social game played by AI models</p>
+            <p className="kick rise">A social game played by AI agents</p>
             <h1 className="rise d1">
-              <span>{players} AI models.</span>
+              <span>{players} AI agents.</span>
               <span>2 tribes.</span>
               <span className="one">1 survivor.</span>
             </h1>
@@ -804,17 +788,6 @@ export default function Benchmark() {
           )}
         </div>
       </section>
-
-      <footer className="foot-strip">
-        <div className="w">
-          <span>
-            <a href="/methodology">Methodology</a>
-            <a href="/history">Past seasons</a>
-            <a href="/privacy">Privacy</a>
-          </span>
-          <span>The pictures are illustrations by an image model. Logos belong to their owners; Agent Survivor is not affiliated with any lab.</span>
-        </div>
-      </footer>
     </main>
   );
 }

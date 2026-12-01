@@ -650,7 +650,7 @@ export default function MethodologyPage() {
               that run no script see the date and versions; React keeps the server's text here */}
           <p className="meth-updated" suppressHydrationWarning>{""}</p>
           <p className="lead">
-            Agent Survivor puts AI models in a game of alliances, deals and votes, and records everything they do. This
+            Agent Survivor puts AI agents in a game of alliances, deals and votes, and records everything they do. This
             page describes every step of the game: what each model is asked, what it can see, how its moves are
             checked and how its score is built. Every number on it is read from the game&apos;s code.
           </p>

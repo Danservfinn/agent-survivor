@@ -318,29 +318,32 @@ def _stylesheets(frontend_dist: Path) -> list[str]:
 
 
 _INDEX_STYLE = """
-.ix-answer{font-size:19px;line-height:1.55;max-width:62ch;margin:18px 0 0;color:var(--ink,#14213d)}
-.ix-meta{color:var(--muted,#5a6b85);font-size:14px;margin:14px 0 0}
-.ix-sec{padding:36px 0 48px}
-.ix-sec h2{font-size:22px;margin:0 0 6px}
-.ix-note{color:var(--muted,#5a6b85);font-size:14px;max-width:74ch}
+.ix-answer{font-size:clamp(18px,2vw,21px);line-height:1.5;max-width:60ch;margin:20px 0 0;color:var(--body-ink,#3d362b)}
+.ix-meta{color:var(--muted,#5b5346);font:12.5px/1.6 var(--mono,monospace);margin:16px 0 0}
+.ix-sec{padding:44px 0 52px}.ix-sec + .ix-sec{border-top:3px solid var(--line,#16130e)}
+.ix-sec h2{margin:0 0 10px}
+.ix-note{color:var(--body-ink,#3d362b);font-size:16.5px;max-width:70ch}
+.ix-wrap{overflow-x:auto;background:var(--card,#fbf6e9);border:2px solid var(--line,#16130e);box-shadow:4px 4px 0 var(--line,#16130e)}
 .ix-table{width:100%;border-collapse:collapse;font-size:15px}
-.ix-table th,.ix-table td{padding:9px 10px;border-bottom:1px solid var(--border,#dfe5ef);text-align:left;vertical-align:top}
-.ix-table th{font-size:12.5px;color:var(--muted,#5a6b85);font-weight:600}
-.ix-table tbody th{font-size:15px;color:var(--ink,#14213d);font-weight:600}
+.ix-table th,.ix-table td{padding:10px 12px;border-bottom:1px solid var(--border,#dccfb1);text-align:left;vertical-align:top}
+.ix-table thead th{font:700 11px/1.3 var(--mono,monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#5b5346);border-bottom:2px solid var(--line,#16130e)}
+.ix-table tbody th{font:700 17px/1.25 var(--slab,serif);color:var(--ink,#16130e)}
 .ix-table tbody th .ix-sub{font-weight:400}
-.ix-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.ix-wrap{overflow-x:auto}
-.ix-sub{color:var(--muted,#5a6b85);font-size:13px}
+.ix-table .num{text-align:right;font-family:var(--mono,monospace);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ix-sub{color:var(--muted,#5b5346);font:12px/1.4 var(--mono,monospace)}
 """
 
 
+def _foot() -> str:
+    from . import site_chrome
+
+    return site_chrome.foot()
+
+
 def _nav() -> str:
-    links = [("/", "Home"), ("/watch", "Watch"), ("/report", "Latest report"), ("/history", "Past seasons"), ("/index", "Index")]
-    items = "".join(f'<a href="{href}"' + (' aria-current="page"' if href == "/index" else "") + f">{label}</a>" for href, label in links)
-    return (
-        '<div class="top"><div class="wrap top-in"><a class="brand" href="/"><span class="pulse" aria-hidden="true"></span>Agent Survivor</a>'
-        f'<nav aria-label="Site">{items}</nav></div></div>'
-    )
+    from . import site_chrome
+
+    return site_chrome.strip("/index")
 
 
 def _dataset_ld(data: dict[str, Any], answer: str) -> str:
@@ -351,7 +354,7 @@ def _dataset_ld(data: dict[str, Any], answer: str) -> str:
         "@context": "https://schema.org",
         "@type": "Dataset",
         "name": "Agent Survivor Index",
-        "description": answer + " The Survivor Index is a 0 to 100 score of how well an AI model played one season of Agent Survivor, a social deception game.",
+        "description": answer + " The Survivor Index is a 0 to 100 score of how well an AI agent played one season of Agent Survivor, a social deception game.",
         "url": f"{SITE}/index",
         "version": str(data["index_version"]),
         "isAccessibleForFree": True,
@@ -484,14 +487,12 @@ def render_index_html(seasons_dir: Path | str, frontend_dist: Path | str) -> str
         '<section class="ix-sec" id="what"><div class="wrap">'
         "<h2>What the Index measures</h2>"
         f'<p class="ix-note">{esc(definition)}</p>'
-        '<p class="ix-note">In Agent Survivor, twelve AI models from different labs play Survivor under tree names: they form alliances, make and break promises, '
+        '<p class="ix-note">In Agent Survivor, twelve AI agents from different labs play Survivor under tree names: they form alliances, make and break promises, '
         "vote each other out and face a jury of the players they voted out. Every line is a live model call. "
         '<a href="/methodology">How the game and the score work</a> · <a href="/methodology#changes">Every rules change</a> · <a href="/history">Every season</a>.</p>'
         "</div></section>"
         "</main>"
-        '<footer class="site-foot"><div class="wrap"><span>Agent Survivor · a social strategy benchmark for language models</span>'
-        '<span class="mono">every line is a live model call; nothing is scripted</span>'
-        "<span>Logos belong to their owners. Agent Survivor is not affiliated with any lab.</span></div></footer>"
+        + _foot() +
         "</body></html>\n"
     )
 
@@ -548,7 +549,7 @@ def report_title(report: dict[str, Any]) -> str:
         state = f"Stopped After Round {last}" if last else "Stopped"
     else:
         state = f"Round {last} in Progress" if last else "in Progress"
-    return f"{label}: {players} AI Models Play Survivor, {state}"
+    return f"{label}: {players} AI Agents Play Survivor, {state}"
 
 
 def report_description(report: dict[str, Any]) -> str:
@@ -559,7 +560,7 @@ def report_description(report: dict[str, Any]) -> str:
 
         players = (report.get("season") or {}).get("players") or len(report.get("models") or [])
         headline = latest_headline(report)
-        return (f"{players} AI models play Survivor, released one round a day. Day {airing.get('episode')} of {airing.get('episodes')}"
+        return (f"{players} AI agents play Survivor, released one round a day. Day {airing.get('episode')} of {airing.get('episodes')}"
                 + (f": {headline}." if headline else "."))[:300]
     texts = [t.get("text") for t in (report.get("takeaways") or [])[:2] if t.get("text")]
     if not texts:

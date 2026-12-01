@@ -155,7 +155,7 @@ class SeoSeasonsTest(unittest.TestCase):
         made_up["finale"] = {"tally": {"a5": 2, "a10": 2}, "runoff": {"tied_ids": ["a5", "a10"]}}
         self.assertEqual(seo.report_title(made_up), "Agent Survivor, 30 Nov 2026: Mistral Large 4 Wins a Jury Runoff After a 2-2 Tie")
         playing = {"season": {"date": "2026-11-30 15:35", "players": 12, "last_round": 5, "winner": None}}
-        self.assertEqual(seo.report_title(playing), "Agent Survivor, 30 Nov 2026: 12 AI Models Play Survivor, Round 5 in Progress")
+        self.assertEqual(seo.report_title(playing), "Agent Survivor, 30 Nov 2026: 12 AI Agents Play Survivor, Round 5 in Progress")
 
     def test_report_page_carries_the_title_and_a_season_description(self) -> None:
         from backend.season_report import render_report_html
