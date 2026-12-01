@@ -439,6 +439,56 @@ def _write_cards(out_dir: Path, episode_no: int, *, cards: bool, notes: Path | N
         shutil.copy2(cover, share / f"day-{episode_no:02d}.png")
 
 
+def _later_words(full_report: dict[str, Any], through_round: int) -> list[str]:
+    """Sentences first written after `through_round` in the complete season: vote
+    reasons, parting words, talk lines, jury reasons and final pitches. Words that
+    also appear by that round (a repeated stock line) are left out."""
+    def clip(text: Any) -> str:
+        return json.dumps(str(text or "")[:80])[1:-1]
+
+    early = json.dumps([r for r in full_report.get("rounds") or [] if r["round"] <= through_round])
+    texts: list[str] = []
+    for rnd in full_report.get("rounds") or []:
+        if rnd["round"] <= through_round:
+            continue
+        texts.append(rnd.get("exit_words") or "")
+        texts += [v.get("reason") or "" for v in rnd.get("votes") or []]
+        texts += [line.get("text") or "" for talk in rnd.get("talks") or [] for line in talk.get("lines") or []]
+    finale = full_report.get("finale") or {}
+    texts += [j.get("reason") or "" for j in finale.get("jury") or []] + [pitch.get("text") or "" for pitch in finale.get("pitches") or []]
+    return sorted({clip(t) for t in texts if len(str(t)) > 40 and clip(t) not in early})
+
+
+def leak_scan(full_report: dict[str, Any], episode_dir: Path, through_round: int, *, label: str = "Agent Survivor", total: int = 0) -> list[str]:
+    """What a visitor could read of rounds not yet released in one episode's
+    pages: the report, the teaser, the link preview and the email. Empty when clean."""
+    from . import episode_mail, season_teaser
+    from .season_report import build_season_report
+
+    report = build_season_report(episode_dir, seasons_dir=Path(episode_dir).parent)
+    facts = {"season": Path(episode_dir).name, "label": label, "episode": (report.get("airing") or {}).get("episode") or 0, "episodes": total,
+             "complete": False, "next_at": None, "start_at": None, "tz": DEFAULT_TZ,
+             "cast": [{"agent_id": m["agent_id"], "name": m["model"], "model_id": m.get("model_id")} for m in report.get("models") or []]}
+    sample = {"id": 0, "email": "x@example.com", "access_token": "t" * 24, "unsub_token": "u" * 24, "status": "confirmed"}
+    mail = episode_mail.episode(report, sample) or {"subject": "", "html": "", "text": ""}
+    surfaces = {
+        "report": json.dumps(report),
+        "teaser": json.dumps(season_teaser.render(facts, report, site="https://agentsurvivor.com")),
+        "email": json.dumps(mail["subject"] + mail["html"] + mail["text"]),
+    }
+    problems = []
+    if report["season"].get("winner") or report.get("finale"):
+        problems.append("the report holds a winner or a finale")
+    winner = (full_report.get("season") or {}).get("winner")
+    for name, blob in surfaces.items():
+        hits = [text for text in _later_words(full_report, through_round) if text in blob]
+        if hits:
+            problems.append(f"{name} holds {len(hits)} sentence(s) from later rounds, e.g. {hits[0][:60]!r}")
+        if winner and name != "report" and (f"{winner} wins" in blob or f"{winner} won" in blob):
+            problems.append(f"{name} names the winner")
+    return problems
+
+
 # ------------------------------------------------------------------ planning
 
 def _cast(db: Path) -> list[dict[str, str]]:
@@ -501,11 +551,19 @@ def plan(season: str, *, start_date: str, at: str = DEFAULT_TIME, tz: str = DEFA
             "key": prior.get("token") or secrets.token_urlsafe(18),
             "cast": _cast(season_dir / "season.db"), "planned_at": _now().isoformat(timespec="seconds"),
         })
+        from .season_report import build_season_report
+
+        full_report = build_season_report(season_dir)
         earlier = None
         for episode in episodes[:-1]:
             out = vault / "episodes" / f"ep-{episode['episode']:02d}" / season
             build_episode(season_dir, out, episode, total=len(episodes), label=label, full_sha=full_sha, cards=cards,
                           earlier=earlier, notes=vault / "notes" / f"ep-{episode['episode']:02d}")
+            leaks = leak_scan(full_report, out, episode["round"], label=label, total=len(episodes))
+            if leaks:
+                # nothing has moved yet: the season stays where it was
+                _save({**rec, "status": "failed", "failure": leaks})
+                raise AiringError(f"episode {episode['episode']} would show later rounds: " + "; ".join(leaks))
             earlier = out
         (vault / "full").mkdir()
         os.rename(season_dir, vault / "full" / season)

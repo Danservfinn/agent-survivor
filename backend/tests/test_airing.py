@@ -183,6 +183,22 @@ class ReleaseTest(AiringCase):
         self.assertEqual((facts["episode"], facts["through_round"], facts["episodes"]), (0, 0, len(self.episodes)))
         self.assertTrue(airing.gated(self.sid))
 
+    def test_planning_stops_when_a_page_would_show_a_later_round(self) -> None:
+        full = build_season_report(self.season_dir)
+        self.assertTrue(airing._later_words(full, self.episodes[0]["round"]) or len(self.episodes) < 3)
+        # a cut that kept everything would be caught by the scan of its pages
+        out = Path(self.tmp.name) / "leaky" / self.sid
+        out.mkdir(parents=True)
+        import shutil
+
+        shutil.copy2(self.season_dir / "season.db", out / "season.db")
+        self.assertTrue(airing.leak_scan(full, out, self.episodes[0]["round"], total=len(self.episodes)))
+        with patch.object(airing, "leak_scan", return_value=["the teaser names the winner"]):
+            with self.assertRaises(airing.AiringError):
+                self.plan()
+        self.assertTrue((self.season_dir / "season.db").exists())  # nothing moved
+        self.assertIsNone(airing.active())
+
     def test_an_unfinished_season_is_not_planned(self) -> None:
         (self.season_dir / "scorecard.json").write_text(json.dumps({"finished": False}))
         with self.assertRaises(airing.AiringError):
