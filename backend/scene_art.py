@@ -188,9 +188,9 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
         rest = [a for a in everyone if a != champ]
         out.append({
             "id": "roster",
-            "title": "The cast",
-            "depicts": f"The whole cast on the beach at golden hour, the host presenting them, and the winner, {_short(report, champ)}, out in front.",
-            "caption": f"The cast of Season {report.get('season_number') or 1}: {len(everyone)} models and the host. "
+            "title": "The roster",
+            "depicts": f"The whole roster on the beach at golden hour, the host presenting them, and the winner, {_short(report, champ)}, out in front.",
+            "caption": f"The roster of Season {report.get('season_number') or 1}: {len(everyone)} models and the host. "
                        f"Front and centre, the winner: {_name(report, champ)}.",
             "colours": _key(report, everyone),
             "agents": [champ] + rest,

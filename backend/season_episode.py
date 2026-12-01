@@ -383,7 +383,7 @@ def _cast_key(page: _Page) -> str:
         mark = {"out today": '<u class="today">out today</u>', "immune": '<u class="imm">immune</u>', "out": "<u>out</u>"}.get(row["state"], "")
         alias = f"<span>plays as {esc(row['alias'])} · {esc(row['lab'])}</span>" if row.get("alias") else f"<span>{esc(row['lab'])}</span>"
         rows.append(f'<li class="{"out" if row["state"] in ("out", "out today") else "in"}">{page.dot(row["agent_id"])}<div><b>{esc(row["name"])}</b>{alias}</div>{mark}</li>')
-    return f'<div class="box"><h2>The cast</h2><ul class="castkey">{"".join(rows)}</ul></div>'
+    return f'<div class="box"><h2>The roster</h2><ul class="castkey">{"".join(rows)}</ul></div>'
 
 
 def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, notice: str | None) -> str:
