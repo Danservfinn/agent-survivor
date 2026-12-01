@@ -114,6 +114,16 @@ class CutTest(AiringCase):
             airing.cut_database(self.season_dir / "season.db", Path(self.tmp.name) / "x.db", 1)
         self.assertFalse((Path(self.tmp.name) / "x.db").exists() and airing.check_cut(Path(self.tmp.name) / "x.db", 1) == [])
 
+    def test_the_viewer_position_never_survives_a_cut(self) -> None:
+        # ViewerState has a round column; a position at or before the cut must go too
+        with closing(sqlite3.connect(self.season_dir / "season.db")) as conn:
+            conn.execute("DELETE FROM ViewerState")
+            conn.execute("INSERT INTO ViewerState (season_id, round, phase) VALUES (1, 1, 'tribal')")
+            conn.commit()
+        out = Path(self.tmp.name) / "viewer.db"
+        airing.cut_database(self.season_dir / "season.db", out, 1)
+        self.assertEqual(airing.check_cut(out, 1), [])
+
     def test_the_original_is_not_changed_by_a_cut(self) -> None:
         with closing(sqlite3.connect(self.season_dir / "season.db")) as conn:
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")

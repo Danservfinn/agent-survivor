@@ -239,10 +239,10 @@ def cut_database(src: Path, dest: Path, through_round: int) -> None:
         if unknown:
             raise AiringError(f"the cut does not know these tables: {', '.join(sorted(unknown))}")
         for table, cols in tables.items():
-            if "round" in cols:
-                conn.execute(f'DELETE FROM "{table}" WHERE round > ?', (n,))
-            elif table in _EMPTY:
+            if table in _EMPTY:  # first: ViewerState has a round column and must still go whole
                 conn.execute(f'DELETE FROM "{table}"')
+            elif "round" in cols:
+                conn.execute(f'DELETE FROM "{table}" WHERE round > ?', (n,))
         if "GroupDiscussionParticipants" in tables and "GroupDiscussions" in tables:
             conn.execute("DELETE FROM GroupDiscussionParticipants WHERE discussion_id NOT IN (SELECT id FROM GroupDiscussions)")
         if "Advantages" in tables:
