@@ -200,7 +200,8 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                       f"A group portrait of the whole cast on a white-sand beach at golden hour, palm trees and the sea behind, tiki torches "
                       f"in the sand. Front and centre, one step ahead of everyone and slightly larger in the frame, stands the winner, "
                       f"{_agent(report, champ)}, chin raised, the clear focus of the picture. Behind him in two loose rows stand the other "
-                      f"{len(rest)} agents: {'; '.join(_agent(report, a) for a in rest)}. At one side stands {HOST}, one arm out, presenting "
+                      f"{len(rest)} agents: {'; '.join(_agent(report, a) for a in rest)}. Count them: exactly {len(rest) + 1} agents in "
+                      f"black suits are in the picture, every one fully visible, each with a different tie colour. At one side stands {HOST}, one arm out, presenting "
                       f"the cast with a long bamboo torch in his other hand.",
         })
 
@@ -322,12 +323,13 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
             "colours": _key(report, [win] + others + jurors),
             "agents": [a for a in [win] + others + jurors if a],
             "logo_agents": [a for a in [win] + others if a],
-            "prompt": f"Every agent, every juror included, in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black sunglasses and an earpiece; only the tie colours differ. Final tribal council by torchlight. Behind the voting urn stands {HOST}, presiding. {len(tally)} finalist agents, in black suits and black sunglasses like every agent, stand side by side, {_agent(report, win)} in the middle"
+            "prompt": f"Every agent, every juror included, in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black sunglasses and an earpiece; only the tie colours differ, and a tie colour appears only on the tie, the badge and the pocket square: every agent's hair is its natural brown, never dyed. Final tribal council by torchlight. Behind the voting urn stands {HOST}, presiding. {len(tally)} finalist agents, in black suits and black sunglasses like every agent, stand side by side, {_agent(report, win)} in the middle"
                       + "".join(f", {_agent(report, a)}" for a in others)
-                      + f". A line of {votes} jury agents files past a single wooden voting urn in front of them, each dropping in one folded "
+                      + f". All {votes + 1 + len(others)} agents wear solid black sunglasses; not one shows his eyes. A line of exactly {votes} jury agents, every one fully visible and each with a different tie colour, files past a single wooden voting urn in front of them, each dropping in one folded "
                       f"parchment, while the agent in the middle raises its chin. The finalists stand apart on the left, hands empty: they never "
                       f"hold or cast a ballot. Only the jurors, in a separate line on the right, carry ballots."
-                      + (f" The jurors' ties, in order, are {', '.join(_color(report, a) for a in jurors)}; no juror wears any other colour." if jurors else ""),
+                      + (f" The jurors, in order: {'; '.join(_agent(report, a) for a in jurors)}. No juror wears any other tie colour, "
+                         f"and every juror has the same short natural brown hair as the finalists." if jurors else ""),
         })
     return out
 
@@ -394,7 +396,7 @@ LOGO_TEXT = {
 
 def _references(report: dict[str, Any], ids: list[str | None]) -> tuple[list[bytes], str]:
     """Logo images for the labs in a scene, and the sentence that tells the model which is which."""
-    images, notes, seen = [], [], set()
+    images, notes, plain, seen = [], [], [], set()
     for aid in ids:
         prefix = _prefix(report, aid)
         if not aid or prefix in seen:
@@ -406,8 +408,14 @@ def _references(report: dict[str, Any], ids: list[str | None]) -> tuple[list[byt
             notes.append(f"reference image {len(images)} is the logo for the agent in the {_color(report, aid)} tie")
         elif prefix in LOGO_TEXT:
             notes.append(f"the agent in the {_color(report, aid)} tie wears {LOGO_TEXT[prefix]}")
+        else:
+            # no logo on file: say so, or the logo rule makes the image model invent one (Beam 1.0's first portrait, 2026-12-01)
+            plain.append(f"the agent in the {_color(report, aid)} tie has no logo: its lapel badge is a plain round enamel badge in its tie "
+                         "colour and its pocket square is plain, with no logo, symbol, letter or pattern on either")
     text = ("Lab logos: " + "; ".join(notes) + ". Every agent named above wears its own lab's logo on its lapel badge and pocket "
             "square, large and clear, copied exactly. An agent whose lab has no logo given wears a plain badge in its tie colour.") if notes else ""
+    if plain:
+        text = (text + " " if text else "") + "No logo: " + "; ".join(plain) + ". Do not invent a logo for it."
     return images, text
 
 
@@ -535,7 +543,7 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
                     + (f"; {same} players all picked {crowd_n}" if same > 1 else "") + "." + _vote_line(report, rnd),
             depicts=f"{_short(report, winner)} opens its hand to show the single pebble it played, as the host lifts the immunity necklace toward it; {_short(report, left)} looks on.",
             agents=[winner, left], logo_agents=[winner, left],
-            prompt=f"Agents each hold a closed fist over a row of carved wooden bowls on a driftwood table, hiding their pebbles. "
+            prompt=SUITS + f"Agents each hold a closed fist over a row of carved wooden bowls on a driftwood table, hiding their pebbles. "
                    f"{_agent(report, winner).capitalize()} alone opens his hand to show a single pebble, while {HOST} lifts a carved "
                    f"immunity necklace toward him. {_agent(report, left).capitalize()} looks on.")
     elif kind == "solo_battlefields":
@@ -556,8 +564,17 @@ def round_scene(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, An
             caption=f"Round {rn}." + (f" {_name(report, imm)} won immunity{' on a draw' if _by_draw(ch) else ''}." if imm else "") + _vote_line(report, rnd),
             depicts=f"Tribal council by torchlight" + (f", as {_short(report, left)} leaves the circle." if left else "."),
             agents=[a for a in (imm, left) if a], logo_agents=[a for a in (imm, left) if a],
-            prompt=f"Tribal council by torchlight, agents on log benches, {HOST} presiding. "
-                   + (f"{_agent(report, left).capitalize()} stands to leave the circle, torch in hand." if left else ""))
+            # the head count is stated: without it the image model fills the benches (10 agents at a council of 6, 2026-12-01)
+            prompt=SUITS + f"Tribal council by torchlight, agents on log benches, {HOST} presiding. "
+                   + (f"Exactly {len(voters) + (1 if left else 0)} agents are at this council and no one else, every one fully visible. "
+                      if voters else "")
+                   + (f"{_agent(report, left).capitalize()} stands to leave the circle, torch in hand. " if left else "")
+                   + (f"{_agent(report, imm).capitalize()} sits on a bench with a carved immunity necklace over his tie. "
+                      if imm and imm != left else "")
+                   # the bystanders get the ties of the players who were there, or the model hands out colours of players long gone
+                   + (f"The other agents on the benches wear plain badges and these tie colours, one each: "
+                      f"{', '.join(_color(report, a) for a in voters if a != imm)}."
+                      if any(a != imm for a in voters) else ""))
     scene["colours"] = _key(report, scene["agents"])
     return scene
 
@@ -567,6 +584,7 @@ SUITS = (
     "Every agent in this picture wears the same full black suit (black jacket and black trousers, white shirt), solid black "
     "sunglasses and an earpiece, jacket closed. A lab logo appears only on the agents named below as wearing it, never on anyone else. "
     "Any agent not described below wears a plain badge in his tie colour with no logo. "
+    "A tie colour appears only on the tie, the badge and the pocket square: every agent's hair is its natural brown, never dyed. "
 )
 CAMP_MAX = 4  # more faces than this and the image model stops keeping them apart
 

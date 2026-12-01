@@ -169,3 +169,25 @@ class CaptionFactsTest(unittest.TestCase):
         self.assertEqual(episode_text.finale_headline(base), "Model A wins the season on a 2-2-1 jury vote")
         base["finale"]["runoff"] = {"ballots": {"j": "a"}}
         self.assertEqual(episode_text.finale_headline(base), "Model A wins the season in a jury runoff after a 2-2-1 split")
+
+
+class NoLogoTest(unittest.TestCase):
+    def test_a_lab_with_no_logo_on_file_gets_a_plain_badge_and_no_invented_logo(self) -> None:
+        report = {"models": [{"agent_id": "a", "model": "Beam 1.0", "model_id": "nologolab/beam-1.0", "alias": "Cedar"}]}
+        images, text = scene_art._references(report, ["a"])
+        self.assertEqual(images, [])
+        self.assertIn("has no logo", text)
+        self.assertIn("Do not invent a logo", text)
+
+
+class CouncilHeadCountTest(unittest.TestCase):
+    def test_a_council_picture_states_how_many_agents_are_there(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            season = copy_season(Path(tmp))
+            report = build_season_report(season)
+            facts = season_insights.this_season(season, report)
+        councils = [s for s in (scene_art.round_scene(report, facts, r) for r in report["rounds"] if r.get("votes"))
+                    if s and "agents on log benches" in s["prompt"]]
+        self.assertTrue(councils)
+        for scene in councils:
+            self.assertRegex(scene["prompt"], r"Exactly \d+ agents are at this council and no one else")
