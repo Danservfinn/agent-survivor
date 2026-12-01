@@ -618,6 +618,14 @@ def tick(now: datetime | None = None, *, seasons_dir: Path | None = None, purge:
     return {"season": rec["season"], "episode": due}
 
 
+def note_mailed(season: str, episode: int) -> None:
+    """Record that the email for an episode has gone to everyone, so later passes skip it."""
+    with _lock(season):
+        rec = record(season)
+        if rec:
+            _save({**rec, "mailed": int(episode)})
+
+
 def hold(season: str) -> dict[str, Any]:
     with _lock(season):
         rec = record(season)
