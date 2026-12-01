@@ -1333,8 +1333,10 @@ def _teaser_page(season_id: str, season_dir: Path | None, request: Request | Non
         cards = {int(f.stem[4:]) for f in (season_dir / "share").glob("day-*.png") if f.stem[4:].isdigit()}
     facts = airing.public_facts(rec)
     notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
+    welcome = request is not None and request.query_params.get("welcome") in ("1", "2")
     html = season_teaser.render(
         facts, report, site=_site(), day=day, card_days=cards, notice=notice,
+        joined=(welcome or _reader(request) is not None) and not notice, mail=_mail_on(),
         share_version=f"?v=e{facts['episode']}" if facts.get("episode") else "",
     )
     headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_teaser.TEASER_CSP,
@@ -1401,10 +1403,20 @@ def _sign_in(request: Request | None, token: str | None, to: str) -> Response | 
     return response
 
 
+def _mail_on() -> bool:
+    """Can a confirmation email go out? While it cannot, nothing tells a reader to look for one."""
+    from . import mailer
+
+    try:
+        return mailer.enabled()
+    except Exception:  # noqa: BLE001 - an unreadable mail file means no mail
+        return False
+
+
 def _set_access_cookie(response: Response, subscriber: dict) -> None:
     from . import subscribers
 
-    value, lasts = subscribers.cookie_for(subscriber)
+    value, lasts = subscribers.cookie_for(subscriber, can_confirm=_mail_on())
     response.set_cookie(subscribers.COOKIE, value, max_age=lasts, httponly=True, secure=True, samesite="lax", path="/")
 
 
@@ -1846,7 +1858,7 @@ async def api_subscribe(request: Request) -> Response:
             response: Response = JSONResponse(status_code=status, content={"ok": code is None, **({"error": _TEASER_NOTICES.get(code, "not allowed")} if code else {})},
                                               headers={"Cache-Control": "no-store"})
         else:
-            where = f"{back}?e={code}" if code else f"{back}?welcome=1"
+            where = f"{back}?e={code}" if code else f"{back}?welcome={1 if _mail_on() else 2}"
             response = Response(status_code=303, headers={"Location": where, "Cache-Control": "no-store"})
         if subscriber is not None:
             _set_access_cookie(response, subscriber)

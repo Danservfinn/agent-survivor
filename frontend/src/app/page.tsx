@@ -445,7 +445,7 @@ export default function Benchmark() {
             {show && !show.complete ? (
               <div className="join rise d3" id="join">
                 {reader ? (
-                  <p className="ok">You&apos;re in. Each new round reaches your inbox the moment it airs, and the full report is open on this device.</p>
+                  <p className="ok">You&apos;re in. The full report is open on this device, and each new round is added the moment it airs.</p>
                 ) : (
                   <>
                     <h2>Follow {show.label}.</h2>

@@ -841,6 +841,8 @@ function hero() {
     S.mode !== "live" ? h("div", { class: "banner" }, h("strong", { text: "Test run. " }), "No model was called in this season. Players followed scripted fallback moves, so nothing on this page is a benchmark result.") : null,
     AIR ? h("div", { class: "banner" }, h("strong", { text: "Day " + AIR.episode + " of " + AIR.episodes + ". " }), "This season is released one round a day, and this page covers the rounds released so far." + airingNext() + " The Survivor Index and the pacts are published with the finale.") : null,
     /[?&]welcome=1\b/.test(location.search) ? h("div", { class: "banner" }, h("strong", { text: "You are in. " }), "Check your inbox for a message from Agent Survivor and confirm your email: that keeps this access past the first 24 hours and sends you each new round.") : null,
+    // welcome=2: signed up while no email can be sent (backend/api.py _mail_on); the access lasts, and no email is promised
+    /[?&]welcome=2\b/.test(location.search) ? h("div", { class: "banner" }, h("strong", { text: "You are in. " }), "The full report is open on this device, and each new round is added here as it is released.") : null,
     !AIR && S.mode === "live" && !S.finished ? h("div", { class: "banner" }, h("strong", { text: STOPPED ? "Stopped season. " : "Unfinished season. " }), (STOPPED ? "This season stopped after round " + LAST_PLAYED + " because " + stopReason() + ". It has no winner. " : "This season has no final result yet. ") + "The figures cover only the rounds that were played, and players still in the game share their place.") : null,
     // an operator's ruling on the season, shown where nobody can miss it (backend/fire_replay.py)
     (D.rulings || []).map(function (r) {

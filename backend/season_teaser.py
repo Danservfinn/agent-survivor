@@ -119,7 +119,8 @@ def _form(season: str, next_path: str, button: str) -> str:
 
 
 def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, day: int | None = None,
-           card_days: set[int] | None = None, notice: str | None = None, share_version: str = "") -> str:
+           card_days: set[int] | None = None, notice: str | None = None, share_version: str = "",
+           joined: bool = False, mail: bool = True) -> str:
     """The teaser for a season. `report` is the public folder's report (None before
     the first release); `day` fixes the page on one released day (its own link preview)."""
     season = str(facts.get("season") or "")
@@ -175,7 +176,13 @@ def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, d
     ]
     if notice:
         body.append(f'<p class="notice" role="alert">{esc(notice)}</p>')
-    if not facts.get("complete"):
+    if joined and not facts.get("complete"):
+        first = when_text(facts.get("start_at"), facts.get("tz") or "America/New_York")
+        when = (f"Each round opens here as it is released, starting {first}." if first and not released
+                else "Each round opens here as it is released.")
+        inbox = " Check your inbox to confirm your email; that keeps this access and sends you each new round." if mail else ""
+        body.append(f'<section class="card join"><h2>You are in.</h2><p>{esc(when)} The full report is open on this device.{esc(inbox)}</p></section>')
+    elif not facts.get("complete"):
         # the call to action is "Follow <season>", never a show (Danny, 2026-12-01: "the call to action should be 'follow season 1'")
         body.append(f'<section class="card join"><h2>Follow {esc(label)}</h2>'
                     "<p>One round a day. You get each result the moment it airs, and the full report: every talk, every vote's reason and what each model said in private.</p>"

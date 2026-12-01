@@ -97,6 +97,8 @@ class SubscribersTest(StoreCase):
         self.assertIsNone(subscribers.read_cookie(".".join(later), now=1001.0))
         for junk in (None, "", "v1.1.2", "v2.1.99999999999.x", "a" * 500):
             self.assertIsNone(subscribers.read_cookie(junk))
+        # while no confirmation email can be sent, nobody could confirm: the access lasts as if confirmed
+        self.assertEqual(subscribers.cookie_for(sub, can_confirm=False)[1], 400 * 24 * 3600)
         subscribers.confirm(sub["id"])
         self.assertEqual(subscribers.cookie_for(subscribers.get(sub["id"]))[1], 400 * 24 * 3600)
 
@@ -370,8 +372,34 @@ class GateTest(GateCase):
 
 
 class SignUpTest(GateCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.mail_on()  # the sign-up as it works once mail is on; the mail-off case turns it off itself
+
     def post(self, fields: dict[str, str], **kwargs):
         return asyncio.run(api.api_subscribe(form(fields, **kwargs)))
+
+    def test_with_mail_off_a_sign_up_keeps_its_access_and_is_promised_no_email(self) -> None:
+        self.mail_env.write_text("MAIL_ON=0\n")
+        answer = self.post({"email": "early@example.com", "next": f"/report/{self.sid}", "website": ""})
+        self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"/report/{self.sid}?welcome=2"))
+        self.assertIn(f"Max-Age={400 * 24 * 3600}", answer.headers["set-cookie"])
+        cookie = answer.headers["set-cookie"].split(";")[0].split("=", 1)[1]
+        # before the first release: the season page greets the reader and does not ask again
+        html = api.season_report_page(self.sid, request=request(query="welcome=2", cookie=cookie)).body.decode()
+        self.assertIn("<h2>You are in.</h2>", html)
+        self.assertIn("starting Wednesday 2 December at 12:00 ET", html)
+        self.assertNotIn('name="email"', html)
+        self.assertNotIn("inbox", html)
+        # a visitor who has not signed up still gets the form
+        self.assertIn('name="email"', api.season_report_page(self.sid, request=request()).body.decode())
+
+    def test_with_mail_on_the_page_says_to_confirm(self) -> None:
+        answer = self.post({"email": "later@example.com", "next": f"/report/{self.sid}", "website": ""})
+        cookie = answer.headers["set-cookie"].split(";")[0].split("=", 1)[1]
+        html = api.season_report_page(self.sid, request=request(query="welcome=1", cookie=cookie)).body.decode()
+        self.assertIn("<h2>You are in.</h2>", html)
+        self.assertIn("Check your inbox to confirm your email", html)
 
     def test_an_email_opens_the_report_at_once(self) -> None:
         airing.release(self.sid, 1, purge=False)

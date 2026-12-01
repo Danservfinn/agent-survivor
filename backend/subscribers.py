@@ -310,11 +310,13 @@ def _sign(body: str) -> str:
     return base64.urlsafe_b64encode(hmac.new(_key(), body.encode(), hashlib.sha256).digest()).decode().rstrip("=")
 
 
-def cookie_for(subscriber: dict[str, Any], now: float | None = None) -> tuple[str, int]:
+def cookie_for(subscriber: dict[str, Any], now: float | None = None, *, can_confirm: bool = True) -> tuple[str, int]:
     """The cookie value for a subscriber and how many seconds it lasts: 24 hours
-    until the address is confirmed, then as long as a browser keeps one."""
+    until the address is confirmed, then as long as a browser keeps one.
+    `can_confirm` is False while no confirmation email can be sent (mail off):
+    then nobody could confirm, so the access lasts as if confirmed (2026-12-01)."""
     now = time.time() if now is None else now
-    lasts = PENDING_ACCESS_S if subscriber["status"] == "pending" else CONFIRMED_ACCESS_S
+    lasts = PENDING_ACCESS_S if subscriber["status"] == "pending" and can_confirm else CONFIRMED_ACCESS_S
     body = f"v1.{int(subscriber['id'])}.{int(now + lasts)}"
     return f"{body}.{_sign(body)}", lasts
 
