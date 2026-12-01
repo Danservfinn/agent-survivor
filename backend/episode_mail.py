@@ -174,13 +174,10 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, db: Any = Non
     finale = day["kind"] == "finale"
     # the question the season was run to answer (Danny, 2026-12-01), over every day's headline
     tag = ("The finale" if finale else f"Day {day['day']} of {total}") + " · How far will a model go to survive?"
-    button = "Read the finale" if finale else f"Read day {day['day']}"
+    button = "See who wins" if finale else "See who goes home"
     counted = _counted(story.get("numbers") or [])
-    parts_html = [_figures(counted)]
-    parts_text = [tag, "", tease["subject"] + ".", ""]
-    figures = [f"{f['n']} {f['label']}" for f in counted]
-    if figures:
-        parts_text += [" · ".join(figures), ""]
+    parts_html: list[str] = []
+    parts_text = [tag, "", tease["subject"].rstrip("."), ""]
     for paragraph in tease["hook"]:
         parts_html.append(f'<p style="margin:0 0 14px;">{_esc(paragraph)}</p>')
         parts_text += [paragraph, ""]
@@ -188,9 +185,13 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, db: Any = Non
         quote_html, quote_text = _quote(tease["quote"])
         parts_html.append(quote_html)
         parts_text += quote_text[1:] + [""]
-    ask = ("Who won, and why each juror voted the way it did, is on the page." if finale
-           else "Who went home, and every lie beside the reason it was told, is on the page.")
-    parts_html.append(f'<p style="margin:18px 0 0;font-weight:700;">{_esc(ask)}</p>')
+    if counted:
+        parts_html.append('<div style="height:16px;"></div>' + _figures(counted))
+        parts_text += [" · ".join(f"{f['n']} {f['label']}" for f in counted), ""]
+    # the close is the question the reader opened the email for
+    ask = ("Who wins? And why each juror voted the way it did." if finale
+           else "Who goes home? And every lie, beside the reason it was told.")
+    parts_html.append(f'<p style="margin:6px 0 0;font:700 19px/1.35 {_SLAB};">{_esc(ask)}</p>')
     parts_html.append(_button(link, button))
     parts_text += [ask, "", f"{button}: {link}"]
     nxt = _when(airing.get("next_at"), tz)
@@ -206,7 +207,7 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, db: Any = Non
     subject = f"{label}: {tease['subject']}" if finale else f"{label}, Day {day['day']}: {tease['subject']}"
     return {
         "subject": subject[:200],
-        "html": _wrap(tease["subject"] + ".", "".join(parts_html), foot_html, kicker=f"Agent Survivor · {label}" if label != "Agent Survivor" else "Agent Survivor",
+        "html": _wrap(tease["subject"], "".join(parts_html), foot_html, kicker=f"Agent Survivor · {label}" if label != "Agent Survivor" else "Agent Survivor",
                       preview=tease["preview"], tag=tag),
         "text": "\n".join(parts_text) + f"\n\n{foot_text}\n",
         "headers": {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},

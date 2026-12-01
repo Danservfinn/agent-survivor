@@ -141,6 +141,13 @@ class WrittenTest(TeaserCase):
         self.assertEqual(day_teaser.check(entry, renamed, story), [])
         self.assertIn("figures", " ".join(day_teaser.check({**entry, "hook": ["It made 9731 promises."]}, renamed, story)))
 
+    def test_a_figure_from_the_days_hidden_moves_counts_as_the_record(self) -> None:
+        story = self.story(1)
+        moves = [item["text"] for c in story["chapters"] for b in c["blocks"] if b.get("type") == "moves" for item in b.get("items") or []]
+        found = {int(n) for text in moves for n in re.findall(r"\d+", text)}
+        allowed = day_teaser._figures(self.report, story, day_teaser.rule(self.report, story))
+        self.assertTrue(found <= allowed)
+
     def test_a_quotation_must_be_the_speakers_own_words_that_day(self) -> None:
         story = self.story(1)
         gone = self.left(1)
@@ -173,10 +180,10 @@ class MailTest(TeaserCase):
         self.assertEqual(mail["subject"], "Season 1, Day 1: One council and a long night")
         self.assertIn("It starts here.", mail["html"])  # the line a mail program shows beside the subject
         self.assertIn("<h1", mail["html"])
-        self.assertIn("One council and a long night.", mail["html"])
+        self.assertIn("One council and a long night</h1>", mail["html"])
         self.assertIn("The hook paragraph.", mail["html"])
         self.assertIn("The hook paragraph.", mail["text"])
-        self.assertIn("Read day 1", mail["html"])
+        self.assertIn("See who goes home", mail["html"])
         self.assertEqual(mail["teaser"]["source"], "written")
         gone = self.left(1)
         self.assertNotIn(gone["model"], mail["subject"] + mail["html"] + mail["text"])

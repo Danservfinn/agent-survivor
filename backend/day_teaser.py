@@ -234,6 +234,8 @@ def _figures(report: dict[str, Any], story: dict[str, Any], built: dict[str, Any
     texts = [built["subject"], built["preview"], *built["hook"], str(story.get("standfirst") or ""), str(story.get("headline") or "")]
     for chapter in story.get("chapters") or []:
         texts += [str(b.get("text")) for b in chapter.get("blocks") or [] if b.get("type") == "p"]
+        # the moves nobody announces ("won the vote peek at auction for 3 tokens") are the day's record too
+        texts += [str(item.get("text")) for b in chapter.get("blocks") or [] if b.get("type") == "moves" for item in b.get("items") or []]
     found = {int(n) for text in texts for n in re.findall(r"\d+", text)}
     found |= {int(f["n"]) for f in story.get("numbers") or []} | {int(r["n"]) for r in (story.get("count") or {}).get("rows") or []}
     models = report.get("models") or []

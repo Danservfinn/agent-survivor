@@ -489,7 +489,8 @@ class EpisodeMailTest(GateCase):
         for part in (mail["subject"], mail["text"], mail["html"]):  # the result is on the page, not in the inbox
             self.assertNotIn(gone["model"], part)
             self.assertNotIn(self.full["rounds"][0].get("tally_text") or "no tally text", part)
-        self.assertIn("Who went home", mail["text"])
+        self.assertIn("Who goes home?", mail["text"])
+        self.assertIn("See who goes home", mail["text"])
         # the button opens that day's page and signs the reader in
         self.assertIn(f"{SITE}/report/{self.sid}/day/1?s={sub['access_token']}", mail["text"])
         self.assertIn(f'href="{SITE}/report/{self.sid}/day/1?s={sub["access_token"]}"', mail["html"])
