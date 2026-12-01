@@ -164,7 +164,15 @@ def _season(folder: Path) -> Path:
     CREATE TABLE Turns (id INTEGER PRIMARY KEY, round INTEGER, turn_index INTEGER, phase TEXT, phase_step TEXT, created_at TEXT);
     CREATE TABLE RoundThoughts (id INTEGER PRIMARY KEY, round INTEGER, agent_id TEXT, step TEXT, text TEXT, created_at TEXT);
     CREATE TABLE Strategies (id INTEGER PRIMARY KEY, round INTEGER, agent_id TEXT, text TEXT, created_at TEXT);
+    CREATE TABLE TribeRounds (id INTEGER PRIMARY KEY, round INTEGER, agent_id TEXT, tribe TEXT);
+    CREATE TABLE MovePredictions (id INTEGER PRIMARY KEY, round INTEGER, agent_id TEXT, label TEXT);
+    CREATE TABLE ViewerState (season_id INTEGER, round INTEGER, phase TEXT, replay_index INTEGER, is_playing INTEGER, updated_at TEXT);
     """)
+    # tribe rows: round 9's were written before round 9 began; round 10's after the fire
+    c.executemany("INSERT INTO TribeRounds VALUES (?,?,?,?)", [
+        (1, 9, "a1", "merged"), (2, 9, "a2", "merged"), (3, 9, "a3", "merged"), (4, 10, "a1", "merged"), (5, 10, "a2", "merged")])
+    c.execute("INSERT INTO MovePredictions VALUES (1, 8, 'a1', 'vote')")
+    c.execute("INSERT INTO ViewerState VALUES (1, 10, 'finale', 4, 1, '2026-12-01T03:45:19Z')")
     c.executemany("INSERT INTO Agents VALUES (?,?,?,?,?,?,?)", [
         ("a1", "Ash", "MiMo", "active", None, 0, "AFTER the fire: I am in the final three"),
         ("a2", "Laurel", "Grok", "active", None, 0, "AFTER: won the fire"),
@@ -196,7 +204,7 @@ def _season(folder: Path) -> Path:
         {"role": "user", "content": f"Scene...\\n\\nYour private notebook: {notebook}\\n\\nGame record visible to you:\\n[]"}]}
     records = [prompt("Laurel", "Laurel before the fire"), prompt("Spruce", "before the fire"),
                {**prompt("Ash", "Ash before the fire"), "step": "fire_choice"},
-               prompt("Ash", "AFTER the fire: I am in the final three")]
+               prompt("Ash", "AFTER the fire: I am in the final three"), {**prompt("Laurel", "Laurel before the fire"), "step": "memory_update"}]
     with gzip.open(folder / "prompts.jsonl.gz", "wt") as fh:
         for record in records:
             fh.write(json.dumps(record).replace("\\\\n", "\\n") + "\n")
@@ -214,7 +222,7 @@ class FireReplayTest(unittest.TestCase):
     def test_replay_voids_everything_after_the_choice_and_restores_the_game(self) -> None:
         result = fire_replay.replay(self.season, by="danny", reason="the fire must surface a winner")
         self.assertEqual(result["back_in"], ["a3"])
-        self.assertEqual(result["voided"], {"StoryEvents": 3, "Turns": 2, "RoundThoughts": 1, "Strategies": 1})
+        self.assertEqual(result["voided"], {"StoryEvents": 3, "Turns": 2, "RoundThoughts": 1, "Strategies": 1, "TribeRounds": 2})
         c = sqlite3.connect(self.season / "season.db")
         self.assertEqual([r[0] for r in c.execute("SELECT kind FROM StoryEvents ORDER BY id")], ["challenge_result", "fire_choice"])
         self.assertEqual(c.execute("SELECT status, elimination_round FROM Agents WHERE agent_id='a3'").fetchone(), ("active", None))
@@ -231,6 +239,11 @@ class FireReplayTest(unittest.TestCase):
         self.assertIn(("GameState", "before_replay"), audit)
         self.assertEqual(sum(1 for t, _ in audit if t == "Agents"), 3)
         self.assertEqual(fire.replay_number(c, 9), 1)
+        # no row of a later round is left, and the viewer is back at the fire's round
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM TribeRounds WHERE round > 9").fetchone()[0], 0)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM TribeRounds").fetchone()[0], 3)
+        self.assertEqual(c.execute("SELECT round, phase, replay_index, is_playing FROM ViewerState").fetchone(), (9, "round", 0, 0))
+        self.assertIn(("ViewerState", "before_replay"), audit)
         rulings = fire_replay.rulings(self.season)
         self.assertEqual(rulings[0]["reason"], "the fire must surface a winner")
         self.assertIn("seeded draw", rulings[0]["first_fire"])
@@ -243,6 +256,25 @@ class FireReplayTest(unittest.TestCase):
         c.close()
         with self.assertRaises(SystemExit):
             fire_replay.replay(self.season, by="danny", reason="x")
+
+    def test_notebooks_not_rewritten_must_match_the_prompt_log(self) -> None:
+        p = fire_replay.plan(self.season)
+        self.assertEqual(p["notebooks_matching"], ["a3"])
+        self.assertEqual(p["problems"], [])
+
+    def test_a_changed_notebook_with_no_call_after_the_fire_stops_the_replay(self) -> None:
+        c = sqlite3.connect(self.season / "season.db")
+        c.execute("UPDATE Agents SET confessional_memory = 'changed with no call' WHERE agent_id = 'a3'")
+        c.commit()
+        c.close()
+        self.assertTrue(any("a3" in problem for problem in fire_replay.plan(self.season)["problems"]))
+
+    def test_rows_of_the_fire_round_with_no_time_stop_the_replay(self) -> None:
+        c = sqlite3.connect(self.season / "season.db")
+        c.execute("INSERT INTO MovePredictions VALUES (2, 9, 'a1', 'vote')")
+        c.commit()
+        c.close()
+        self.assertTrue(any("MovePredictions" in problem for problem in fire_replay.plan(self.season)["problems"]))
 
     def test_no_fire_no_replay(self) -> None:
         c = sqlite3.connect(self.season / "season.db")

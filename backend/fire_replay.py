@@ -47,8 +47,12 @@ CREATE TABLE IF NOT EXISTS VoidedRows (
     row_json TEXT NOT NULL
 )
 """
-# tables whose rows carry no time and are restored by hand, or are the viewer's own
+# tables restored by hand (GameState, Agents, ViewerState) or not game rows
 SKIP = {"sqlite_sequence", "VoidedRows", "GameState", "Agents", "ViewerState"}
+# tables with no time column whose rows for a round are all written before that
+# round's challenge (TribeRounds: at the end of the round before), so the fire
+# round's rows stand and only later rounds' rows are voided
+WRITTEN_BEFORE_THE_ROUND = {"TribeRounds"}
 
 
 def _rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
@@ -97,6 +101,21 @@ def notebooks_before(prompt_log: Path, pseudonyms: dict[str, str], before_index:
     return out
 
 
+def players_after(prompt_log: Path, pseudonyms: dict[str, str], from_index: int) -> set[str]:
+    """Agent ids with any prompt-log record at or after record `from_index`."""
+    by_name = {v: k for k, v in pseudonyms.items()}
+    out: set[str] = set()
+    opener = gzip.open if str(prompt_log).endswith(".gz") else open
+    with opener(prompt_log, "rt") as fh:
+        for index, line in enumerate(fh):
+            if index < from_index or not line.strip():
+                continue
+            aid = by_name.get(json.loads(line).get("player"))
+            if aid:
+                out.add(aid)
+    return out
+
+
 def _prompt_index_of(prompt_log: Path, step: str, round_at: str) -> int:
     """Index of the first prompt-log record for `step` at or after the given time (the fire choice's call)."""
     opener = gzip.open if str(prompt_log).endswith(".gz") else open
@@ -139,12 +158,25 @@ def plan(season_dir: Path) -> dict[str, Any]:
             elif table == "RoundThoughts":
                 rows = _rows(conn, "SELECT * FROM RoundThoughts WHERE id > ?", (choice_thought,))
             else:
-                stamp = next((c for c in ("created_at", "timestamp") if c in cols), None)
+                stamp = next((c for c in ("created_at", "timestamp", "started_at") if c in cols), None)
                 if "updated_at" in cols:
                     changed = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE updated_at > ?", (cutoff,)).fetchone()[0]
                     if changed and not stamp:
                         problems.append(f"{table}: {changed} rows changed after the fire choice and cannot be restored")
                 if not stamp:
+                    # no time column: rows of later rounds are voided; rows of the
+                    # fire's round cannot be placed before or after it, except in
+                    # tables written before the round began
+                    if "round" not in cols:
+                        if conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]:
+                            problems.append(f"{table}: rows with neither a time nor a round; cannot tell which side of the fire they fall on")
+                        continue
+                    same = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE round = ?", (round_number,)).fetchone()[0]
+                    if same and table not in WRITTEN_BEFORE_THE_ROUND:
+                        problems.append(f"{table}: {same} rows of the fire's round and no time; cannot tell which side of the fire they fall on")
+                    rows = _rows(conn, f"SELECT * FROM {table} WHERE round > ?", (round_number,))
+                    if rows:
+                        voided[table] = rows
                     continue
                 same = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {stamp} = ?", (cutoff,)).fetchone()[0]
                 if same:
@@ -169,16 +201,29 @@ def plan(season_dir: Path) -> dict[str, Any]:
         immune = json.loads((challenge["payload"] if challenge else None) or "{}").get("immunity_agent_ids") or []
         agents = {r["agent_id"]: dict(r) for r in conn.execute("SELECT * FROM Agents")}
         state = dict(conn.execute("SELECT * FROM GameState").fetchone())
+        viewer_row = conn.execute("SELECT * FROM ViewerState").fetchone()
+        viewer = dict(viewer_row) if viewer_row else None
     log = season_dir / "prompts.jsonl.gz"
     if not log.exists():
         log = season_dir / "prompts.jsonl"
     index = _prompt_index_of(log, "fire_choice", cutoff)
-    before = notebooks_before(log, {a: r["pseudonym"] for a, r in agents.items()}, index + 1)
+    names = {a: r["pseudonym"] for a, r in agents.items()}
+    before = notebooks_before(log, names, index + 1)
     notebooks = {
         aid: {"now": agents[aid]["confessional_memory"], "restore": text}
         for aid, text in before.items()
         if aid in agents and (agents[aid]["confessional_memory"] or None) != text
     }
+    # the check that the prompt log gives notebooks word for word: every notebook
+    # no voided call could have rewritten must match the database exactly
+    called_after = players_after(log, names, index + 1)
+    notebooks_matching = sorted(aid for aid, text in before.items() if aid in agents and aid not in notebooks)
+    for aid in sorted(notebooks):
+        if aid not in called_after:
+            problems.append(f"{aid}: its notebook differs from its last prompt before the fire, but it made no call after the fire choice")
+    for aid in sorted(set(agents) - set(before)):
+        if (agents[aid]["confessional_memory"] or "") and aid in called_after:
+            problems.append(f"{aid}: no prompt before the fire shows its notebook, so it cannot be restored")
     return {
         "round": round_number,
         "fire_choice_event": choice["id"],
@@ -192,6 +237,10 @@ def plan(season_dir: Path) -> dict[str, Any]:
         "state_after": {"current_round": round_number, "phase": choice_turn["phase"], "phase_step": "fire_duel",
                         "turn_index": choice_turn["turn_index"], "winner": None, "updated_at": cutoff},
         "agents_before": {aid: agents[aid] for aid in set(back_in) | set(immune) | set(notebooks)},
+        "notebooks_matching": notebooks_matching,
+        "viewer_now": viewer,
+        "viewer_after": None if viewer is None else {**viewer, "round": round_number, "phase": choice_turn["phase"],
+                                                    "replay_index": 0, "is_playing": 0},
         "problems": problems,
     }
 
@@ -236,6 +285,14 @@ def replay(season_dir: Path, *, by: str, reason: str) -> dict[str, Any]:
                 "INSERT INTO VoidedRows (voided_at, ruling, by_who, table_name, row_round, row_kind, row_json) VALUES (?, ?, ?, 'GameState', ?, 'before_replay', ?)",
                 (now, ruling, by, p["round"], json.dumps(p["state_now"], ensure_ascii=False, default=str)),
             )
+            if p["viewer_now"] and (p["viewer_now"]["round"], p["viewer_now"]["phase"]) != (p["round"], p["viewer_after"]["phase"]):
+                conn.execute(
+                    "INSERT INTO VoidedRows (voided_at, ruling, by_who, table_name, row_round, row_kind, row_json) VALUES (?, ?, ?, 'ViewerState', ?, 'before_replay', ?)",
+                    (now, ruling, by, p["round"], json.dumps(p["viewer_now"], ensure_ascii=False, default=str)),
+                )
+                v = p["viewer_after"]
+                conn.execute("UPDATE ViewerState SET round = ?, phase = ?, replay_index = 0, is_playing = 0 WHERE season_id = ?",
+                             (v["round"], v["phase"], v["season_id"]))
             after = p["state_after"]
             conn.execute(
                 "UPDATE GameState SET current_round = ?, phase = ?, phase_step = ?, turn_index = ?, winner = NULL, updated_at = ?",

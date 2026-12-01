@@ -185,7 +185,7 @@ def replay_fire(name: str, by: str, reason: str, *, dry_run: bool) -> int:
         print(f"{name} must be held with its runner stopped first (season_ctl hold); it is {record.get('status')}")
         return 1
     p = fire_replay.plan(folder)
-    summary = {k: p[k] for k in ("round", "voided", "back_in", "immunity", "state_after", "problems")}
+    summary = {k: p[k] for k in ("round", "voided", "back_in", "immunity", "state_after", "notebooks_matching", "viewer_after", "problems")}
     summary["notebooks"] = {aid: {"now": (v["now"] or "")[:120], "restore": (v["restore"] or "")[:120]} for aid, v in p["notebooks"].items()}
     summary["first_fire"] = p["first_fire"]["dialogue"]
     print(json.dumps(summary, indent=2, ensure_ascii=False, default=str))
