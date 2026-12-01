@@ -328,8 +328,10 @@ def scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]
                       + f". All {votes + 1 + len(others)} agents wear solid black sunglasses; not one shows his eyes. A line of exactly {votes} jury agents, every one fully visible and each with a different tie colour, files past a single wooden voting urn in front of them, each dropping in one folded "
                       f"parchment, while the agent in the middle raises its chin. The finalists stand apart on the left, hands empty: they never "
                       f"hold or cast a ballot. Only the jurors, in a separate line on the right, carry ballots."
-                      + (f" The jurors, in order: {'; '.join(_agent(report, a) for a in jurors)}. No juror wears any other tie colour, "
-                         f"and every juror has the same short natural brown hair as the finalists." if jurors else ""),
+                      # the hair is named on each juror: a rule stated once for the line still got lime, orange and white hair (2026-12-01)
+                      + (" The jurors, in order: "
+                         + "; ".join(_agent(report, a).replace(" tie (", " tie (solid black sunglasses on, short dark brown hair, ", 1) for a in jurors)
+                         + ". No juror wears any other tie colour." if jurors else ""),
         })
     return out
 
