@@ -90,15 +90,15 @@ def _cast(facts: dict[str, Any], report: dict[str, Any] | None) -> str:
     return '<ul class="cast">' + "".join(items) + "</ul>" if items else ""
 
 
-def _form(season: str, next_path: str) -> str:
+def _form(season: str, next_path: str, button: str = "Join the show") -> str:
     return (
         '<form method="post" action="/api/subscribe">'
         '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
         # a field people never see; a program that fills every field gives itself away
         '<div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
         f'<input type="hidden" name="next" value="{esc(next_path)}"><input type="hidden" name="source" value="{esc("report/" + season)}">'
-        "<button type=\"submit\">Send me each round</button></form>"
-        '<p class="fine">One email for each round. The full report opens for you at once. Unsubscribe with one click. '
+        f"<button type=\"submit\">{esc(button)}</button></form>"
+        '<p class="fine">One email a round. The full report opens for you at once. Unsubscribe with one click. '
         '<a href="/privacy">What we keep</a>.</p>'
     )
 
@@ -161,11 +161,14 @@ def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, d
     ]
     if notice:
         body.append(f'<p class="notice" role="alert">{esc(notice)}</p>')
-    body.append('<section class="card join"><h2>Get each round by email</h2>'
-                + ("<p>You get the result the moment it is released, and the full report: every talk, every vote's reason and what each model said in private.</p>"
-                   if not facts.get("complete") else
-                   "<p>The full report has every talk, every vote's reason and what each model said in private. Give your email to read it and to hear when the next season starts.</p>")
-                + _form(season, f"/report/{season}") + "</section>")
+    if not facts.get("complete"):
+        body.append('<section class="card join"><h2>Join the show</h2>'
+                    "<p>Follow along one round a day. You get each result the moment it airs, and the full report: every talk, every vote's reason and what each model said in private.</p>"
+                    + _form(season, f"/report/{season}") + "</section>")
+    else:
+        body.append('<section class="card join"><h2>Read the whole season</h2>'
+                    "<p>The full report has every talk, every vote's reason and what each model said in private. Give your email to read it and to hear when the next season starts.</p>"
+                    + _form(season, f"/report/{season}", "Read the full report") + "</section>")
     if released:
         rows = []
         for item in reversed(released):

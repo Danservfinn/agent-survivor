@@ -32,7 +32,7 @@ from typing import Any, Iterator
 
 STATUSES = ("pending", "confirmed", "unsubscribed", "bounced", "complained")
 MAILABLE = ("confirmed",)
-CONSENT_VERSION = "2026-12-01: Get each round by email. Access to the reports comes with it."
+CONSENT_VERSION = "2026-12-01b: Join the show: one email a round. Access to the reports comes with it."
 
 COOKIE = "as_access"
 PENDING_ACCESS_S = 24 * 3600

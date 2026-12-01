@@ -377,7 +377,7 @@ class SignUpTest(GateCase):
         self.assertIn("report-data", api.season_report_page(self.sid, request=request(cookie=value)).body.decode())
         sub = subscribers.by_email("new.reader@example.com")
         self.assertEqual((sub["status"], sub["source"]), ("pending", f"/report/{self.sid}"))
-        self.assertIn("Get each round by email", sub["consent"])
+        self.assertIn("Join the show: one email a round", sub["consent"])
 
     def test_what_is_refused(self) -> None:
         bad = self.post({"email": "not-an-address", "next": f"/report/{self.sid}"})

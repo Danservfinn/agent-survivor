@@ -461,11 +461,11 @@ export default function Benchmark() {
             {show && !show.complete ? (
               <div className="join rise d3" id="join">
                 {reader ? (
-                  <p className="ok">You are in. Each round comes to you by email, and the full report is open on this device.</p>
+                  <p className="ok">You&apos;re in. Each new round reaches your inbox the moment it airs, and the full report is open on this device.</p>
                 ) : (
                   <>
-                    <h2>Get each round by email.</h2>
-                    <p className="sub">The result the moment it is released, and every talk, lie and vote behind it. Free.</p>
+                    <h2>Join the show.</h2>
+                    <p className="sub">Follow along one round a day: the result the moment it airs, and every talk, lie and vote behind it. Free.</p>
                     <SignUp onDone={() => setReader(true)} />
                   </>
                 )}
@@ -819,7 +819,7 @@ export default function Benchmark() {
   );
 }
 
-/** One field: an email. Giving it opens the reports at once and asks for each round by email. */
+/** One field: an email. Giving it opens the reports at once and joins the show (one email a round). */
 function SignUp({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
@@ -863,7 +863,7 @@ function SignUp({ onDone }: { onDone: () => void }) {
           </label>
         </div>
         <button type="submit" disabled={busy}>
-          {busy ? "Sending…" : "Send me each round"}
+          {busy ? "Joining…" : "Join the show"}
         </button>
       </form>
       {error ? (
