@@ -279,10 +279,42 @@ class GateTest(GateCase):
         self.assertEqual(api.api_live_season_report(self.sid, "not-the-key-at-all", request()).status_code, 401)
 
     def test_the_status_route_gives_no_hidden_result(self) -> None:
-        card = {"ok": True, "season_id": self.sid, "game": {"winner": "Someone"}}
+        import shutil
+
+        # a scorecard names its season by start time; the folder name begins with it
+        stamp = "20261126-101010"
+        other = self.seasons / f"{stamp}-cheap_recent_openrouter"
+        shutil.copytree(airing.vault_root() / self.sid / "full" / self.sid, other)
+        (other / "airing.json").unlink(missing_ok=True)
+        card = {"ok": True, "season_id": stamp, "game": {"winner": "Someone"}}
         (self.seasons / "runner_status.json").write_text(json.dumps({"status": "done", "report": card}))
         with patch.object(api, "_detached_runner_alive", return_value=False), patch.object(api, "_paused_season", return_value=None):
+            self.assertEqual(api.api_live_season_status()["report"]["game"]["winner"], "Someone")  # a public season: as before
+            season_visibility.set_state(other, "unlisted")
+            key = season_visibility.ensure(other)["token"]
+            self.assertIsNone(api.api_live_season_status()["report"])  # hidden from everyone else
+            self.assertIsNone(api.api_live_season_status("some-other-key-0000")["report"])
+            mine = api.api_live_season_status(key)["report"]  # the visitor who started it, with its key
+            self.assertEqual((mine["game"]["winner"], mine["report_url"]), ("Someone", f"/report/{other.name}?k={key}"))
+            self.assertEqual(api.api_live_season_feed(k=key, request=request())["season_id"], other.name)
+            self.assertIsNone(api.api_live_season_feed(request=request())["season_id"])
+            # a season on air never gives its result through the flag either
+            aired = {"ok": True, "season_id": "-".join(self.sid.split("-")[:2]), "report_url": f"/report/{self.sid}", "game": {"winner": "X"}}
+            (self.seasons / "runner_status.json").write_text(json.dumps({"status": "done", "report": aired}))
+            airing.release(self.sid, 1, purge=False)
             self.assertIsNone(api.api_live_season_status()["report"])
+
+    def test_a_season_started_from_the_button_is_private(self) -> None:
+        folder = self.seasons / "20261127-090909-lab_mix_openrouter"
+        folder.mkdir()
+        with patch.dict(os.environ, {"SURVIVOR_SEASON_KEY": ""}):
+            self.assertFalse(live_season.mark_private(folder))  # an operator's season: public as before
+        self.assertEqual(season_visibility.ensure(folder)["state"], "public")
+        with patch.dict(os.environ, {"SURVIVOR_SEASON_KEY": "k" * 24}):
+            self.assertTrue(live_season.mark_private(folder))
+        record = season_visibility.ensure(folder)
+        self.assertEqual((record["state"], record["token"]), ("unlisted", "k" * 24))
+        self.assertFalse(season_visibility.listed(folder))
 
     def test_the_airing_facts_for_the_home_page(self) -> None:
         body = json.loads(api.api_airing(request()).body)

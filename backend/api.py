@@ -271,22 +271,49 @@ def _paused_season() -> dict | None:
     return None
 
 
+def _key_season(key: str | None) -> Path | None:
+    """The newest unlisted season this key opens (the one a visitor started with the button)."""
+    from . import season_visibility
+    from .live_season import SEASONS_DIR
+
+    key = _link_key(key)
+    if not key or not Path(SEASONS_DIR).exists():
+        return None
+    for folder in sorted((p for p in Path(SEASONS_DIR).iterdir() if p.is_dir()), reverse=True):
+        if (folder / "season.db").exists() and season_visibility.link_key(folder) and season_visibility.can_view(folder, key):
+            return folder
+    return None
+
+
+def _someone_elses_season(key: str | None) -> bool:
+    """A season is playing that this visitor may not see (another visitor's, a paid entry's)."""
+    from . import season_run, season_visibility
+    from .live_season import SEASONS_DIR
+
+    return any(not season_visibility.can_view(folder, _link_key(key)) for folder, _ in season_run.active(Path(SEASONS_DIR)))
+
+
 @app.get("/api/live-season/status")
-def api_live_season_status() -> dict:
+def api_live_season_status(k: str | None = None) -> dict:
     """Status works across processes: the public runner is detached, so prefer
     its flag file, then fall back to the in-process operator run. A season
     paused between runs (an outage, a restart) still counts as running."""
     flag = _runner_flag()
     if _detached_runner_alive():
-        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None}
+        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None, "private": _someone_elses_season(k)}
     paused = _paused_season()
     if paused:
-        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None, "paused": paused}
+        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None, "paused": paused, "private": _someone_elses_season(k)}
     inproc = live_season_status()
     if inproc.get("status") == "running":
         return inproc
     if flag and flag.get("status") == "done":
-        return {"status": "done", "started_at": None, "report": _public_scorecard(_listed_report(flag.get("report")))}
+        mine = _key_season(k)
+        report = flag.get("report")
+        if mine is not None and isinstance(report, dict) and _scorecard_season(report) == mine:
+            # the visitor who started this season, with its key: the result and the private link to its report
+            return {"status": "done", "started_at": None, "report": {**_public_scorecard(report), "report_url": f"/report/{mine.name}?k={_link_key(k)}"}}
+        return {"status": "done", "started_at": None, "report": _public_scorecard(_listed_report(report))}
     return {**inproc, "report": _public_scorecard(_listed_report(inproc.get("report")))} if isinstance(inproc, dict) and inproc.get("report") else inproc
 
 
@@ -298,13 +325,28 @@ def _listed_report(report: Any) -> Any:
     if not isinstance(report, dict) or not report.get("ok"):
         return report
     from . import airing, season_visibility
-    from .live_season import SEASONS_DIR
 
-    sid = str(report.get("season_id") or "") or str(report.get("report_url") or "").rsplit("/", 1)[-1]
-    folder = Path(SEASONS_DIR) / sid if sid and _SEASON_ID.fullmatch(sid) else None
-    if folder is None or not folder.is_dir() or not season_visibility.listed(folder) or airing.record(sid):
+    folder = _scorecard_season(report)
+    if folder is None or not season_visibility.listed(folder) or airing.record(folder.name):
         return None
     return report
+
+
+def _scorecard_season(report: dict) -> Path | None:
+    """The season folder a scorecard belongs to. Its report_url names the folder; its
+    season_id is only the start time, which the folder name begins with."""
+    from .live_season import SEASONS_DIR
+
+    base = Path(SEASONS_DIR)
+    name = str(report.get("report_url") or "").split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+    if name and _SEASON_ID.fullmatch(name) and (base / name / "season.db").exists():
+        return base / name
+    stamp = str(report.get("season_id") or "")
+    if stamp and _SEASON_ID.fullmatch(stamp) and base.is_dir():
+        for folder in sorted(p for p in base.iterdir() if p.is_dir() and (p.name == stamp or p.name.startswith(stamp + "-"))):
+            if (folder / "season.db").exists():
+                return folder
+    return None
 
 
 def _public_scorecard(report: Any) -> Any:
@@ -356,6 +398,12 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
     seasons_dir = APP_ROOT / "artifacts" / "seasons"
     seasons_dir.mkdir(parents=True, exist_ok=True)
     child_env = dict(os.environ)
+    # the season is private to whoever started it: the runner makes it unlisted under this key,
+    # and only a request that carries the key sees its feed, result and report
+    import secrets
+
+    run_key = secrets.token_urlsafe(18)
+    child_env["SURVIVOR_SEASON_KEY"] = run_key
     if byok:
         child_env["OPENROUTER_API_KEY"] = byok
         child_env["SURVIVOR_BYOK"] = "1"
@@ -390,7 +438,7 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
     msg = "season launched, poll /api/live-season/status"
     if byok:
         msg = "season launched on your OpenRouter key, poll /api/live-season/status"
-    return {"ok": True, "started": True, "message": msg, "byok": bool(byok)}
+    return {"ok": True, "started": True, "message": msg, "byok": bool(byok), "key": run_key}
 
 
 @app.get("/api/live-season/feed")
@@ -409,6 +457,8 @@ def api_live_season_feed(after: int = 0, season: str | None = None, k: str | Non
     if season is not None:
         cand = Path(SEASONS_DIR) / season
         season_dir = cand if _SEASON_ID.fullmatch(season) and (cand / "season.db").exists() and season_visibility.can_view(cand, _link_key(k)) else None
+    elif _key_season(k) is not None:
+        season_dir = _key_season(k)  # the season this visitor started with the button
     else:
         # the newest season anyone may see: an unlisted entry's season is never the live default
         dirs = sorted((p for p in Path(SEASONS_DIR).iterdir() if p.is_dir()), reverse=True) if Path(SEASONS_DIR).exists() else []

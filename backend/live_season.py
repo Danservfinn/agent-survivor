@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -78,6 +79,19 @@ def latest_report() -> dict[str, Any]:
             continue  # a provider outage stopped it; it is not a result
         return report
     return {"ok": False, "error": "no live season has a scorecard"}
+
+
+def mark_private(season_dir: Path) -> bool:
+    """A season started from the site's button is private to the visitor who started
+    it (Danny, 2026-11-30): unlisted from its first moment, opened only by the key the
+    button was given (SURVIVOR_SEASON_KEY in the runner's environment). True when marked."""
+    run_key = os.environ.get("SURVIVOR_SEASON_KEY") or ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", run_key):
+        return False
+    from . import season_visibility
+
+    season_visibility._write(season_dir, {"state": "unlisted", "token": run_key, "embargo": False})
+    return True
 
 
 def _write_season_report(season_dir: Path) -> None:
@@ -260,6 +274,7 @@ def run_live_season(
             season_dir = SEASONS_DIR / f"{season_id}-{'lab_mix_entry' if entry is not None or entries is not None else roster}"
             season_dir.mkdir(parents=True, exist_ok=True)
             db_path = season_dir / "season.db"
+            mark_private(season_dir)
 
             if season_seed is not None:
                 os.environ["SURVIVOR_SEASON_SEED"] = str(season_seed)
