@@ -1565,7 +1565,7 @@ def _narrative_response(html: str, status_code: int = 200) -> Response:
 
     return Response(content=html, status_code=status_code, media_type="text/html; charset=utf-8",
                     headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": narrative_page.NARRATIVE_CSP,
-                             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow"})
+                             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow"})
 
 
 def _narrative_label(season_id: str) -> tuple[str, bool]:

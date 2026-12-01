@@ -86,12 +86,14 @@ def _name(label: str) -> str:
 
 def _document(title: str, body: str, public: list[str] | None = None) -> str:
     """`public` is the head of a page anyone may find (its address, description and picture);
-    without it the page is kept out of search and sends no referrer."""
+    without it the page is kept out of search and names itself to no other site."""
     head = "\n".join([
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
         f"<title>{esc(title)}</title>",
         f'<meta http-equiv="Content-Security-Policy" content="{esc(TEASER_CSP_META)}">',
-    ] + (public if public is not None else ['<meta name="robots" content="noindex, nofollow">', '<meta name="referrer" content="no-referrer">']))
+    # same-origin, not no-referrer: under no-referrer a browser posts the password form with "Origin: null",
+    # and the form is then refused as sent from elsewhere (2026-12-01)
+    ] + (public if public is not None else ['<meta name="robots" content="noindex, nofollow">', '<meta name="referrer" content="same-origin">']))
     return f'<!doctype html>\n<html lang="en"><head>{head}\n<style>{_STYLE_ALL}{site_chrome.chrome_css()}</style></head>\n<body>{body}</body></html>'
 
 

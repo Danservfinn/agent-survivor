@@ -229,6 +229,9 @@ class PageTest(SeasonCase):
         self.assertIn('type="password" name="password"', html)
         self.assertIn("That is &lt;not&gt; the password.", html)
         self.assertNotIn("<script", html)
+        # a browser posts a form with "Origin: null" under no-referrer, and the form is then refused
+        self.assertNotIn("no-referrer", html)
+        self.assertIn('name="referrer" content="same-origin"', html)
         for model in self.report["models"]:
             self.assertNotIn(model["model"], html)
         self.assertNotIn("<img", html)
@@ -269,6 +272,7 @@ class RouteTest(SeasonCase):
             self.assertNotIn('class="day"', body)
             self.assertNotIn(self.winner["model"], body)
             self.assertEqual(response.headers["cache-control"], "private, no-store")
+            self.assertEqual(response.headers["referrer-policy"], "same-origin")
             self.assertIn("noindex", response.headers["x-robots-tag"])
 
     def test_a_wrong_password_is_refused_and_counted(self) -> None:
@@ -321,6 +325,10 @@ class RouteTest(SeasonCase):
             for n in range(3):
                 self.assertEqual(self.post("not-the-word", ip=f"198.51.100.{20 + n}").status_code, 401)
             self.assertEqual(self.post(WORD, ip="198.51.100.99").status_code, 429)
+
+    def test_a_browser_that_hides_its_origin_is_refused_so_the_page_must_not_ask_it_to(self) -> None:
+        self.assertEqual(self.post(WORD, headers={"origin": "null"}).status_code, 403)
+        self.assertEqual(self.post(WORD, headers={"origin": "http://127.0.0.1:18800"}).status_code, 303)
 
     def test_a_form_posted_from_another_site_is_refused(self) -> None:
         response = self.post(WORD, headers={"origin": "https://example.com"})
