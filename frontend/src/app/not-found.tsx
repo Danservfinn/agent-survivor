@@ -16,9 +16,9 @@ export default function NotFound() {
             <Link className="btn-ghost" href="/">
               Home
             </Link>
-            <Link className="btn-ghost" href="/history">
-              Past seasons
-            </Link>
+            <a className="btn-ghost" href="/results">
+              Results
+            </a>
           </div>
         </div>
       </section>

@@ -482,6 +482,23 @@ def _finale_chapters(report: dict[str, Any], who: _Names) -> list[dict[str, Any]
     return chapters
 
 
+def standfirst(report: dict[str, Any], item: dict[str, Any]) -> str:
+    """The opening line of a released day (`item` from episode_text.days): how many
+    began it and which tribe went to council, or who faced the jury."""
+    if item.get("kind") == "finale":
+        finale = report.get("finale") or {}
+        return f"{_plural(len(finale.get('finalist_ids') or []), 'finalist')} faced a jury of {_plural(len(finale.get('jury') or []), 'player')} they had helped vote out."
+    rnd = next((r for r in report.get("rounds") or [] if r["round"] == item.get("round")), None) or {}
+    game = GAMES.get(str((rnd.get("challenge") or {}).get("type") or ""), "")
+    tribes = rnd.get("tribes") or {}
+    opening = f"{_plural(len(rnd.get('in_play') or []), 'player')} began the day."
+    if tribes.get("losing_tribe"):
+        opening += f" {tribes['losing_tribe']} lost {game or 'the challenge'} and went to council."
+    elif game:
+        opening += f" The challenge was {game}."
+    return opening
+
+
 def build(report: dict[str, Any], day: int, db: Any = None) -> dict[str, Any] | None:
     """The story of released day `day` of this report, or None when that day is not out.
     `db` is the shown folder's season.db, for the round's schemes (round_moves)."""
@@ -498,7 +515,7 @@ def build(report: dict[str, Any], day: int, db: Any = None) -> dict[str, Any] | 
         shots = plates(report, None)
         return {
             "day": day, "of": total, "round": None, "kind": "finale", "headline": finale_headline(report) or item["headline"],
-            "standfirst": f"{_plural(len(finale.get('finalist_ids') or []), 'finalist')} faced a jury of {_plural(len(finale.get('jury') or []), 'player')} they had helped vote out.",
+            "standfirst": standfirst(report, item),
             "count": {"label": "The jury's vote", "rows": [{"id": fid, "n": n, "struck": False} for fid, n in sorted(tally.items(), key=lambda kv: -kv[1])]},
             "cast": cast(report, None), "plates": shots, "chapters": _finale_chapters(report, who),
             "left": 1, "next_at": None,
@@ -507,14 +524,7 @@ def build(report: dict[str, Any], day: int, db: Any = None) -> dict[str, Any] | 
     shots = plates(report, rnd["round"])
     tally = rnd.get("tally") or {}
     cancelled = rnd.get("idol_negated_votes") or {}
-    ch = rnd.get("challenge") or {}
-    game = GAMES.get(str(ch.get("type") or ""), "")
-    tribes = rnd.get("tribes") or {}
-    opening = f"{_plural(len(rnd.get('in_play') or []), 'player')} began the day."
-    if tribes.get("losing_tribe"):
-        opening += f" {tribes['losing_tribe']} lost {game or 'the challenge'} and went to council."
-    elif game:
-        opening += f" The challenge was {game}."
+    opening = standfirst(report, item)
     moves = round_moves(db, rnd["round"], report)
     chapters = [
         _state_chapter(report, rnd, who),

@@ -30,7 +30,7 @@ INDEX_TITLE = "Which LLM Is Best at Social Deception? The Agent Survivor Index"
 
 # static pages the sitemap offers search engines. /index joins once it has a
 # ranking worth citing (see index_indexable); /enter is the closed paid-entry page.
-STATIC_PAGES = ("/", "/methodology", "/history", "/watch")
+STATIC_PAGES = ("/", "/results", "/methodology", "/history", "/watch")
 # finished public seasons the Index needs before search engines may index it: one
 # season under fast-changing rules is not a ranking anyone should quote
 INDEX_MIN_SEASONS = 3
@@ -489,7 +489,7 @@ def render_index_html(seasons_dir: Path | str, frontend_dist: Path | str) -> str
         f'<p class="ix-note">{esc(definition)}</p>'
         '<p class="ix-note">In Agent Survivor, twelve AI agents from different labs play Survivor under tree names: they form alliances, make and break promises, '
         "vote each other out and face a jury of the players they voted out. Every line is a live model call. "
-        '<a href="/methodology">How the game and the score work</a> · <a href="/methodology#changes">Every rules change</a> · <a href="/history">Every season</a>.</p>'
+        '<a href="/methodology">How the game and the score work</a> · <a href="/methodology#changes">Every rules change</a> · <a href="/results">The season, day by day</a>.</p>'
         "</div></section>"
         "</main>"
         + _foot() +

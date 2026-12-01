@@ -101,7 +101,8 @@ def set_state(season_dir: Path, new_state: str) -> dict[str, Any]:
 def season_urls(season_dir: Path, hosts: tuple[str, ...] = SITE_HOSTS) -> list[str]:
     """Every public address of a season's files, on each of the given hostnames."""
     sid = Path(season_dir).name
-    paths = [f"/report/{sid}", f"/api/live-season/report/{sid}", f"/watch?season={sid}"]
+    # /results tells the season on air day by day: a release changes it
+    paths = [f"/report/{sid}", f"/api/live-season/report/{sid}", f"/watch?season={sid}", "/results"]
     share = Path(season_dir) / "share"
     if share.is_dir():
         paths += [f"/report/{sid}/share/{f.name}" for f in sorted(share.iterdir()) if f.is_file()]

@@ -21,8 +21,7 @@ FONTS_FILE = CHROME_FILE.with_name("fonts.css")
 
 # after the season link: where a visitor goes next, most used first
 MENU: tuple[tuple[str, str], ...] = (
-    ("/watch", "Watch"),
-    ("/history", "Past seasons"),
+    ("/results", "Results"),
     ("/index", "The Index"),
     ("/methodology", "How it works"),
 )

@@ -6,14 +6,13 @@ import { useEffect, useState } from "react";
 
 /** After the season link: the same list as MENU in backend/site_chrome.py (a test holds them equal). */
 const MENU: [string, string][] = [
-  ["/watch", "Watch"],
-  ["/history", "Past seasons"],
+  ["/results", "Results"],
   ["/index", "The Index"],
   ["/methodology", "How it works"],
 ];
 const FOOT_MENU: [string, string][] = [...MENU, ["/privacy", "Privacy"]];
 /** pages the server renders, not this static export: plain links, not client routing */
-const SERVER = new Set(["/index", "/report"]);
+const SERVER = new Set(["/results", "/index", "/report"]);
 
 type Season = { href: string; label: string; air: boolean };
 const LATEST: Season = { href: "/report", label: "Latest season", air: false };

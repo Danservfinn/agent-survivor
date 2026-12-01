@@ -1245,7 +1245,7 @@ _NOT_FOUND_PAGE = """<!doctype html>
 <style>body{margin:0;background:#f6f8fc;color:#14213d;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 main{max-width:560px;margin:18vh auto;padding:0 20px}h1{font-size:28px;margin:0 0 8px}p{color:#5a6b85}a{color:#2f54eb}</style></head>
 <body><main><h1>No report here</h1><p>This season does not exist, has been withdrawn, or needs the private link it was shared with.</p>
-<p><a href="/history">All seasons</a> · <a href="/">Agent Survivor</a></p></main></body></html>"""
+<p><a href="/results">Results</a> · <a href="/">Agent Survivor</a></p></main></body></html>"""
 
 
 # ---------------------------------------------------------- the email gate
@@ -1752,12 +1752,12 @@ async def unsubscribe(request: Request) -> Response:
     return _message("You are unsubscribed", "We will not email this address again. You can still read the reports.")
 
 
-@app.get("/api/airing")
-def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
-    """Public: the season on air (or the last one aired): its name, which day it is,
-    when each round comes, the released days (headline, page, lead picture), the
-    newest day's figures and the cast with its tie colours and who is out on which
-    day. Built only from the public folder, so nothing about rounds not yet released."""
+def _airing_state(request: Request | None = None) -> dict[str, Any]:
+    """The season on air (or the last one aired): its name, which day it is, when
+    each round comes, the released days (headline, opening line, page, lead picture),
+    the newest day's figures and the cast with its tie colours and who is out on
+    which day. Built only from the public folder, so nothing about rounds not yet
+    released. Read by /api/airing and the Results page."""
     from . import airing, episode_story, live_season, scene_art
     from .episode_text import days
     from .season_report import _org, cached_season_report
@@ -1783,6 +1783,7 @@ def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
                     if rnd.get("eliminated_id"):
                         out_on[rnd["eliminated_id"]] = item["day"]
                     released.append({"day": item["day"], "kind": item["kind"], "headline": item["headline"], "url": f"/report/{sid}/day/{item['day']}",
+                                     "standfirst": episode_story.standfirst(report, item),
                                      "image": f"/report/{sid}/share/{lead['file']}?v={lead.get('key') or ''}" if lead else None})
                 if listed and listed[-1].get("round"):
                     rn = listed[-1]["round"]
@@ -1798,7 +1799,25 @@ def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
         facts["schedule"] = [{"day": e["episode"], "kind": e["kind"], "at": airing.due_at(rec, e["episode"]).isoformat(timespec="minutes")}
                              for e in rec.get("episodes") or []]
         body.update(airing=facts, days=released)
-    return JSONResponse(content=body, headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie"})
+    return body
+
+
+@app.get("/api/airing")
+def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
+    """Public: the season on air, or the last one aired (see _airing_state)."""
+    return JSONResponse(content=_airing_state(request), headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie"})
+
+
+@app.api_route("/results", methods=["GET", "HEAD"], include_in_schema=False)
+def results_page(request: Request) -> Response:
+    """The season on air, day by day: every released day with its picture, headline
+    and opening line, linked to its day page, then the days still to come. The same
+    for every visitor (the day pages themselves decide what a reader sees)."""
+    from . import results_page as page, season_teaser
+
+    state = _airing_state(None)
+    return _etagged(page.render(state, site=f"https://{PUBLIC_HOST}"), "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request,
+                    {"Content-Security-Policy": season_teaser.TEASER_CSP})
 
 
 @app.post("/api/mail/resend-webhook", include_in_schema=False)
