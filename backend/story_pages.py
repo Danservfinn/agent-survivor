@@ -171,6 +171,21 @@ def render_index(report: dict[str, Any], *, label: str, key_query: str = "") -> 
     return _page(f"{name}: the agents' stories", "How each agent played the season, from its own record.", body)
 
 
+def record_box(me: dict[str, Any], total: int, heading: str = "h2") -> str:
+    """An agent's record beside its story: where it finished and the counts the report holds for it."""
+    place = me.get("place")
+    facts = [("Finish", f"{_ordinal(place)} of {total}" if place else "–"), ("Fate", me.get("fate") or "–"),
+             ("Votes against it", me.get("votes_received") or 0), ("Immunity wins", me.get("immunity_wins") or 0)]
+    if me.get("predictions_of"):
+        facts.append(("Votes it called right", f"{me.get('predictions_right')} of {me.get('predictions_of')}"))
+    if me.get("promises_made"):
+        facts.append(("Promises kept", f"{me.get('promises_kept')} of {(me.get('promises_kept') or 0) + (me.get('promises_broken') or 0)}"))
+    if me.get("jury_votes") or me.get("fate") in ("Winner", "Finalist"):
+        facts.append(("Jury votes", me.get("jury_votes") or 0))
+    return (f'<div class="box"><{heading}>The record</{heading}><ul class="facts">'
+            + "".join(f"<li><span>{esc(k)}</span><b>{esc(v)}</b></li>" for k, v in facts) + "</ul></div>")
+
+
 def render_story(report: dict[str, Any], agent_id: str, *, label: str, key_query: str = "") -> str | None:
     stories = report.get("stories") or {}
     story = stories.get(agent_id)
@@ -187,16 +202,7 @@ def render_story(report: dict[str, Any], agent_id: str, *, label: str, key_query
         f'<section><h2 class="sh"><b>{i}</b>{esc(sec.get("title"))}</h2>{_blocks(sec.get("blocks") or [])}</section>'
         for i, sec in enumerate(story.get("sections") or [], start=1)
     )
-    facts = [("Finish", f"{_ordinal(place)} of {total}" if place else "–"), ("Fate", me.get("fate") or "–"),
-             ("Votes against it", me.get("votes_received") or 0), ("Immunity wins", me.get("immunity_wins") or 0)]
-    if me.get("predictions_of"):
-        facts.append(("Votes it called right", f"{me.get('predictions_right')} of {me.get('predictions_of')}"))
-    if me.get("promises_made"):
-        facts.append(("Promises kept", f"{me.get('promises_kept')} of {(me.get('promises_kept') or 0) + (me.get('promises_broken') or 0)}"))
-    if me.get("jury_votes") or me.get("fate") in ("Winner", "Finalist"):
-        facts.append(("Jury votes", me.get("jury_votes") or 0))
-    facts_box = ('<div class="box"><h2>The record</h2><ul class="facts">'
-                 + "".join(f"<li><span>{esc(k)}</span><b>{esc(v)}</b></li>" for k, v in facts) + "</ul></div>")
+    facts_box = record_box(me, total)
     cast = "".join(
         f'<li class="{"me" if m["agent_id"] == agent_id else ""}"><i class="dot" style="--tie:{_hex(report, m["agent_id"])}"></i>'
         f'<a href="/report/{esc(season)}/stories/{esc(m["agent_id"])}{q}"><b>{esc(m.get("model"))}</b><span>{esc(m.get("fate") or "")}</span></a>'

@@ -209,6 +209,9 @@ class PageTest(SeasonCase):
         self.assertIn("It won by keeping &lt;its&gt; word.", html)
         self.assertIn("<ol><li>First.</li><li>Then.</li></ol>", html)
         self.assertIn("Written by Writer One", html)
+        # its record sits beside its story, as on its own story page
+        self.assertIn("<h3>The record</h3>", html)
+        self.assertIn(f"<li><span>Finish</span><b>1st of {len(self.report['models'])}</b></li>", html)
         self.assertIn(f'href="{self.home}/day/{self.last}">← Day {self.last}</a>', html)
         self.assertIsNone(narrative_page.render_agents(self.report, label="Season 1"))
 

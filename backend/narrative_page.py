@@ -41,6 +41,8 @@ _EXTRA = """
 .daynav .l{flex:none;margin:0 2px 0 12px;font:700 11px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:#b9ad93}
 .daynav .sp{flex:none;width:10px}
 .rail{top:74px}
+/* the text fills its column on these pages (Danny, 2026-12-01: "make the text fill the screen better") */
+.ch p,.line p,.private p,.pull p,.marks li,.writer{max-width:none}.stand{max-width:62ch}
 .hush{display:inline-block;margin:18px 0 0;padding:8px 12px;border:3px dashed var(--ink);font:12.5px/1.5 var(--mono);color:var(--ink);max-width:70ch}
 .acts{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0 0}
 .toc{padding-top:54px;padding-bottom:30px}
@@ -55,28 +57,35 @@ box-shadow:4px 4px 0 var(--ink);text-decoration:none;font:800 16.5px/1.25 var(--
 .names{list-style:none;margin:26px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px 10px}
 .names a{display:flex;gap:7px;align-items:center;padding:5px 9px 4px;border:2px solid var(--ink);background:var(--card);text-decoration:none;font:800 14px/1.2 var(--slab)}
 .names a:hover{background:var(--sun);color:var(--ink)}
-.agents .list{display:grid;gap:48px;padding-top:50px;padding-bottom:20px;max-width:860px;margin:0}
-.agent{scroll-margin-top:70px}
-.agent>header{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:0 0 12px;padding-bottom:10px;border-bottom:3px solid var(--ink)}
+.agents .list{display:grid;gap:56px;padding-top:50px;padding-bottom:20px}
+.agent{scroll-margin-top:70px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0 54px;align-items:start}
+.agent .body{min-width:0}
+.agent>aside{position:sticky;top:74px}
+.agent .box h3{margin:0 0 12px;font:800 14px/1 var(--slab);letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}
+.facts{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:15px}
+.facts li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed rgba(22,19,14,.22);padding-bottom:6px}
+.facts li:last-child{border-bottom:0}.facts b{font:800 15px/1.3 var(--slab);text-align:right}
+.agent>header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:0 0 12px;padding-bottom:10px;border-bottom:3px solid var(--ink)}
 .agent .pl{font:900 44px/.8 var(--slab);color:var(--torch);min-width:1.7em}
 .agent h2{margin:0;font:800 clamp(23px,2.8vw,31px)/1.1 var(--slab)}.agent h2 span{font-weight:600;color:var(--soft)}
 .agent .fate{padding:2px 7px;border:2px solid var(--ink);font:700 10px/1.5 var(--mono);letter-spacing:.12em;text-transform:uppercase}
 .agent .fate.win{background:var(--sun)}
-.agent .first{margin:0 0 20px;max-width:64ch;font-size:19px;line-height:1.5;font-weight:600}
+.agent .first{margin:0 0 20px;font-size:19px;line-height:1.5;font-weight:600}
 .agent section{margin:0 0 22px}
 .agent h3{margin:0 0 10px;font:800 13px/1.2 var(--slab);letter-spacing:.14em;text-transform:uppercase;color:var(--jungle)}
-.agent p{margin:0 0 14px;max-width:64ch}
-.agent ol,.agent ul{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:10px;max-width:64ch;counter-reset:st}
-.agent ol li{position:relative;padding:11px 14px 11px 50px;background:var(--card);border:3px solid var(--ink);counter-increment:st}
-.agent ol li::before{content:counter(st);position:absolute;left:12px;top:9px;font:900 26px/1 var(--slab);color:var(--torch)}
-.agent ul li{position:relative;padding-left:22px}.agent ul li::before{content:"";position:absolute;left:0;top:.62em;width:11px;height:4px;background:var(--torch)}
+.agent p{margin:0 0 14px}
+.agent .body ol,.agent .body ul{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:10px;counter-reset:st}
+.agent .body ol li{position:relative;padding:11px 14px 11px 50px;background:var(--card);border:3px solid var(--ink);counter-increment:st}
+.agent .body ol li::before{content:counter(st);position:absolute;left:12px;top:9px;font:900 26px/1 var(--slab);color:var(--torch)}
+.agent .body ul li{position:relative;padding-left:22px}.agent .body ul li::before{content:"";position:absolute;left:0;top:.62em;width:11px;height:4px;background:var(--torch)}
 .writer{margin:0 0 8px;padding:12px 14px;border:3px dashed var(--ink);font:12px/1.55 var(--mono);color:var(--soft);max-width:72ch}
 .gate{max-width:640px;margin-top:34px}
 .locked input[type=password]{width:100%;padding:12px 13px;border:3px solid var(--paper);background:var(--paper);color:var(--ink);font:17px/1.3 var(--mono);border-radius:0}
 .locked input[type=password]:focus{outline:3px solid var(--torch);outline-offset:2px}
 @media (max-width:900px){.daynav .wrap{flex-wrap:wrap;gap:0;overflow:visible;padding:3px 10px 5px}.daynav .l,.daynav .sp{display:none}
 .daynav a{flex:1 1 0;min-width:0;padding:10px 0 8px;font-size:17px}
-.daynav a.w{flex:1 0 50%;order:-1;padding:8px 0 6px;font-size:10.5px}.agent{scroll-margin-top:96px}}
+.daynav a.w{flex:1 0 50%;order:-1;padding:8px 0 6px;font-size:10.5px}
+.agent{scroll-margin-top:96px;grid-template-columns:1fr}.agent>aside{position:static;margin:0 0 22px;order:-1}.agent>header{order:-2}}
 @media print{.daynav,.toc,.next nav{display:none}}
 """
 
@@ -277,6 +286,7 @@ def render_agents(report: dict[str, Any], *, label: str, private: bool = True, s
     name = _name(label)
     home = base(season)
     items, names = [], []
+    total = len(report.get("models") or [])
     for m in order:
         aid = m["agent_id"]
         story = stories[aid]
@@ -289,7 +299,8 @@ def render_agents(report: dict[str, Any], *, label: str, private: bool = True, s
             f'<article class="agent" id="story-{esc(aid)}"><header><span class="pl">{esc(story_pages._ordinal(place)) if place else "–"}</span>{dot}'
             f'<h2>{esc(m.get("model"))} <span>({esc(m.get("alias") or "")})</span></h2>'
             f'<span class="fate{" win" if m.get("is_winner") else ""}">{esc(m.get("fate") or "")}</span></header>'
-            f'<p class="first">{esc(story_pages._first_line(story))}</p>{sections}</article>'
+            f'<div class="body"><p class="first">{esc(story_pages._first_line(story))}</p>{sections}</div>'
+            f'<aside>{story_pages.record_box(m, total, "h3")}</aside></article>'
         )
     last = len(days(report))
     title = f"{name}: the agents' stories"
