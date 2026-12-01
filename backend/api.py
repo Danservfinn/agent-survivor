@@ -1435,7 +1435,7 @@ def season_report_page(season_id: str, k: str | None = None, s: str | None = Non
 
 
 @app.api_route("/report/{season_id}/day/{day}", methods=["GET", "HEAD"], include_in_schema=False)
-def season_report_day_page(season_id: str, day: int, k: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
+def season_report_day_page(season_id: str, day: int, k: str | None = None, s: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
     """One released day of a season on air, told in chapters with its pictures
     (backend/season_episode.py). Anyone gets the result, the lead picture and the
     open chapters; the reader's cookie opens the rest. Each day has its own address,
@@ -1443,6 +1443,10 @@ def season_report_day_page(season_id: str, day: int, k: str | None = None, reque
     from . import airing, episode_story, live_season, season_episode
     from .season_report import cached_season_report
 
+    if isinstance(s, str) and _SEASON_ID.fullmatch(season_id):  # the link in the day's email signs the reader in
+        signed_in = _sign_in(request, s, f"/report/{season_id}/day/{int(day)}")
+        if signed_in is not None:
+            return signed_in
     rec = airing.record(season_id) if _SEASON_ID.fullmatch(season_id) else None
     if not rec or rec.get("status") not in ("airing", "complete"):
         return _not_found_page()
@@ -1666,6 +1670,57 @@ def season_narrative_agents_page(season_id: str, request: Request = None) -> Res
     return _narrative_page(season_id, request, "agents")
 
 
+def _mail_preview(season_id: str, day: int, *, plain: bool = False) -> dict | None:
+    """The email day `day` will send, built from the folder that day is released from."""
+    from . import airing, episode_mail
+    from .season_report import cached_season_report
+
+    folder = airing.day_dir(season_id, day)
+    if folder is None:
+        return None
+    sample = {"id": 0, "email": "preview@example.com", "access_token": "preview-link-does-not-sign-in", "unsub_token": "preview-link-does-not-unsubscribe",
+              "status": "confirmed"}
+    report = cached_season_report(folder)
+    rec = airing.record(season_id) or {}
+    if not (report.get("airing") or {}).get("label"):
+        # the last day is sent from the complete season, whose report takes its airing facts only at release
+        report = {**report, "airing": {**(report.get("airing") or {}), "label": rec.get("label") or "Agent Survivor", "episodes": len(rec.get("episodes") or [])}}
+    return episode_mail.episode(report, sample, db=folder / "season.db", drafts=not plain, plain=plain)
+
+
+@app.api_route("/report/{season_id}/narrative/mail", methods=["GET", "HEAD"], include_in_schema=False)
+def season_narrative_mail_index(season_id: str, request: Request = None) -> Response:  # type: ignore[assignment]
+    """The operator's preview: each day's email, behind the season's password, while it is on air."""
+    from . import airing, narrative_page
+
+    rec = airing.record(season_id) if _SEASON_ID.fullmatch(season_id) else None
+    if _season_over(season_id) or not rec or _narrative_dir(season_id) is None:
+        return _not_found_page()
+    label, _ = _narrative_label(season_id)
+    if not _narrative_open(season_id, request):
+        return _narrative_response(narrative_page.render_gate(season_id, label=label, next_path=f"{narrative_page.base(season_id)}/mail"))
+    rows = []
+    for episode in rec.get("episodes") or []:
+        mail = _mail_preview(season_id, int(episode["episode"]))
+        if mail is not None:
+            rows.append({"day": int(episode["episode"]), "subject": mail["subject"], **mail["teaser"]})
+    return _narrative_response(narrative_page.render_mail_index(season_id, label=label, rows=rows))
+
+
+@app.api_route("/report/{season_id}/narrative/mail/{day}", methods=["GET", "HEAD"], include_in_schema=False)
+def season_narrative_mail_page(season_id: str, day: int, v: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
+    """One day's email as it will be sent (`?v=rule`: with the rule-built hook)."""
+    from . import narrative_page
+
+    if not _SEASON_ID.fullmatch(season_id) or _season_over(season_id) or _narrative_dir(season_id) is None:
+        return _not_found_page()
+    label, _ = _narrative_label(season_id)
+    if not _narrative_open(season_id, request):
+        return _narrative_response(narrative_page.render_gate(season_id, label=label, next_path=f"{narrative_page.base(season_id)}/mail"))
+    mail = _mail_preview(season_id, day, plain=v == "rule") if 1 <= day <= 99 else None
+    return _narrative_response(mail["html"]) if mail is not None else _not_found_page()
+
+
 @app.post("/report/{season_id}/narrative", include_in_schema=False)
 async def season_narrative_unlock(season_id: str, request: Request) -> Response:
     """The password form. A right password sets the cookie and sends the visitor to the page they asked for."""
@@ -1680,7 +1735,7 @@ async def season_narrative_unlock(season_id: str, request: Request) -> Response:
     fields = await _posted(request)
     # only one of this season's own pages: the form never sends a visitor anywhere else
     asked = fields.get("next") or ""
-    to = asked if re.fullmatch(re.escape(home) + r"(?:/day/[1-9]\d?|/agents)?", asked) else home
+    to = asked if re.fullmatch(re.escape(home) + r"(?:/day/[1-9]\d?|/agents|/mail)?", asked) else home
 
     def again(notice: str, status_code: int) -> Response:
         return _narrative_response(narrative_page.render_gate(season_id, label=label, notice=notice, next_path=to), status_code)

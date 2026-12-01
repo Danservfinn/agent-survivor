@@ -518,7 +518,7 @@ def leak_scan(full_report: dict[str, Any], episode_dir: Path, through_round: int
              "complete": False, "next_at": None, "start_at": None, "tz": DEFAULT_TZ,
              "cast": [{"agent_id": m["agent_id"], "name": m["model"], "model_id": m.get("model_id")} for m in report.get("models") or []]}
     sample = {"id": 0, "email": "x@example.com", "access_token": "t" * 24, "unsub_token": "u" * 24, "status": "confirmed"}
-    mail = episode_mail.episode(report, sample) or {"subject": "", "html": "", "text": ""}
+    mail = episode_mail.episode(report, sample, db=Path(episode_dir) / "season.db") or {"subject": "", "html": "", "text": ""}
     from . import episode_story, season_episode
     from .episode_text import days as released_days
 
@@ -841,6 +841,19 @@ def full_dir(season: str) -> Path | None:
         return None
     folder = _vault(season) / "full" / season
     return folder if (folder / "season.db").exists() else None
+
+
+def day_dir(season: str, episode: int) -> Path | None:
+    """The folder one day will be released from, while the season is on air: that day's
+    cut, or the complete season for the last day. For a caller that has made its own
+    check of who is asking (the operator's preview of each day's email, backend/api.py)."""
+    rec = record(season)
+    if not rec or rec.get("status") != "airing" or not 1 <= int(episode) <= len(rec.get("episodes") or []):
+        return None
+    cut = _vault(season) / "episodes" / f"ep-{int(episode):02d}" / season
+    if (cut / "season.db").exists():
+        return cut
+    return full_dir(season) if int(episode) == len(rec.get("episodes") or []) else None
 
 
 def status_text(rec: dict[str, Any]) -> str:

@@ -441,6 +441,36 @@ class RouteTest(SeasonCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("The season is over", response.body.decode())
 
+    def test_the_operator_previews_each_days_email_behind_the_password(self) -> None:
+        last = len(days(self.report))
+        on_air = {"status": "airing", "label": "Season 1", "episodes": [{"episode": n} for n in range(1, last + 1)]}
+        hooks = Path(self.tmp.name) / "hooks"
+        hooks.mkdir()
+        (hooks / f"{self.season}.md").write_text(f"## Day {last}\nstatus: draft\nsubject: The finale: a written hook\n\nA draft hook.\n")
+        with patch("backend.airing.record", return_value=on_air), patch("backend.airing.day_dir", return_value=self.season_dir), \
+                patch.dict(os.environ, {"SURVIVOR_TEASERS_DIR": str(hooks)}):
+            # without the cookie: the form, and back to the list afterwards
+            for response in (api.season_narrative_mail_index(self.season, request()), api.season_narrative_mail_page(self.season, last, None, request())):
+                body = response.body.decode()
+                self.assertIn('type="password"', body)
+                self.assertIn(f'name="next" value="{self.home}/mail"', body)
+                self.assertNotIn("A draft hook.", body)
+            self.assertEqual(self.post(WORD, f"{self.home}/mail").headers["location"], f"{self.home}/mail")
+            listing = api.season_narrative_mail_index(self.season, request(cookie=self.cookie())).body.decode()
+            self.assertEqual(listing.count('<article class="mailrow">'), last)
+            self.assertIn("The finale: a written hook", listing)
+            self.assertIn("NOT approved: the rule-built one is sent", listing)
+            self.assertIn(f'href="{self.home}/mail/{last}?v=rule"', listing)
+            written = api.season_narrative_mail_page(self.season, last, None, request(cookie=self.cookie()))
+            self.assertIn("A draft hook.", written.body.decode())
+            self.assertEqual(written.headers["cache-control"], "private, no-store")
+            self.assertIn("noindex", written.headers["x-robots-tag"])
+            self.assertNotIn("A draft hook.", api.season_narrative_mail_page(self.season, last, "rule", request(cookie=self.cookie())).body.decode())
+            self.assertEqual(api.season_narrative_mail_page(self.season, 0, None, request(cookie=self.cookie())).status_code, 404)
+        with patch("backend.airing.record", return_value={"status": "complete", "label": "Season 1"}):
+            self.assertEqual(api.season_narrative_mail_index(self.season, request(cookie=self.cookie())).status_code, 404)
+            self.assertEqual(api.season_narrative_mail_page(self.season, 1, None, request(cookie=self.cookie())).status_code, 404)
+
     def test_off_air_the_public_rules_choose_the_folder(self) -> None:
         with patch("backend.airing.record", return_value=None):  # a season that was never aired day by day
             with patch.object(api, "_report_season_dir", return_value=self.season_dir) as chosen:

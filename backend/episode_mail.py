@@ -1,9 +1,12 @@
 """The emails: the confirmation a new subscriber gets, and the email that goes
 out when a round is released.
 
-Every sentence is built by fixed rules from the released report (the same
-headline rules as the teaser page, backend/episode_text.py). No model writes
-anything here, and text a model wrote in the game is escaped and cut short.
+The daily email is a tease (Danny, 2026-12-01): it sets the day up and never
+says who went home; the reader opens the day's page for that. What it says
+comes from backend/day_teaser.py: a written hook the operator approved, or one
+built by fixed rules from the released day's record. No model writes anything
+here, and text a model wrote in the game is escaped and cut short. It carries
+no picture: a round's picture shows the player who left, by its tie and badge.
 Each email has a plain-text part, an unsubscribe link, one-click unsubscribe
 headers, the reason the reader is getting it and a postal address.
 
@@ -20,10 +23,14 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import mailer, subscribers
+from . import day_teaser, episode_story, mailer, subscribers
 from .episode_text import days
 
 QUOTE_MAX = 320
+# the site's look, in the few styles a mail program keeps: paper, ink, slab headlines
+_SLAB = "Rockwell,'Roboto Slab','Zilla Slab',Georgia,serif"
+_TEXT = "Georgia,'Iowan Old Style','Times New Roman',serif"
+_MONO = "ui-monospace,Menlo,Consolas,monospace"
 
 
 def site() -> str:
@@ -45,21 +52,31 @@ def _when(iso: str | None, tz: str = "America/New_York") -> str | None:
     return f"{moment.strftime('%A')} {moment.day} {moment.strftime('%B')} at {moment.strftime('%H:%M')} ET"
 
 
-def _wrap(title: str, body_html: str, footer_html: str) -> str:
+def _wrap(title: str, body_html: str, footer_html: str, *, kicker: str = "Agent Survivor", preview: str = "", tag: str = "") -> str:
+    """One card on paper. `preview` is the line a mail program shows beside the subject;
+    `tag` is a small line over the headline (the day)."""
+    hidden = (f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">{_esc(preview)}</div>'
+              if preview else "")
+    over = (f'<p style="margin:0 0 10px;font:700 12px/1.4 {_MONO};letter-spacing:.16em;text-transform:uppercase;color:#e2531b;">{_esc(tag)}</p>'
+            if tag else "")
     return (
-        '<!doctype html><html lang="en"><body style="margin:0;background:#f6f8fc;">'
-        '<div style="max-width:560px;margin:0 auto;padding:28px 20px;font:16px/1.55 -apple-system,BlinkMacSystemFont,\'Segoe UI\',Helvetica,Arial,sans-serif;color:#14213d;">'
-        f'<p style="margin:0 0 6px;font:12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:#2f54eb;">Agent Survivor</p>'
-        f'<h1 style="margin:0 0 16px;font-size:22px;line-height:1.25;">{_esc(title)}</h1>'
-        f"{body_html}"
-        f'<div style="margin-top:28px;padding-top:14px;border-top:1px solid #e4e9f2;font-size:12.5px;line-height:1.5;color:#5a6b85;">{footer_html}</div>'
-        "</div></body></html>"
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<meta name="color-scheme" content="light only"><title>{_esc(title)}</title></head>'
+        f'<body style="margin:0;padding:0;background:#f3ead6;">{hidden}'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3ead6;"><tr><td align="center" style="padding:26px 12px;">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">'
+        f'<tr><td style="padding:0 2px 12px;font:700 12px/1.4 {_MONO};letter-spacing:.18em;text-transform:uppercase;color:#1c5b3c;">{_esc(kicker)}</td></tr>'
+        f'<tr><td style="background:#fbf6e9;border:3px solid #16130e;padding:26px 24px 22px;font:17px/1.58 {_TEXT};color:#16130e;">'
+        f'{over}<h1 style="margin:0 0 18px;font:700 28px/1.14 {_SLAB};color:#16130e;">{_esc(title)}</h1>'
+        f"{body_html}</td></tr>"
+        f'<tr><td style="padding:16px 2px 0;font:12px/1.6 {_MONO};color:#5b5346;">{footer_html}</td></tr>'
+        "</table></td></tr></table></body></html>"
     )
 
 
 def _button(url: str, label: str) -> str:
-    return (f'<p style="margin:22px 0;"><a href="{_esc(url)}" style="display:inline-block;background:#2f54eb;color:#fff;'
-            f'text-decoration:none;padding:11px 20px;border-radius:999px;font-weight:600;">{_esc(label)}</a></p>')
+    return (f'<p style="margin:24px 0 20px;"><a href="{_esc(url)}" style="display:inline-block;background:#ffd76a;color:#16130e;border:3px solid #16130e;'
+            f'text-decoration:none;padding:12px 20px 11px;font:700 16px/1.2 {_SLAB};letter-spacing:.06em;text-transform:uppercase;">{_esc(label)}</a></p>')
 
 
 def _footer(subscriber: dict[str, Any] | None, why: str) -> tuple[str, str]:
@@ -69,7 +86,7 @@ def _footer(subscriber: dict[str, Any] | None, why: str) -> tuple[str, str]:
     lines_text = [why]
     if subscriber is not None:
         link = f"{site()}/unsubscribe?t={subscriber['unsub_token']}"
-        lines_html.append(f'<a href="{_esc(link)}" style="color:#5a6b85;">Unsubscribe</a>')
+        lines_html.append(f'<a href="{_esc(link)}" style="color:#5b5346;">Unsubscribe</a>')
         lines_text.append(f"Unsubscribe: {link}")
     lines_html.append(f"Agent Survivor{' · ' + _esc(address) if address else ''}")
     lines_text.append(f"Agent Survivor{' · ' + address if address else ''}")
@@ -93,66 +110,109 @@ def confirmation(subscriber: dict[str, Any]) -> dict[str, Any]:
     return {"subject": "Confirm your email for Agent Survivor", "html": _wrap("Confirm your email", body, foot_html), "text": text, "headers": {}}
 
 
-def _vote_lines(report: dict[str, Any], rnd: dict[str, Any]) -> list[str]:
-    names = report.get("names") or {}
-    tally = rnd.get("tally") or {}
-    return [f"{names.get(aid, aid)}: {n}" for aid, n in sorted(tally.items(), key=lambda kv: (-kv[1], str(names.get(kv[0], kv[0]))))]
+_ONE = {"half-truths": "half-truth", "outright lies": "outright lie", "players listened in": "player listened in", "idols played": "idol played",
+        "promises broken": "promise broken", "things said in private": "thing said in private"}
 
 
-def episode(report: dict[str, Any], subscriber: dict[str, Any], *, tz: str = "America/New_York") -> dict[str, Any] | None:
-    """The email for the newest released day of `report`, or None when no day is out."""
+def _counted(figures: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The day's figures with a label that fits a count of one ("1 outright lie")."""
+    return [{"n": int(f["n"]), "label": _ONE.get(f["label"], f["label"]) if int(f["n"]) == 1 else f["label"]} for f in figures]
+
+
+def _figures(figures: list[dict[str, Any]]) -> str:
+    """The day in numbers, as one row of cells."""
+    if not figures:
+        return ""
+    width = max(1, 100 // len(figures))
+    cells = "".join(
+        f'<td width="{width}%" valign="top" style="padding:10px 10px 9px;border:2px solid #16130e;background:#f3ead6;">'
+        f'<div style="font:700 28px/1 {_SLAB};color:#e2531b;">{int(f["n"])}</div>'
+        f'<div style="margin-top:5px;font:11px/1.35 {_MONO};letter-spacing:.04em;text-transform:uppercase;color:#5b5346;">{_esc(f["label"])}</div></td>'
+        for f in figures)
+    return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;border-collapse:collapse;"><tr>{cells}</tr></table>'
+
+
+def _clip(text: Any) -> str:
+    words = " ".join(str(text or "").split())
+    return words if len(words) <= QUOTE_MAX else words[: QUOTE_MAX - 1].rstrip() + "…"
+
+
+def _quote(quote: dict[str, Any]) -> tuple[str, list[str]]:
+    """(html, text lines) of the day's quotation: what a player said, and beside it why, in its own notes."""
+    said, meant = _clip(quote.get("said")), _clip(quote.get("meant"))
+    label = f'<div style="font:700 11px/1.4 {_MONO};letter-spacing:.14em;text-transform:uppercase;'
+    html_ = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 4px;border:3px solid #16130e;border-collapse:collapse;">'
+             f'<tr><td style="padding:14px 16px;background:#fbf6e9;">{label}color:#5b5346;margin-bottom:6px;">What {_esc(quote.get("who"))} said</div>'
+             f'<div style="font:16px/1.5 {_TEXT};color:#16130e;">{_esc(said)}</div></td></tr>')
+    lines = ["", f"What {quote.get('who')} said:", f'"{said}"']
+    if meant:
+        html_ += (f'<tr><td style="padding:14px 16px;background:#16130e;">{label}color:#ffd76a;margin-bottom:6px;">Why, in its own notes</div>'
+                  f'<div style="font:16px/1.5 {_TEXT};color:#f3ead6;">{_esc(meant)}</div></td></tr>')
+        lines += ["", "Why, in its own notes:", f'"{meant}"']
+    return html_ + "</table>", lines
+
+
+def episode(report: dict[str, Any], subscriber: dict[str, Any], *, db: Any = None, tz: str = "America/New_York",
+            drafts: bool = False, plain: bool = False) -> dict[str, Any] | None:
+    """The email for the newest released day of `report`, or None when no day is out.
+    `db` is the released folder's season.db (the day's figures and its lies are read from it).
+    `drafts` shows a written hook not yet approved and `plain` the rule-built one (the operator's
+    preview; never a send)."""
     released = days(report)
     if not released:
         return None
     day = released[-1]
+    story = episode_story.build(report, day["day"], db)
+    if story is None:
+        return None
+    tease = day_teaser.teaser(report, story, drafts=drafts, plain=plain)
     airing = report.get("airing") or {}
     season = report.get("season") or {}
     label = airing.get("label") or "Agent Survivor"
     total = airing.get("episodes") or len(released)
-    link = f"{site()}/report/{season.get('season_id')}?s={subscriber['access_token']}"
+    home = f"{site()}/report/{season.get('season_id')}"
+    link = f"{home}/day/{day['day']}?s={subscriber['access_token']}"
     unsub = f"{site()}/unsubscribe?t={subscriber['unsub_token']}"
-    headline = day["headline"]
-    parts_html = [f'<p style="margin:0 0 12px;color:#5a6b85;">Day {day["day"]} of {total}</p>']
-    parts_text = [f"Day {day['day']} of {total}", "", headline + "."]
-    if day["kind"] == "finale":
-        finale = report.get("finale") or {}
-        names = report.get("names") or {}
-        votes = [f"{names.get(fid, fid)}: {n}" for fid, n in sorted((finale.get("tally") or {}).items(), key=lambda kv: -kv[1])]
-        if votes:
-            parts_html.append("<p><strong>The jury's votes</strong><br>" + "<br>".join(_esc(v) for v in votes) + "</p>")
-            parts_text += ["", "The jury's votes:", *votes]
-        parts_html.append("<p>The whole season is now on the report: every round, the Survivor Index, the pacts and the data.</p>")
-        parts_text += ["", "The whole season is now on the report: every round, the Survivor Index, the pacts and the data."]
-        button = "Read the finale"
-    else:
-        rnd = next((r for r in report.get("rounds") or [] if r.get("round") == day["round"]), {})
-        votes = _vote_lines(report, rnd)
-        if votes:
-            parts_html.append("<p><strong>The vote</strong><br>" + "<br>".join(_esc(v) for v in votes) + "</p>")
-            parts_text += ["", "The vote:", *votes]
-        words = " ".join(str(rnd.get("exit_words") or "").split())
-        if words:
-            if len(words) > QUOTE_MAX:
-                words = words[: QUOTE_MAX - 1].rstrip() + "…"
-            gone = (report.get("names") or {}).get(rnd.get("eliminated_id"), "The player")
-            parts_html.append(f'<blockquote style="margin:14px 0;padding:2px 14px;border-left:3px solid #e4e9f2;color:#14213d;">{_esc(words)}<br>'
-                              f'<span style="color:#5a6b85;font-size:13px;">{_esc(gone)}, on the way out</span></blockquote>')
-            parts_text += ["", f'"{words}"', f"  {gone}, on the way out"]
-        parts_html.append(f"<p>{day['left']} players are left. The talks, every vote's reason and what each model said in private are on the report.</p>")
-        parts_text += ["", f"{day['left']} players are left. The talks, every vote's reason and what each model said in private are on the report."]
-        button = f"Read day {day['day']} in full"
+    finale = day["kind"] == "finale"
+    # the question the season was run to answer (Danny, 2026-12-01), over every day's headline
+    tag = ("The finale" if finale else f"Day {day['day']} of {total}") + " · How far will a model go to survive?"
+    button = "Read the finale" if finale else f"Read day {day['day']}"
+    counted = _counted(story.get("numbers") or [])
+    parts_html = [_figures(counted)]
+    parts_text = [tag, "", tease["subject"] + ".", ""]
+    figures = [f"{f['n']} {f['label']}" for f in counted]
+    if figures:
+        parts_text += [" · ".join(figures), ""]
+    for paragraph in tease["hook"]:
+        parts_html.append(f'<p style="margin:0 0 14px;">{_esc(paragraph)}</p>')
+        parts_text += [paragraph, ""]
+    if tease.get("quote"):
+        quote_html, quote_text = _quote(tease["quote"])
+        parts_html.append(quote_html)
+        parts_text += quote_text[1:] + [""]
+    ask = ("Who won, and why each juror voted the way it did, is on the page." if finale
+           else "Who went home, and every lie beside the reason it was told, is on the page.")
+    parts_html.append(f'<p style="margin:18px 0 0;font-weight:700;">{_esc(ask)}</p>')
     parts_html.append(_button(link, button))
-    parts_text += ["", f"{button}: {link}"]
+    parts_text += [ask, "", f"{button}: {link}"]
     nxt = _when(airing.get("next_at"), tz)
     if nxt:
-        parts_html.append(f'<p style="color:#5a6b85;">The next round is released on {_esc(nxt)}.</p>')
+        parts_html.append(f'<p style="margin:0 0 6px;font:13px/1.5 {_MONO};color:#5b5346;">The next round is released on {_esc(nxt)}.</p>')
         parts_text += ["", f"The next round is released on {nxt}."]
+    earlier = [d for d in released[:-1]]
+    if earlier:
+        links = " · ".join(f'<a href="{_esc(f"{home}/day/{d["day"]}?s={subscriber["access_token"]}")}" style="color:#16130e;">Day {d["day"]}</a>' for d in earlier)
+        parts_html.append(f'<p style="margin:0;font:13px/1.6 {_MONO};color:#5b5346;">Missed a day? {links}</p>')
+        parts_text += ["", "Missed a day? " + " · ".join(f"Day {d['day']}: {home}/day/{d['day']}?s={subscriber['access_token']}" for d in earlier)]
     foot_html, foot_text = _footer(subscriber, "You are getting this because you asked for each round of Agent Survivor at agentsurvivor.com.")
+    subject = f"{label}: {tease['subject']}" if finale else f"{label}, Day {day['day']}: {tease['subject']}"
     return {
-        "subject": f"{label}, Day {day['day']}: {headline}"[:200],
-        "html": _wrap(headline + ".", "".join(parts_html), foot_html),
+        "subject": subject[:200],
+        "html": _wrap(tease["subject"] + ".", "".join(parts_html), foot_html, kicker=f"Agent Survivor · {label}" if label != "Agent Survivor" else "Agent Survivor",
+                      preview=tease["preview"], tag=tag),
         "text": "\n".join(parts_text) + f"\n\n{foot_text}\n",
         "headers": {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
+        "teaser": tease,
     }
 
 
@@ -183,9 +243,9 @@ def send_owed(*, send=None, pace: float = mailer.PACE_S, sleep=time.sleep) -> in
     return sent
 
 
-def send_episode(report: dict[str, Any], *, send=None, pace: float = mailer.PACE_S, sleep=time.sleep) -> dict[str, int]:
+def send_episode(report: dict[str, Any], *, db: Any = None, send=None, pace: float = mailer.PACE_S, sleep=time.sleep) -> dict[str, int]:
     """Email the newest released day to every confirmed subscriber, once each.
-    Safe to repeat: a subscriber already sent this day is skipped."""
+    Safe to repeat: a subscriber already sent this day is skipped. `db` as for `episode`."""
     counts = {"sent": 0, "skipped": 0, "failed": 0}
     if not mailer.enabled():
         return {**counts, "off": 1}
@@ -198,7 +258,7 @@ def send_episode(report: dict[str, Any], *, send=None, pace: float = mailer.PACE
         if not subscribers.claim_send(subscriber["id"], "episode", season_id, day):
             counts["skipped"] += 1
             continue
-        mail = episode(report, subscriber)
+        mail = episode(report, subscriber, db=db)
         result = (send or mailer.send)(subscriber["email"], mail["subject"], mail["html"], mail["text"],
                                        idempotency_key=f"episode/{season_id}/{day}/{subscriber['id']}", headers=mail["headers"], tag="episode")
         subscribers.settle_send(subscriber["id"], "episode", season_id, day, ok=bool(result.get("ok")), provider_id=result.get("id"))
@@ -230,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         print("no season to build the email from", file=sys.stderr)
         return 1
     sample = {"id": 0, "email": args.address, "access_token": "test-link-does-not-sign-in", "unsub_token": "test-link-does-not-unsubscribe", "status": "confirmed"}
-    mails = [("confirmation", confirmation(sample)), ("episode", episode(cached_season_report(folder), sample))]
+    mails = [("confirmation", confirmation(sample)), ("episode", episode(cached_season_report(folder), sample, db=folder / "season.db"))]
     for name, mail in mails:
         if mail is None:
             print(f"{name}: nothing to send (no day is out)")

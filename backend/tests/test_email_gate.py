@@ -476,17 +476,24 @@ class SignUpTest(GateCase):
 
 
 class EpisodeMailTest(GateCase):
-    def test_the_daily_email_is_built_from_the_released_round(self) -> None:
+    def test_the_daily_email_teases_the_released_round_and_does_not_say_who_left(self) -> None:
         self.mail_on()
         airing.release(self.sid, 1, purge=False)
-        report = build_season_report(self.seasons / self.sid)
+        folder = self.seasons / self.sid
+        report = build_season_report(folder)
         sub = subscribers.subscribe("reader@example.com")
-        mail = episode_mail.episode(report, sub)
+        mail = episode_mail.episode(report, sub, db=folder / "season.db")
         first = self.full["rounds"][0]
-        gone = self.full["names"][first["eliminated_id"]]
-        self.assertTrue(mail["subject"].startswith("Season 1, Day 1: " + gone))
-        self.assertIn(gone, mail["text"])
-        self.assertIn(f"{SITE}/report/{self.sid}?s={sub['access_token']}", mail["text"])
+        gone = next(m for m in self.full["models"] if m["agent_id"] == first["eliminated_id"])
+        self.assertTrue(mail["subject"].startswith("Season 1, Day 1: "))
+        for part in (mail["subject"], mail["text"], mail["html"]):  # the result is on the page, not in the inbox
+            self.assertNotIn(gone["model"], part)
+            self.assertNotIn(self.full["rounds"][0].get("tally_text") or "no tally text", part)
+        self.assertIn("Who went home", mail["text"])
+        # the button opens that day's page and signs the reader in
+        self.assertIn(f"{SITE}/report/{self.sid}/day/1?s={sub['access_token']}", mail["text"])
+        self.assertIn(f'href="{SITE}/report/{self.sid}/day/1?s={sub["access_token"]}"', mail["html"])
+        self.assertNotIn("<img", mail["html"])  # a round's picture shows who left
         self.assertIn(f"{SITE}/unsubscribe?t={sub['unsub_token']}", mail["text"])
         self.assertIn("PO Box 1, Raleigh NC", mail["text"])
         self.assertIn("PO Box 1, Raleigh NC", mail["html"])
@@ -494,19 +501,36 @@ class EpisodeMailTest(GateCase):
         self.assertEqual(mail["headers"]["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click")
         self.assertIn("released on Thursday 3 December at 12:00 ET", mail["text"])
         self.assertNotIn(str(self.full["season"]["winner"]) + " wins", mail["text"] + mail["html"])
+        self.assertNotIn("Missed a day?", mail["text"])
+        # a later day links back to the days before it
+        airing.release(self.sid, 2, purge=False)
+        second = episode_mail.episode(build_season_report(folder), sub, db=folder / "season.db")
+        self.assertTrue(second["subject"].startswith("Season 1, Day 2: "))
+        self.assertIn(f"Missed a day? Day 1: {SITE}/report/{self.sid}/day/1?s={sub['access_token']}", second["text"])
+
+    def test_the_link_in_the_email_signs_the_reader_in_on_the_day_page(self) -> None:
+        airing.release(self.sid, 1, purge=False)
+        sub = subscribers.subscribe("reader@example.com")
+        answer = api.season_report_day_page(self.sid, 1, s=sub["access_token"], request=request())
+        self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"/report/{self.sid}/day/1"))
+        self.assertIn(subscribers.COOKIE + "=", answer.headers["set-cookie"])
+        wrong = api.season_report_day_page(self.sid, 1, s="no-such-token-no-such-token", request=request())
+        self.assertEqual(wrong.status_code, 303)
+        self.assertNotIn("set-cookie", wrong.headers)
 
     def test_text_a_model_wrote_is_escaped(self) -> None:
         self.mail_on()
         airing.release(self.sid, 1, purge=False)
-        report = build_season_report(self.seasons / self.sid)
-        rnd = next(r for r in report["rounds"] if r["eliminated_id"])
-        rnd["exit_words"] = '<img src=x onerror=alert(1)> "quoted" & more ' + "long " * 200
-        report["names"][rnd["eliminated_id"]] = "<b>Name</b>"
-        mail = episode_mail.episode(report, subscribers.subscribe("reader@example.com"))
-        self.assertNotIn("<img", mail["html"])
-        self.assertNotIn("<b>Name", mail["html"])
+        folder = self.seasons / self.sid
+        tease = {"subject": "<b>Bold</b> & more", "preview": '<img src=x onerror=alert(1)> "quoted"', "hook": ["<script>alert(1)</script>"],
+                 "quote": {"who": "<i>Name</i>", "said": '<img src=x onerror=alert(2)> "quoted" & more ' + "long " * 200, "meant": "<u>why</u>", "kind": "lie"},
+                 "source": "rule", "status": None, "problems": []}
+        with patch("backend.day_teaser.teaser", return_value=tease):
+            mail = episode_mail.episode(build_season_report(folder), subscribers.subscribe("reader@example.com"), db=folder / "season.db")
+        for raw in ("<img", "<b>Bold", "<script", "<i>Name", "<u>why"):
+            self.assertNotIn(raw, mail["html"])
         self.assertIn("&lt;img src=x", mail["html"])
-        self.assertLess(len(mail["html"]), 6000)
+        self.assertLess(mail["html"].count("long "), 80)  # a long line is cut short
 
     def test_each_subscriber_gets_a_day_once_and_only_when_confirmed(self) -> None:
         self.mail_on()

@@ -307,6 +307,17 @@ A finished season can be released to the public one round a day (`backend/airing
   The store (`~/.kublai/state/agent-survivor/page-passwords.json`, 0600) keeps a salted hash, never the password. A right password sets a cookie for these pages only, for 30 days, and sends the visitor to the page they asked for; a new password ends the old cookies. Tries are limited to 8 in ten minutes for one visitor and 120 wrong tries an hour for all visitors together. The pages' pictures are served from under their own address, behind the same cookie. The pages must not ask the browser for `no-referrer`: a form is then posted with `Origin: null` and refused.
 - **Once the last day is out** the pages need no password and `/results` shows the cover (Danny, 2026-12-01). A day follows the daily pages' rule: anyone reads its open chapters, and a reader who gave an email reads the rest.
 
+### The daily email
+
+One email goes out when a day is released (`backend/episode_mail.py`). It is a tease: it sets the day up and never says who went home, and its button opens that day's page and signs the reader in. It carries no picture, because a round's picture shows the player who left by its tie and badge.
+
+What it says comes from `backend/day_teaser.py`, in this order:
+
+1. A written hook the operator approved, in `~/.kublai/state/agent-survivor/teasers/<season>.md` (outside the repository: it tells days that are not out yet). One `## Day N` section a day with `status:`, `subject:`, `preview:`, an optional `quote:` and `by:`, then the hook. It is sent only with `status: approved` and only when it passes the checks: it names nobody who left (in the finale, no finalist), every figure is one the day's record holds, and a quotation is that player's recorded words on that day.
+2. Otherwise a hook built by fixed rules from the day's own record.
+
+While a season is on air, `/report/<season>/narrative/mail` (behind the season's password) lists every day's email as it will be sent, with what stops a written hook from going out; `/mail/<day>` shows one email and `?v=rule` its rule-built version.
+
 ### The daily page and its pictures
 
 `/report/<season>/day/<k>` tells one released round in chapters (`backend/episode_story.py`, drawn by `backend/season_episode.py`): where it stood, the challenge, the talks at camp, what each player wrote in private, the council and the exit. Every sentence is built from the record and every quotation is a model's own words. Anyone gets the result, the lead picture and the first chapters; the reader's cookie opens the rest.

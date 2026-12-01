@@ -79,6 +79,14 @@ box-shadow:4px 4px 0 var(--ink);text-decoration:none;font:800 16.5px/1.25 var(--
 .agent .body ol li::before{content:counter(st);position:absolute;left:12px;top:9px;font:900 26px/1 var(--slab);color:var(--torch)}
 .agent .body ul li{position:relative;padding-left:22px}.agent .body ul li::before{content:"";position:absolute;left:0;top:.62em;width:11px;height:4px;background:var(--torch)}
 .writer{margin:0 0 8px;padding:12px 14px;border:3px dashed var(--ink);font:12px/1.55 var(--mono);color:var(--soft);max-width:72ch}
+.mails{display:grid;gap:26px;padding-top:44px;padding-bottom:30px}
+.mailrow{background:var(--card);border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink);padding:18px 20px 16px}
+.mailrow>header{display:flex;gap:14px;align-items:baseline;margin:0 0 8px}
+.mailrow>header b{font:900 34px/.9 var(--slab);color:var(--torch)}
+.mailrow h2{margin:0;font:800 clamp(20px,2.4vw,26px)/1.15 var(--slab)}
+.mailrow p{margin:0 0 10px}.mailrow .pv{font-style:italic;color:var(--soft)}
+.mailrow .st{font:700 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--jungle)}
+.mailrow nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 .gate{max-width:640px;margin-top:34px}
 .locked input[type=password]{width:100%;padding:12px 13px;border:3px solid var(--paper);background:var(--paper);color:var(--ink);font:17px/1.3 var(--mono);border-radius:0}
 .locked input[type=password]:focus{outline:3px solid var(--torch);outline-offset:2px}
@@ -319,6 +327,42 @@ def render_agents(report: dict[str, Any], *, label: str, private: bool = True, s
         + site_chrome.foot("Every sentence here is built from the season's record.")
     )
     return _document(title, body, public)
+
+
+def render_mail_index(season: str, *, label: str, rows: list[dict[str, Any]]) -> str:
+    """The operator's list of the season's daily emails: each day's subject, its line of preview,
+    where its hook comes from and what stops a written hook from being sent."""
+    name = _name(label)
+    home = base(season)
+    items = []
+    for row in rows:
+        day = int(row["day"])
+        if row.get("source") == "written":
+            state = "Written hook, approved" if row.get("status") == "approved" else "Written hook, NOT approved: the rule-built one is sent"
+        elif row.get("status"):
+            state = "Rule-built: the written hook has problems" if row.get("problems") else "Rule-built"
+        else:
+            state = "Rule-built: no written hook"
+        problems = "".join(f"<li>{esc(p)}</li>" for p in row.get("problems") or [])
+        hook = "".join(f"<p>{esc(p)}</p>" for p in row.get("hook") or [])
+        items.append(
+            f'<article class="mailrow"><header><b>{day:02d}</b><h2>{esc(row.get("subject"))}</h2></header>'
+            f'<p class="pv">{esc(row.get("preview"))}</p>{hook}'
+            f'<p class="st">{esc(state)}</p>' + (f'<ul class="marks">{problems}</ul>' if problems else "")
+            + f'<nav><a class="btn" href="{home}/mail/{day}">See this email</a><a class="btn" href="{home}/mail/{day}?v=rule">Rule-built version</a></nav></article>'
+        )
+    body = (
+        site_chrome.strip(f"/report/{season}", (f"/report/{season}", label))
+        + '<header class="mast"><div class="wrap one"><div>'
+        f'<p class="kicker">{esc(name)} · the daily emails</p>'
+        "<h1>What each day's email says.</h1>"
+        '<p class="stand">One email goes out when a day is released. It sets the day up and does not say who went home. '
+        "A written hook is sent only once it is marked approved and passes its checks; until then the rule-built one goes out.</p>"
+        "</div></div></header>"
+        f'<main class="wrap mails">{"".join(items)}</main>'
+        + site_chrome.foot()
+    )
+    return _document(f"{name}: the daily emails", body)
 
 
 def render_gate(season: str, *, label: str, notice: str | None = None, next_path: str | None = None) -> str:

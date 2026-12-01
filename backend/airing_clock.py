@@ -44,7 +44,7 @@ def mail_pass() -> dict | None:
     folder = Path(live_season.SEASONS_DIR) / rec["season"]
     if not (folder / "season.db").exists():
         return None
-    counts = episode_mail.send_episode(cached_season_report(folder))
+    counts = episode_mail.send_episode(cached_season_report(folder), db=folder / "season.db")
     if not counts.get("failed"):
         airing.note_mailed(rec["season"], int(rec["released"]))
     else:
