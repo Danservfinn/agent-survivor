@@ -55,6 +55,11 @@ def _clip(text: Any, limit: int = LINE_MAX) -> str:
     return text
 
 
+def _sentence(text: str) -> str:
+    """A line that follows a full stop starts with a capital (a challenge's headline may not: "no number was picked ...")."""
+    return text[:1].upper() + text[1:]
+
+
 def _join(items: list[str]) -> str:
     items = [i for i in items if i]
     if len(items) <= 1:
@@ -333,7 +338,7 @@ def _challenge_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names,
         return None
     tribes = rnd.get("tribes") or {}
     game = GAMES.get(str(ch.get("type") or ""), str(ch.get("type") or "the challenge").replace("_", " ").capitalize())
-    blocks: list[dict[str, Any]] = [{"type": "p", "text": f"The challenge was {game}." + (f" {_clip(ch['headline'], 240).rstrip('.')}." if ch.get("headline") else "")}]
+    blocks: list[dict[str, Any]] = [{"type": "p", "text": f"The challenge was {game}." + (f" {_sentence(_clip(ch['headline'], 240)).rstrip('.')}." if ch.get("headline") else "")}]
     if tribes.get("winning_tribe") and tribes.get("losing_tribe"):
         blocks.append({"type": "p", "text": f"{tribes['winning_tribe']} won. {tribes['losing_tribe']} went to council to vote one of its own out."})
     immune = [a for a in ch.get("immunity_ids") or [] if a]

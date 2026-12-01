@@ -95,6 +95,11 @@ class EpisodeStoryTest(unittest.TestCase):
         self.assertNotIn("Stay quiet, then strike.", public)
         self.assertIn("outright lies", public)  # the figures are for everyone
 
+    def test_a_challenge_headline_starts_its_sentence_with_a_capital(self) -> None:
+        rnd = {"round": 1, "challenge": {"type": "lowest_unique", "headline": "no number was picked by exactly one player"}}
+        chapter = episode_story._challenge_chapter(self.report, rnd, episode_story._Names(self.report), None)
+        self.assertTrue(chapter["blocks"][0]["text"].endswith(". No number was picked by exactly one player."), chapter["blocks"][0]["text"])
+
     def test_the_finale_is_the_last_day(self) -> None:
         last = len([r for r in self.report["rounds"] if r["eliminated_id"]]) + 1
         story = episode_story.build(self.report, last)
