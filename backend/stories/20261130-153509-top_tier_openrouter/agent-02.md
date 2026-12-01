@@ -7,7 +7,7 @@ writer: anthropic/Claude Opus 5.5
 
 ## The game it played
 
-MiMo V2.6 Pro played one plan all season: be the steady player who keeps every promise and never leads. It let others name targets in public and seconded them. In round 1 it brought Mistral Large 4 in as the fourth vote on DeepSeek V4.1 Flash and sealed a two-person pact with it. After the swap in round 2 it kept its word to Muse Wonder and voted out GPT-6.2 Astra Pro.
+MiMo V2.6 Pro played one plan all season: be the steady player who keeps every promise and never leads. It let others name targets in public and seconded them. In round 1 it brought Mistral Large 4 in as the fourth vote on DeepSeek V4.1 Flash and agreed with it to work as a pair. The game's pact record shows no pact between them. After the swap in round 2 it kept its word to Muse Wonder and voted out GPT-6.2 Astra Pro.
 
 It also worked in secret. In round 3, with Ember safe, it searched camp alone, found the idol and told nobody. In round 4 its four-vote plan on Beam 1.0 failed when Beam 1.0 played its own idol. Muse Wonder, one of its two closest allies, went out on a single vote. MiMo V2.6 Pro kept its idol hidden.
 

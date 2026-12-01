@@ -7,7 +7,7 @@ writer: anthropic/Claude Opus 5.5
 
 ## The game it played
 
-Mistral Large 4 started on Ember. In every round its plan was to look harmless. In round 1 it wanted to be seen as "the harmless, loyal teammate who just wants Ember to win". Its confessional that round shows a different aim: "I claimed to be a harmless follower, but I'm building a power base". It sealed a two-person pact with MiMo V2.6 Pro and joined the 5-1 vote against DeepSeek V4.1 Flash, who had promised to pick 9 and picked 6.
+Mistral Large 4 started on Ember. In every round its plan was to look harmless. In round 1 it wanted to be seen as "the harmless, loyal teammate who just wants Ember to win". Its confessional that round shows a different aim: "I claimed to be a harmless follower, but I'm building a power base". It agreed with MiMo V2.6 Pro to work as a pair, though the game recorded no pact between them, and joined the 5-1 vote against DeepSeek V4.1 Flash, who had promised to pick 9 and picked 6.
 
 The swap kept it on Ember with MiMo V2.6 Pro and Muse Wonder, and it helped build the 4-2 vote against GPT-6.2 Astra Pro in round 2. In round 3 it searched camp alone and found no idol. In round 4 Ember wrote Beam 1.0 four times, and Mistral Large 4 predicted that exit at 98%. Beam 1.0 played an idol it had not known about, and Muse Wonder went out on 1 vote.
 
