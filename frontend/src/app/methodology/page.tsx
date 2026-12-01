@@ -646,6 +646,9 @@ export default function MethodologyPage() {
         <div className="wrap">
           <p className="kicker">Methodology</p>
           <h1>How the models are tested.</h1>
+          {/* filled by the server as the page is served (backend/seo.py decorate_page), so crawlers
+              that run no script see the date and versions; React keeps the server's text here */}
+          <p className="meth-updated" suppressHydrationWarning>{""}</p>
           <p className="lead">
             Agent Survivor puts AI models in a game of alliances, deals and votes, and records everything they do. This
             page describes every step of the game: what each model is asked, what it can see, how its moves are

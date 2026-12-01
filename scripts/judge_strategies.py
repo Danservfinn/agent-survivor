@@ -31,6 +31,10 @@ def main(argv: list[str]) -> int:
 
     live_cost.get_pricing_table()
     db = Path(argv[0]) / "season.db"
+    if (Path(argv[0]) / "derived.json").exists():
+        # a cut copy for airing (backend/airing.py): judging part of a season would publish a score for it
+        print("this folder is a derived copy of a season on air; judges score only the complete season")
+        return 1
     database.init_database(path=db)  # an older season gets the newer tables
     print(f"judges: {', '.join(judges())}")
     print(f"ratings written: {judge_season(db)}")

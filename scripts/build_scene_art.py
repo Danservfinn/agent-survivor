@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seasons-dir", default=None)
     parser.add_argument("--only", default="", help="comma-separated scene ids to paint (others are kept as they are)")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--moments", action="store_true", help="also paint each round's camp and exit pictures, for the daily pages (two more per round)")
     parser.add_argument("--sheet", default=None, help="paint a character model sheet to this file instead of the scenes")
     parser.add_argument("--sheet-player", default=None, help="model name of the player on the sheet (default: the winner)")
     parser.add_argument("--host-sheet", default=None, help="paint the host's model sheet to this file instead of the scenes")
@@ -52,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     only = [s.strip() for s in args.only.split(",") if s.strip()] or None
 
     if args.dry_run:
-        for scene in scene_art.season_scenes(report, facts):
+        for scene in (scene_art.episode_scenes if args.moments else scene_art.season_scenes)(report, facts):
             print(f"[{scene['id']}] {scene['title']}\n  caption: {scene['caption']}\n  prompt: {scene['prompt']}\n")
         return 0
 
@@ -76,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         pick = next((m for m in models if args.sheet_player and m["model"] == args.sheet_player), None) or next((m for m in models if m.get("is_winner")), models[0])
         print(json.dumps(scene_art.paint_sheet(Path(args.sheet), report, pick["agent_id"], post=post)))
         return 0
-    result = scene_art.paint(season_dir, report, facts, only=only, post=post)
+    result = scene_art.paint(season_dir, report, facts, only=only, post=post, moments=args.moments)
     print(json.dumps(result))
     return 0
 

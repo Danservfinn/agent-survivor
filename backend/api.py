@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.staticfiles import NotModifiedResponse
 from pydantic import BaseModel, Field
@@ -158,8 +158,11 @@ app.add_middleware(
 # name get a permanent redirect to the same path here, so links already shared keep working.
 PUBLIC_HOST = "agentsurvivor.com"
 _FORMER_HOSTS = ("www.agentsurvivor.com",)
-# Stripe does not follow redirects, so its webhook is answered on any host.
-_NO_REDIRECT = ("/api/entries/stripe-webhook", "/health")
+# Stripe does not follow redirects, so its webhook is answered on any host. The
+# Twilio toll-free verification (HH0ba1906cb2704d30cdb606958c5ad2b0, filed 2026-11-30)
+# names https://agentsurvivor.kurult.ai/twilio-optin.png as its opt-in image, so
+# that file is served at the exact address carrier reviewers were given.
+_NO_REDIRECT = ("/api/entries/stripe-webhook", "/api/mail/resend-webhook", "/health", "/twilio-optin.png")
 
 
 @app.middleware("http")
@@ -181,6 +184,10 @@ def startup() -> None:
     from .entry_queue import start_dispatcher
 
     start_dispatcher()
+    # a season on air is released one round a day (backend/airing_clock.py); only where SURVIVOR_AIRING=1
+    from .airing_clock import start_clock
+
+    start_clock()
 
 
 @app.get("/health")
@@ -264,23 +271,82 @@ def _paused_season() -> dict | None:
     return None
 
 
+def _key_season(key: str | None) -> Path | None:
+    """The newest unlisted season this key opens (the one a visitor started with the button)."""
+    from . import season_visibility
+    from .live_season import SEASONS_DIR
+
+    key = _link_key(key)
+    if not key or not Path(SEASONS_DIR).exists():
+        return None
+    for folder in sorted((p for p in Path(SEASONS_DIR).iterdir() if p.is_dir()), reverse=True):
+        if (folder / "season.db").exists() and season_visibility.link_key(folder) and season_visibility.can_view(folder, key):
+            return folder
+    return None
+
+
+def _someone_elses_season(key: str | None) -> bool:
+    """A season is playing that this visitor may not see (another visitor's, a paid entry's)."""
+    from . import season_run, season_visibility
+    from .live_season import SEASONS_DIR
+
+    return any(not season_visibility.can_view(folder, _link_key(key)) for folder, _ in season_run.active(Path(SEASONS_DIR)))
+
+
 @app.get("/api/live-season/status")
-def api_live_season_status() -> dict:
+def api_live_season_status(k: str | None = None) -> dict:
     """Status works across processes: the public runner is detached, so prefer
     its flag file, then fall back to the in-process operator run. A season
     paused between runs (an outage, a restart) still counts as running."""
     flag = _runner_flag()
     if _detached_runner_alive():
-        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None}
+        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None, "private": _someone_elses_season(k)}
     paused = _paused_season()
     if paused:
-        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None, "paused": paused}
+        return {"status": "running", "started_at": (flag or {}).get("started_at"), "report": None, "paused": paused, "private": _someone_elses_season(k)}
     inproc = live_season_status()
     if inproc.get("status") == "running":
         return inproc
     if flag and flag.get("status") == "done":
-        return {"status": "done", "started_at": None, "report": _public_scorecard(flag.get("report"))}
-    return {**inproc, "report": _public_scorecard(inproc.get("report"))} if isinstance(inproc, dict) and inproc.get("report") else inproc
+        mine = _key_season(k)
+        report = flag.get("report")
+        if mine is not None and isinstance(report, dict) and _scorecard_season(report) == mine:
+            # the visitor who started this season, with its key: the result and the private link to its report
+            return {"status": "done", "started_at": None, "report": {**_public_scorecard(report), "report_url": f"/report/{mine.name}?k={_link_key(k)}"}}
+        return {"status": "done", "started_at": None, "report": _public_scorecard(_listed_report(report))}
+    return {**inproc, "report": _public_scorecard(_listed_report(inproc.get("report")))} if isinstance(inproc, dict) and inproc.get("report") else inproc
+
+
+def _listed_report(report: Any) -> Any:
+    """A finished season's scorecard, only when anyone may see that season. The
+    runner's flag keeps the last scorecard whatever the season's visibility; an
+    unlisted season's result (a paid entry's, one waiting to air) must not reach
+    every open home page through it."""
+    if not isinstance(report, dict) or not report.get("ok"):
+        return report
+    from . import airing, season_visibility
+
+    folder = _scorecard_season(report)
+    if folder is None or not season_visibility.listed(folder) or airing.record(folder.name):
+        return None
+    return report
+
+
+def _scorecard_season(report: dict) -> Path | None:
+    """The season folder a scorecard belongs to. Its report_url names the folder; its
+    season_id is only the start time, which the folder name begins with."""
+    from .live_season import SEASONS_DIR
+
+    base = Path(SEASONS_DIR)
+    name = str(report.get("report_url") or "").split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+    if name and _SEASON_ID.fullmatch(name) and (base / name / "season.db").exists():
+        return base / name
+    stamp = str(report.get("season_id") or "")
+    if stamp and _SEASON_ID.fullmatch(stamp) and base.is_dir():
+        for folder in sorted(p for p in base.iterdir() if p.is_dir() and (p.name == stamp or p.name.startswith(stamp + "-"))):
+            if (folder / "season.db").exists():
+                return folder
+    return None
 
 
 def _public_scorecard(report: Any) -> Any:
@@ -332,6 +398,12 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
     seasons_dir = APP_ROOT / "artifacts" / "seasons"
     seasons_dir.mkdir(parents=True, exist_ok=True)
     child_env = dict(os.environ)
+    # the season is private to whoever started it: the runner makes it unlisted under this key,
+    # and only a request that carries the key sees its feed, result and report
+    import secrets
+
+    run_key = secrets.token_urlsafe(18)
+    child_env["SURVIVOR_SEASON_KEY"] = run_key
     if byok:
         child_env["OPENROUTER_API_KEY"] = byok
         child_env["SURVIVOR_BYOK"] = "1"
@@ -366,11 +438,11 @@ def api_live_season_public_run(payload: dict | None = Body(default=None)) -> dic
     msg = "season launched, poll /api/live-season/status"
     if byok:
         msg = "season launched on your OpenRouter key, poll /api/live-season/status"
-    return {"ok": True, "started": True, "message": msg, "byok": bool(byok)}
+    return {"ok": True, "started": True, "message": msg, "byok": bool(byok), "key": run_key}
 
 
 @app.get("/api/live-season/feed")
-def api_live_season_feed(after: int = 0, season: str | None = None, k: str | None = None) -> dict:
+def api_live_season_feed(after: int = 0, season: str | None = None, k: str | None = None, request: Request = None):  # type: ignore[assignment]
     """Public: live event feed for the running (or just-finished) season.
 
     Reads the newest season db read-only. `after` is the last event id the
@@ -385,12 +457,16 @@ def api_live_season_feed(after: int = 0, season: str | None = None, k: str | Non
     if season is not None:
         cand = Path(SEASONS_DIR) / season
         season_dir = cand if _SEASON_ID.fullmatch(season) and (cand / "season.db").exists() and season_visibility.can_view(cand, _link_key(k)) else None
+    elif _key_season(k) is not None:
+        season_dir = _key_season(k)  # the season this visitor started with the button
     else:
         # the newest season anyone may see: an unlisted entry's season is never the live default
         dirs = sorted((p for p in Path(SEASONS_DIR).iterdir() if p.is_dir()), reverse=True) if Path(SEASONS_DIR).exists() else []
         season_dir = next((p for p in dirs if season_visibility.listed(p)), None)
     if season_dir is None or not (season_dir / "season.db").exists():
         return {"ok": True, "season_id": None, "running": False, "events": []}
+    if _needs_email(season_dir.name, request):
+        return _gate_answer(season_dir.name)
     db = season_dir / "season.db"
     events = []
     state = {}
@@ -466,6 +542,7 @@ def api_live_season_history() -> dict:
     from . import season_visibility
     from .live_season import SEASONS_DIR
     from .benchmark_scoring import score_season
+    from .season_report import airing_facts
 
     out = []
     for season_dir in sorted(Path(SEASONS_DIR).iterdir(), reverse=True):
@@ -509,6 +586,8 @@ def api_live_season_history() -> dict:
                         else None
                     ),
                     "ended_as": report.get("ended_as"),
+                    # a season released one round a day: which day it is on (backend/airing.py)
+                    "airing": airing_facts(season_dir),
                     "index_version": card.get("index_version"),
                     "game": card.get("game"),
                     "rows": card.get("rows"),
@@ -520,7 +599,7 @@ def api_live_season_history() -> dict:
 
 
 @app.get("/api/live-season/narrative/{season_id}")
-def api_live_season_narrative(season_id: str, k: str | None = None) -> dict:
+def api_live_season_narrative(season_id: str, k: str | None = None, request: Request = None):  # type: ignore[assignment]
     """Public: per-round written narrative for one season, from recorded events."""
     from . import live_season, season_visibility
     from .season_narrative import season_narrative
@@ -530,6 +609,8 @@ def api_live_season_narrative(season_id: str, k: str | None = None) -> dict:
     season_dir = Path(live_season.SEASONS_DIR) / season_id
     if season_dir.exists() and not season_visibility.can_view(season_dir, _link_key(k)):
         return {"ok": False, "error": "season not found"}
+    if season_dir.exists() and _needs_email(season_id, request):
+        return _gate_answer(season_id)
     try:
         return season_narrative(season_id)
     except FileNotFoundError:
@@ -1139,6 +1220,13 @@ def _report_season_dir(season_id: str | None, key: str | None = None) -> Path:
     key = _link_key(key)
     from .season_report import reportable_season_dir
 
+    if season_id is not None and key and _SEASON_ID.fullmatch(season_id):
+        # the key of a season on air opens its complete folder, or one day's with -epNN (backend/airing.py)
+        from . import airing
+
+        private = airing.private_dir(season_id, key)
+        if private is not None:
+            return private
     if season_id is None:
         season_dir = reportable_season_dir(Path(live_season.SEASONS_DIR))
     else:
@@ -1160,34 +1248,122 @@ main{max-width:560px;margin:18vh auto;padding:0 20px}h1{font-size:28px;margin:0 
 <p><a href="/history">All seasons</a> · <a href="/">Agent Survivor</a></p></main></body></html>"""
 
 
+# ---------------------------------------------------------- the email gate
+# A season released one round a day (backend/airing.py) is read with an email:
+# without the cookie a visitor gets the public teaser, and the data routes
+# answer 401 {"gate": true}. A private ?k= link is never gated.
+GATED_CACHE_CONTROL = "private, no-store"
+
+
+def _reader(request: Request | None) -> dict | None:
+    """The subscriber whose cookie came with this request, if it still opens the reports."""
+    if request is None:
+        return None
+    from . import subscribers
+
+    try:
+        return subscribers.reader(request.cookies.get(subscribers.COOKIE))
+    except Exception:  # noqa: BLE001 - a broken cookie or store reads as "no access", never as an error page
+        return None
+
+
+def _needs_email(season_id: str | None, request: Request | None) -> bool:
+    from . import airing
+
+    return bool(season_id) and airing.gated(season_id) and _reader(request) is None
+
+
+def _gate_answer(season_id: str) -> JSONResponse:
+    return JSONResponse(status_code=401, content={"ok": False, "gate": True, "season_id": season_id, "report_url": f"/report/{season_id}"},
+                        headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie"})
+
+
+def _private_key(season_id: str | None, key: str | None) -> bool:
+    from . import airing
+
+    return bool(season_id) and airing.private_dir(season_id, _link_key(key)) is not None
+
+
 @app.get("/api/live-season/report")
-def api_live_season_report_latest() -> dict:
+def api_live_season_report_latest(request: Request = None):  # type: ignore[assignment]
     """Public: full report data for the newest finished season."""
     from .season_report import cached_season_report
 
-    return cached_season_report(_report_season_dir(None))
+    season_dir = _report_season_dir(None)
+    if _needs_email(season_dir.name, request):
+        return _gate_answer(season_dir.name)
+    return cached_season_report(season_dir)
 
 
 @app.get("/api/live-season/report/{season_id}")
-def api_live_season_report(season_id: str, k: str | None = None) -> dict:
+def api_live_season_report(season_id: str, k: str | None = None, request: Request = None):  # type: ignore[assignment]
     """Public: full report data for one season (scores, votes, challenges, jury).
-    An unlisted season needs its link key `k`."""
+    An unlisted season needs its link key `k`; a season on air needs the reader's email."""
     from .season_report import cached_season_report
 
-    return cached_season_report(_report_season_dir(season_id, k))
+    season_dir = _report_season_dir(season_id, k)
+    if not _private_key(season_id, k) and _needs_email(season_id, request):
+        return _gate_answer(season_id)
+    return cached_season_report(season_dir)
 
 
-def _report_page(season_id: str | None, key: str | None = None, request_etag: str | None = None) -> Response:
-    from . import season_visibility
-    from .season_report import cached_season_report, render_report_html
+def _not_found_page() -> Response:
+    return Response(content=_NOT_FOUND_PAGE, status_code=404, media_type="text/html; charset=utf-8",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": NOT_FOUND_CSP})
 
+
+_TEASER_NOTICES = {
+    "email": "That does not look like an email address. Try again.",
+    "busy": "Too many tries from here. Try again in a few minutes.",
+}
+
+
+def _teaser_page(season_id: str, season_dir: Path | None, request: Request | None, day: int | None = None) -> Response | None:
+    """The public page of a season read with an email (backend/season_teaser.py), or
+    None when the season has no airing record. `season_dir` is None before its first release."""
+    from . import airing, season_teaser
+    from .season_report import cached_season_report
+
+    rec = airing.record(season_id)
+    if not rec or rec.get("status") not in ("airing", "complete"):
+        return None
+    report = cached_season_report(season_dir) if season_dir is not None else None
+    cards: set[int] = set()
+    if season_dir is not None and (season_dir / "share").is_dir():
+        cards = {int(f.stem[4:]) for f in (season_dir / "share").glob("day-*.png") if f.stem[4:].isdigit()}
+    facts = airing.public_facts(rec)
+    notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
+    html = season_teaser.render(
+        facts, report, site=_site(), day=day, card_days=cards, notice=notice,
+        share_version=f"?v=e{facts['episode']}" if facts.get("episode") else "",
+    )
+    headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_teaser.TEASER_CSP,
+               "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
+    return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
+
+
+def _report_page(season_id: str | None, key: str | None = None, request_etag: str | None = None,
+                 request: Request | None = None, day: int | None = None) -> Response:
+    from . import airing, season_visibility
+    from .season_report import cached_season_report, render_report_html, report_csp
+
+    key = _link_key(key)
+    private = airing.private_dir(season_id, key) if season_id and key else None
     try:
-        season_dir = _report_season_dir(season_id, key)
+        season_dir = private or _report_season_dir(season_id, key)
     except HTTPException:
-        return Response(content=_NOT_FOUND_PAGE, status_code=404, media_type="text/html; charset=utf-8",
-                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": NOT_FOUND_CSP})
+        # a season on air before its first release has no folder yet: its page is the teaser
+        rec = airing.record(season_id) if season_id else airing.active()
+        teaser = _teaser_page(rec["season"], None, request) if rec and rec.get("status") == "airing" and not rec.get("released") else None
+        return teaser or _not_found_page()
+    gated = private is None and airing.gated(season_dir.name)
+    if gated and (day is not None or _reader(request) is None):
+        teaser = _teaser_page(season_dir.name, season_dir, request, day)
+        if teaser is not None:
+            return teaser
     has_cards = (season_dir / "share" / "season.png").is_file()
     has_video = (season_dir / "share" / "season.mp4").is_file()
+    link_key = key if private is not None else season_visibility.link_key(season_dir)
     html = render_report_html(
         cached_season_report(season_dir),
         contact_url=os.environ.get("SURVIVOR_REPORT_CONTACT_URL"),
@@ -1195,25 +1371,93 @@ def _report_page(season_id: str | None, key: str | None = None, request_etag: st
         handle=None,  # no X handle on the report (Danny, 2026-11-30)
         share_base=f"/report/{season_dir.name}/share/" if has_cards else None,
         video=has_video,
-        link_key=season_visibility.link_key(season_dir),
+        link_key=link_key,
     )
     etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:32] + '"'
-    headers = {"Cache-Control": PAGE_CACHE_CONTROL, "Content-Security-Policy": REPORT_CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "ETag": etag}
+    # the policy is built from the template being served, so a template change needs no restart
+    headers = {"Cache-Control": PAGE_CACHE_CONTROL, "Content-Security-Policy": report_csp(header=True), "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "ETag": etag}
+    if gated:
+        # the same address answers with the teaser or the report, by cookie: nothing in between may keep a copy
+        headers["Cache-Control"] = GATED_CACHE_CONTROL
+        headers["Vary"] = "Cookie"
     if request_etag and etag in [t.strip() for t in request_etag.split(",")]:
         return Response(status_code=304, headers=headers)
-    if season_visibility.link_key(season_dir):
+    if link_key:
         headers["X-Robots-Tag"] = "noindex"  # an unlisted report stays out of search engines
     return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
 
 
+def _sign_in(request: Request | None, token: str | None, to: str) -> Response | None:
+    """A link from one of our emails (?s=<token>): set the reader's cookie and send
+    them to the clean address, so the token is not left in the address bar."""
+    if request is None or not token:
+        return None
+    from . import subscribers
+
+    subscriber = subscribers.by_access_token(token)
+    response = Response(status_code=303, headers={"Location": to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    if subscriber is not None:
+        _set_access_cookie(response, subscriber)
+    return response
+
+
+def _set_access_cookie(response: Response, subscriber: dict) -> None:
+    from . import subscribers
+
+    value, lasts = subscribers.cookie_for(subscriber)
+    response.set_cookie(subscribers.COOKIE, value, max_age=lasts, httponly=True, secure=True, samesite="lax", path="/")
+
+
 @app.api_route("/report", methods=["GET", "HEAD"], include_in_schema=False)
 def season_report_latest_page(request: Request = None) -> Response:  # type: ignore[assignment]
-    return _report_page(None, None, request.headers.get("if-none-match") if request is not None else None)
+    return _report_page(None, None, request.headers.get("if-none-match") if request is not None else None, request)
 
 
 @app.api_route("/report/{season_id}", methods=["GET", "HEAD"], include_in_schema=False)
-def season_report_page(season_id: str, k: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
-    return _report_page(season_id, k, request.headers.get("if-none-match") if request is not None else None)
+def season_report_page(season_id: str, k: str | None = None, s: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
+    if isinstance(s, str) and _SEASON_ID.fullmatch(season_id):
+        signed_in = _sign_in(request, s, f"/report/{season_id}")
+        if signed_in is not None:
+            return signed_in
+    return _report_page(season_id, k, request.headers.get("if-none-match") if request is not None else None, request)
+
+
+@app.api_route("/report/{season_id}/day/{day}", methods=["GET", "HEAD"], include_in_schema=False)
+def season_report_day_page(season_id: str, day: int, k: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
+    """One released day of a season on air, told in chapters with its pictures
+    (backend/season_episode.py). Anyone gets the result, the lead picture and the
+    open chapters; the reader's cookie opens the rest. Each day has its own address,
+    so a post about day 5 keeps day 5's link preview."""
+    from . import airing, episode_story, live_season, season_episode
+    from .season_report import cached_season_report
+
+    rec = airing.record(season_id) if _SEASON_ID.fullmatch(season_id) else None
+    if not rec or rec.get("status") not in ("airing", "complete"):
+        return _not_found_page()
+    key = _link_key(k)
+    private = airing.private_dir(season_id, key) if key else None
+    season_dir = private or Path(live_season.SEASONS_DIR) / season_id
+    if not (season_dir / "season.db").exists():
+        return Response(status_code=303, headers={"Location": f"/report/{season_id}", "Cache-Control": "no-store"})
+    report = cached_season_report(season_dir)
+    story = episode_story.build(report, day, season_dir / "season.db")
+    if story is None:  # not released yet (or never): the season page says what is out
+        return Response(status_code=303, headers={"Location": f"/report/{season_id}", "Cache-Control": "no-store"})
+    facts = airing.public_facts(rec)
+    from .episode_text import days as released_days
+
+    cards = {int(f.stem[4:]) for f in (season_dir / "share").glob("day-*.png") if f.stem[4:].isdigit()} if (season_dir / "share").is_dir() else set()
+    notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
+    query = f"k={key}" if private is not None else ""
+    html = season_episode.render(
+        story, facts, site=_site(), reader=private is not None or _reader(request) is not None, released=len(released_days(report)),
+        card_days=cards, notice=notice, share_query=query, link_query=query,
+    )
+    headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_episode.EPISODE_CSP,
+               "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
+    if private is not None:
+        headers["X-Robots-Tag"] = "noindex"
+    return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
 
 
 @app.api_route("/report/{season_id}/share/{name}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -1254,7 +1498,7 @@ def _safe_to_publish(path: Path) -> bool:
 
 
 @app.api_route("/report/{season_id}/data/{name}", methods=["GET", "HEAD"], include_in_schema=False)
-def season_report_data(season_id: str, name: str, k: str | None = None) -> Response:
+def season_report_data(season_id: str, name: str, k: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
     """Public: one data file of a finished season (report.json, prompts.jsonl.gz, season.db).
     The database is served with puzzle answers blanked (season.public.db)."""
     from .season_report import entry_calls_file, public_season_db
@@ -1262,6 +1506,8 @@ def season_report_data(season_id: str, name: str, k: str | None = None) -> Respo
     if name not in SEASON_DATA_FILES:
         raise HTTPException(status_code=404, detail="Not Found")
     season_dir = _report_season_dir(season_id, k)
+    if not _private_key(season_id, k) and _needs_email(season_id, request):
+        return _gate_answer(season_id)
     try:
         finished = bool(json.loads((season_dir / "scorecard.json").read_text()).get("finished"))
     except (FileNotFoundError, ValueError):
@@ -1283,6 +1529,286 @@ def season_report_data(season_id: str, name: str, k: str | None = None) -> Respo
         filename=f"agent-survivor-{season_dir.name}-{filename}",
         headers={"Cache-Control": ROOT_FILE_CACHE_CONTROL if not _link_key(k) else "private, max-age=300", "X-Content-Type-Options": "nosniff"},
     )
+
+
+# ---------------------------------------------------------- sign-up (backend/subscribers.py)
+# One field: an email address. Giving it opens the reports at once for 24 hours
+# and sends a confirmation; confirming keeps the access and turns on the email
+# for each round. Links in email open a page with one button, and only the POST
+# acts, so a mail scanner that follows links can neither confirm nor unsubscribe.
+_signup_hits: dict[str, list[float]] = {}
+SIGNUPS_PER_10_MIN = 8
+_RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}|watch|history)?$")
+
+
+def _signup_limited(ip: str) -> bool:
+    now = time.time()
+    if len(_signup_hits) > 5000:
+        for key in [k for k, v in _signup_hits.items() if not v or now - v[-1] >= 600]:
+            del _signup_hits[key]
+    hits = [t for t in _signup_hits.get(ip, []) if now - t < 600]
+    hits.append(now)
+    _signup_hits[ip] = hits
+    return len(hits) > SIGNUPS_PER_10_MIN
+
+
+def _same_site(request: Request) -> bool:
+    """A browser names the page a form was posted from. Ours, or none at all (a script), may pass."""
+    origin = (request.headers.get("origin") or "").rstrip("/").lower()
+    if not origin or origin == "null":
+        return not origin
+    allowed = {_site().lower(), f"https://{PUBLIC_HOST}", "http://localhost:18800", "http://127.0.0.1:18800", "http://localhost:3000", "http://127.0.0.1:3000"}
+    return origin in allowed
+
+
+async def _posted(request: Request) -> dict[str, str]:
+    """The fields of a posted form or JSON body (no form library is installed)."""
+    raw = (await request.body())[:8192]
+    kind = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if kind == "application/json":
+        try:
+            data = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return {}
+        return {str(k): str(v) for k, v in data.items() if isinstance(v, (str, int, float))} if isinstance(data, dict) else {}
+    from urllib.parse import parse_qs
+
+    try:
+        return {k: v[0] for k, v in parse_qs(raw.decode("utf-8"), keep_blank_values=True).items()}
+    except UnicodeDecodeError:
+        return {}
+
+
+def _default_report_path() -> str:
+    from . import airing
+
+    rec = airing.active()
+    return f"/report/{rec['season']}" if rec else "/report"
+
+
+@app.post("/api/subscribe", include_in_schema=False)
+async def api_subscribe(request: Request) -> Response:
+    """Public: ask for each round by email. A form post is sent back to the page it
+    came from; a JSON post gets a JSON answer. The answer is the same whether or
+    not the address was known."""
+    from . import episode_mail, subscribers
+
+    fields = await _posted(request)
+    as_json = (request.headers.get("content-type") or "").startswith("application/json")
+    back = fields.get("next") or ""
+    back = back if _RETURN_PATH.fullmatch(back) and back else _default_report_path()
+
+    def answer(code: str | None, subscriber: dict | None = None) -> Response:
+        if as_json:
+            status = {None: 200, "email": 400, "busy": 429, "origin": 403}[code]
+            response: Response = JSONResponse(status_code=status, content={"ok": code is None, **({"error": _TEASER_NOTICES.get(code, "not allowed")} if code else {})},
+                                              headers={"Cache-Control": "no-store"})
+        else:
+            where = f"{back}?e={code}" if code else f"{back}?welcome=1"
+            response = Response(status_code=303, headers={"Location": where, "Cache-Control": "no-store"})
+        if subscriber is not None:
+            _set_access_cookie(response, subscriber)
+        return response
+
+    if not _same_site(request):
+        return answer("origin")
+    if _signup_limited(_client_ip(request)):
+        return answer("busy")
+    if (fields.get("website") or "").strip():
+        return answer(None)  # the hidden field was filled in: a program, told nothing
+    email = subscribers.normalize(fields.get("email"))
+    if not subscribers.valid(email):
+        return answer("email")
+    subscriber = subscribers.subscribe(email, source=fields.get("source") or back, ip=_client_ip(request))
+    if subscriber["status"] == "pending":
+        try:
+            episode_mail.send_confirmation(subscriber)
+        except Exception as exc:  # noqa: BLE001 - the sign-up stands; the confirmation is sent on a later pass
+            print(f"subscribe: confirmation not sent: {type(exc).__name__}: {exc}")
+    return answer(None, subscriber)
+
+
+def _message(title: str, text: str, status_code: int = 200, **kwargs: Any) -> Response:
+    from . import season_teaser
+
+    return Response(content=season_teaser.message_page(title, text, **kwargs), status_code=status_code, media_type="text/html; charset=utf-8",
+                    headers={"Cache-Control": "no-store", "Content-Security-Policy": season_teaser.TEASER_CSP, "X-Content-Type-Options": "nosniff",
+                             "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"})
+
+
+@app.get("/subscribe/confirm", include_in_schema=False)
+def subscribe_confirm_page(t: str | None = None) -> Response:
+    from . import subscribers
+
+    subscriber = subscribers.by_access_token(t)
+    if subscriber is None:
+        return _message("This link does not work", "It may have been cut short when it was copied. Enter your email again on the season page and we will send a new one.", 404,
+                        link=(_default_report_path(), "Go to the season page"))
+    if subscriber["status"] == "confirmed":
+        return _message("You are confirmed", "You will get each round by email, and the reports are open to you.", link=(_default_report_path(), "Read the report"))
+    return _message("Confirm your email", f"Press the button to get each round of Agent Survivor at {subscriber['email']}.",
+                    action="/subscribe/confirm", token=t, button="Confirm my email")
+
+
+@app.post("/subscribe/confirm", include_in_schema=False)
+async def subscribe_confirm(request: Request) -> Response:
+    from . import subscribers
+
+    fields = await _posted(request)
+    subscriber = subscribers.by_access_token(fields.get("t") or request.query_params.get("t"))
+    if subscriber is None:
+        return _message("This link does not work", "Enter your email again on the season page and we will send a new one.", 404,
+                        link=(_default_report_path(), "Go to the season page"))
+    if not subscribers.confirm(subscriber["id"]):
+        return _message("This address cannot be confirmed", "It was unsubscribed or could not receive mail. Enter your email again on the season page to start over.",
+                        409, link=(_default_report_path(), "Go to the season page"))
+    response = Response(status_code=303, headers={"Location": _default_report_path(), "Cache-Control": "no-store"})
+    _set_access_cookie(response, subscribers.get(subscriber["id"]) or subscriber)
+    return response
+
+
+@app.get("/unsubscribe", include_in_schema=False)
+def unsubscribe_page(t: str | None = None) -> Response:
+    from . import subscribers
+
+    subscriber = subscribers.by_unsub_token(t)
+    if subscriber is None:
+        return _message("This link does not work", "If you still get our email, reply to it and we will take you off the list by hand.", 404)
+    if subscriber["status"] == "unsubscribed":
+        return _message("You are unsubscribed", "We will not email this address again.")
+    return _message("Stop the emails?", f"Press the button and we will stop emailing {subscriber['email']}.", action="/unsubscribe", token=t, button="Unsubscribe")
+
+
+@app.post("/unsubscribe", include_in_schema=False)
+async def unsubscribe(request: Request) -> Response:
+    """The button on the page above, and the one-click target mail programs post to
+    (the List-Unsubscribe header carries the token in the address)."""
+    from . import subscribers
+
+    fields = await _posted(request)
+    subscriber = subscribers.by_unsub_token(fields.get("t") or request.query_params.get("t"))
+    if subscriber is None:
+        return _message("This link does not work", "If you still get our email, reply to it and we will take you off the list by hand.", 404)
+    subscribers.unsubscribe(subscriber["id"])
+    return _message("You are unsubscribed", "We will not email this address again. You can still read the reports.")
+
+
+@app.get("/api/airing")
+def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
+    """Public: the season on air (or the last one aired): its name, which day it is,
+    when each round comes, the released days (headline, page, lead picture), the
+    newest day's figures and the cast with its tie colours and who is out on which
+    day. Built only from the public folder, so nothing about rounds not yet released."""
+    from . import airing, episode_story, live_season, scene_art
+    from .episode_text import days
+    from .season_report import _org, cached_season_report
+
+    rec = airing.active() or next((r for r in reversed(airing.records()) if r.get("status") == "complete"), None)
+    body: dict[str, Any] = {"ok": True, "airing": None, "days": [], "numbers": [], "reader": _reader(request) is not None}
+    if rec:
+        facts = airing.public_facts(rec)
+        sid = rec["season"]
+        folder = Path(live_season.SEASONS_DIR) / sid
+        released: list[dict[str, Any]] = []
+        out_on: dict[str, int] = {}
+        colours: dict[str, str] = {}
+        if (folder / "season.db").exists():
+            try:
+                report = cached_season_report(folder)
+                colours = {m["agent_id"]: scene_art._color(report, m["agent_id"]) for m in report.get("models") or []}
+                rounds = {r["round"]: r for r in report.get("rounds") or []}
+                listed = days(report) if int(rec.get("released") or 0) else []
+                for item in listed:
+                    lead = episode_story.plates(report, item.get("round")).get("lead")
+                    rnd = rounds.get(item.get("round")) or {}
+                    if rnd.get("eliminated_id"):
+                        out_on[rnd["eliminated_id"]] = item["day"]
+                    released.append({"day": item["day"], "kind": item["kind"], "headline": item["headline"], "url": f"/report/{sid}/day/{item['day']}",
+                                     "image": f"/report/{sid}/share/{lead['file']}?v={lead.get('key') or ''}" if lead else None})
+                if listed and listed[-1].get("round"):
+                    rn = listed[-1]["round"]
+                    body["numbers"] = episode_story.numbers(episode_story.round_moves(folder / "season.db", rn, report), rounds.get(rn) or {})
+            except Exception:  # noqa: BLE001 - the facts still stand without the released days
+                released = []
+        facts["cast"] = [
+            {"name": p.get("name"), "lab": _org(p.get("model_id")),
+             "tie": episode_story.TIE_HEX.get(colours.get(p.get("agent_id") or "") or scene_art.LAB_COLOR.get(_org(p.get("model_id")).lower(), ""), "#8d9ab3"),
+             "out_day": out_on.get(p.get("agent_id") or "")}
+            for p in facts.get("cast") or []
+        ]
+        facts["schedule"] = [{"day": e["episode"], "kind": e["kind"], "at": airing.due_at(rec, e["episode"]).isoformat(timespec="minutes")}
+                             for e in rec.get("episodes") or []]
+        body.update(airing=facts, days=released)
+    return JSONResponse(content=body, headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie"})
+
+
+@app.post("/api/mail/resend-webhook", include_in_schema=False)
+async def api_mail_webhook(request: Request) -> dict:
+    """Resend reports a bounce or a complaint: that address is never mailed again."""
+    from . import mailer, subscribers
+
+    raw = await request.body()
+    if not mailer.verify_webhook(raw, dict(request.headers)):
+        raise HTTPException(status_code=400, detail="bad signature")
+    try:
+        event = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="bad body") from None
+    kind = str(event.get("type") or "")
+    if subscribers.seen_event(request.headers.get("svix-id") or "", kind):
+        return {"ok": True, "repeat": True}
+    status = {"email.bounced": "bounced", "email.complained": "complained"}.get(kind)
+    if status:
+        to = (event.get("data") or {}).get("to") or []
+        for address in to if isinstance(to, list) else [to]:
+            subscribers.mark(str(address), status)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------- crawlers (backend/seo.py)
+CRAWL_CACHE_CONTROL = "public, max-age=900"
+
+
+def _etagged(body: str, media_type: str, cache: str, request: Request | None, extra: dict[str, str] | None = None) -> Response:
+    etag = '"' + hashlib.sha256(body.encode("utf-8")).hexdigest()[:32] + '"'
+    headers = {"Cache-Control": cache, "ETag": etag, "X-Content-Type-Options": "nosniff", **(extra or {})}
+    asked = request.headers.get("if-none-match") if request is not None else None
+    if asked and etag in [t.strip() for t in asked.split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type=media_type, headers=headers)
+
+
+@app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def robots_txt(request: Request) -> Response:
+    from .seo import robots_txt as robots
+
+    return _etagged(robots(), "text/plain; charset=utf-8", CRAWL_CACHE_CONTROL, request)
+
+
+@app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
+def sitemap_xml(request: Request) -> Response:
+    from . import live_season
+    from .seo import sitemap_xml as sitemap
+
+    return _etagged(sitemap(live_season.SEASONS_DIR), "application/xml; charset=utf-8", CRAWL_CACHE_CONTROL, request)
+
+
+@app.api_route("/{key}.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def indexnow_key(key: str, request: Request) -> Response:
+    from .seo import INDEXNOW_KEY
+
+    if key != INDEXNOW_KEY:
+        return _frontend_response(f"{key}.txt", request)
+    return _etagged(INDEXNOW_KEY, "text/plain; charset=utf-8", CRAWL_CACHE_CONTROL, request)
+
+
+@app.api_route("/index", methods=["GET", "HEAD"], include_in_schema=False)
+def survivor_index_page(request: Request) -> Response:
+    """The Agent Survivor Index: every model across the finished public seasons, server-rendered."""
+    from . import live_season
+    from .seo import render_index_html
+
+    return _etagged(render_index_html(live_season.SEASONS_DIR, FRONTEND_DIST), "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request)
 
 
 def _resolve_frontend_file(frontend_path: str) -> Path | None:
@@ -1314,6 +1840,9 @@ def _page_cache_control(path: Path) -> str:
 
 
 def _frontend_response(frontend_path: str, request: Request) -> Response:
+    if frontend_path == "index/":
+        # "/index" is the Index page (survivor_index_page), not the export's home file
+        return Response(status_code=301, headers={"Location": "/index", "Cache-Control": "public, max-age=86400"})
     candidate = _resolve_frontend_file(frontend_path)
     status_code = 200
     if candidate is None:
@@ -1322,6 +1851,11 @@ def _frontend_response(frontend_path: str, request: Request) -> Response:
         if frontend_path.startswith(("api/", "media/")) or not not_found.is_file():
             raise HTTPException(status_code=404, detail="Not Found")
         candidate, status_code = not_found, 404
+    if status_code == 200 and candidate.suffix == ".html":
+        # pages get their canonical link (and Methodology its date line) as they are served
+        from .seo import decorate_page
+
+        return _etagged(decorate_page(candidate.read_text(), frontend_path), "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request)
     response = FileResponse(
         candidate,
         status_code=status_code,

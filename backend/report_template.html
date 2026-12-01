@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__REPORT_TITLE__</title>
 __REPORT_HEAD__
-<meta name="description" content="After-action report and benchmark results for one Agent Survivor season: scores, votes, challenges, promises and the jury.">
+<meta name="description" content="__REPORT_DESC__">
 <style>
 /* Theme cloned from LiveBench 2.0 (livebench.ai): its tokens, type scale, table, chips, cards and chart
    conventions. Light theme only, like the rest of the site (Danny, 2026-11-29). Text colours meet
@@ -619,8 +619,17 @@ var DECIDED = { revote: "after a revote", unanimous: "after a deadlock, by a una
 /* a season ends with a winner, stops early (cost cap, outage), or is still running */
 var STOPPED = !S.winner && (S.cap_reached || S.interrupted);
 var LAST_PLAYED = Math.max.apply(null, [0].concat(D.rounds.map(function (r) { return r.round; })));
+/* a season released one round a day: the page holds only the rounds released so far */
+var AIR = D.airing && !D.airing.complete ? D.airing : null;
+function airingNext() {
+  if (!AIR || !AIR.next_at) return "";
+  var when = new Date(AIR.next_at);
+  if (isNaN(when.getTime())) return "";
+  return " The next round is released on " + when.toLocaleString(undefined, { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) + ".";
+}
 function seasonTitle() {
   if (S.winner) return S.winner + " won the season.";
+  if (AIR) return (AIR.label || "The season") + ", day " + AIR.episode + " of " + AIR.episodes + ".";
   if (STOPPED) return "Season stopped after round " + LAST_PLAYED + ".";
   return "Season in progress.";
 }
@@ -775,7 +784,9 @@ function hero() {
       S.mode === "live" && S.finished ? h("a", { class: "replay", href: (LINKS.site || "") + "/watch?season=" + encodeURIComponent(S.season_id), text: "Watch the replay" }) : null),
     h("details", { class: "run" }, h("summary", { text: "Run details" }), h("div", { class: "tags" }, tags.map(function (t) { return h("span", { class: "tag", text: t }); }))),
     S.mode !== "live" ? h("div", { class: "banner" }, h("strong", { text: "Test run. " }), "No model was called in this season. Players followed scripted fallback moves, so nothing on this page is a benchmark result.") : null,
-    S.mode === "live" && !S.finished ? h("div", { class: "banner" }, h("strong", { text: STOPPED ? "Stopped season. " : "Unfinished season. " }), (STOPPED ? "This season stopped after round " + LAST_PLAYED + " because " + stopReason() + ". It has no winner. " : "This season has no final result yet. ") + "The figures cover only the rounds that were played, and players still in the game share their place.") : null,
+    AIR ? h("div", { class: "banner" }, h("strong", { text: "Day " + AIR.episode + " of " + AIR.episodes + ". " }), "This season is released one round a day, and this page covers the rounds released so far." + airingNext() + " The Survivor Index and the pacts are published with the finale.") : null,
+    /[?&]welcome=1\b/.test(location.search) ? h("div", { class: "banner" }, h("strong", { text: "You are in. " }), "Check your inbox for a message from Agent Survivor and confirm your email: that keeps this access past the first 24 hours and sends you each new round.") : null,
+    !AIR && S.mode === "live" && !S.finished ? h("div", { class: "banner" }, h("strong", { text: STOPPED ? "Stopped season. " : "Unfinished season. " }), (STOPPED ? "This season stopped after round " + LAST_PLAYED + " because " + stopReason() + ". It has no winner. " : "This season has no final result yet. ") + "The figures cover only the rounds that were played, and players still in the game share their place.") : null,
     // an operator's ruling on the season, shown where nobody can miss it (backend/fire_replay.py)
     (D.rulings || []).map(function (r) {
       return h("div", { class: "banner ruling" }, h("strong", { text: "Round " + r.round + ": the fire was played again. " }),
@@ -2133,7 +2144,7 @@ function download() {
 /* ---------- sharing: every moment and player card can be posted with its image and its credit */
 var HANDLE = LINKS.handle, SHARE = LINKS.share, REPORT_URL = LINKS.report;
 /* images are cached at the edge for hours; a rescore changes the index version, so the URL changes too */
-var IMGV = "?" + [S.index_version ? "v=" + S.index_version : null, LINKS.key ? "k=" + encodeURIComponent(LINKS.key) : null].filter(Boolean).join("&");
+var IMGV = "?" + [S.index_version ? "v=" + S.index_version + (D.airing && D.airing.episode ? "e" + D.airing.episode : "") : null, LINKS.key ? "k=" + encodeURIComponent(LINKS.key) : null].filter(Boolean).join("&");
 if (IMGV === "?") IMGV = "";
 var KIND = { result: "The result", promise: "Broken promise", vote: "Close vote", idol: "Hidden idol", read: "Vote read", puzzle: "Puzzles", target: "Target" };
 function withCredit(text) { return text + (!EV && HANDLE ? "\n\nvia " + HANDLE : ""); }

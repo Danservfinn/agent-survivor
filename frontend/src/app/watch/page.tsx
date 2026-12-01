@@ -13,6 +13,8 @@ export default function WatchPage() {
   const [seasonId, setSeasonId] = useState<string | null>(null);
   // an unlisted season (a paid entry) opens only with the key from its private link
   const [linkKey, setLinkKey] = useState<string | null>(null);
+  // a season released one round a day is read with an email: the server says where to get access
+  const [gate, setGate] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -23,8 +25,12 @@ export default function WatchPage() {
       ? `/api/live-season/report/${encodeURIComponent(wanted)}${key ? `?k=${encodeURIComponent(key)}` : ""}`
       : "/api/live-season/report";
     fetch(url)
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => (res.ok || res.status === 401 ? res.json() : null))
       .then((data) => {
+        if (data?.gate) {
+          setGate(data.report_url || "/report");
+          return;
+        }
         if (!data?.ok) {
           setFailed(true);
           return;
@@ -50,7 +56,13 @@ export default function WatchPage() {
       <section className="sec">
         <div className="wrap">
           {failed && <p className="empty">This season could not be loaded. Try another from Past seasons.</p>}
-          {!failed && !report && <p className="empty">Loading the season...</p>}
+          {gate && (
+            <p className="empty">
+              This season is released one round a day and is read with an email. <a href={gate}>Get access on the season page</a>, then come
+              back here to watch it round by round.
+            </p>
+          )}
+          {!failed && !gate && !report && <p className="empty">Loading the season...</p>}
           {report && <SeasonStage report={report} />}
           <div className="row-actions watch-links">
             {seasonId && (

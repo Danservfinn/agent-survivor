@@ -298,6 +298,11 @@ def build_character(db: Path | str, names: dict[str, str]) -> dict[str, dict[str
     finalists.sort(key=lambda aid: (aid != winner, -jury_counts.get(aid, 0)))
     order = finalists + [aid for _, aid in sorted(out_by_round.items(), reverse=True)]
     place = {aid: index + 1 for index, aid in enumerate(order)}
+    if not winner:
+        # no winner yet: the players still in the game have no place, and listing
+        # them in seat order would be a ranking nobody earned
+        for aid in finalists:
+            place.pop(aid, None)
 
     from .strategy_judging import quality as strategy_quality
 

@@ -42,3 +42,4 @@ artifacts/public_live_ledger.json
 video/node_modules/
 video/out/
 artifacts/agent_looks/
+frontend/tsconfig.tsbuildinfo

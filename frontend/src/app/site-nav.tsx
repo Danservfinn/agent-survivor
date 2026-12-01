@@ -26,6 +26,8 @@ export function SiteNav() {
           <Link href="/history" aria-current={here("/history")}>
             Past seasons
           </Link>
+          {/* the Index is served by the backend too (backend/seo.py) */}
+          <a href="/index">Index</a>
         </nav>
       </div>
     </div>
