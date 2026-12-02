@@ -41,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sheet", default=None, help="paint a character model sheet to this file instead of the scenes")
     parser.add_argument("--sheet-player", default=None, help="model name of the player on the sheet (default: the winner)")
     parser.add_argument("--host-sheet", default=None, help="paint the host's model sheet to this file instead of the scenes")
+    parser.add_argument("--teasers", action="store_true",
+                        help="paint one teaser picture per day for its X post, from <teasers dir>/<season>.pictures, into --out-dir")
+    parser.add_argument("--out-dir", default=None, help="with --teasers: the folder to paint into (default: <teasers dir>/<season>-art)")
     args = parser.parse_args(argv)
 
     from backend import live_season, scene_art, season_insights
@@ -51,9 +54,21 @@ def main(argv: list[str] | None = None) -> int:
     report = build_season_report(season_dir, seasons_dir=seasons_dir)
     facts = season_insights.this_season(season_dir, report)
     only = [s.strip() for s in args.only.split(",") if s.strip()] or None
+    wanted = None
+    if args.teasers:
+        from backend import day_teaser, episode_story
+
+        lines = scene_art.picture_lines(day_teaser.store_dir() / f"{args.season}.pictures")
+        wanted = []
+        for day, spec in sorted(lines.items()):
+            story = episode_story.build(report, day, season_dir / "season.db")
+            if story is None:
+                raise SystemExit(f"day {day} is not a day of this season")
+            wanted.append(scene_art.tease_scene(report, day, spec, hidden=day_teaser.hidden_names(report, story)))
+        season_dir = Path(args.out_dir) if args.out_dir else day_teaser.store_dir() / f"{args.season}-art"
 
     if args.dry_run:
-        for scene in (scene_art.episode_scenes if args.moments else scene_art.season_scenes)(report, facts):
+        for scene in wanted if wanted is not None else (scene_art.episode_scenes if args.moments else scene_art.season_scenes)(report, facts):
             print(f"[{scene['id']}] {scene['title']}\n  caption: {scene['caption']}\n  prompt: {scene['prompt']}\n")
         return 0
 
@@ -77,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         pick = next((m for m in models if args.sheet_player and m["model"] == args.sheet_player), None) or next((m for m in models if m.get("is_winner")), models[0])
         print(json.dumps(scene_art.paint_sheet(Path(args.sheet), report, pick["agent_id"], post=post)))
         return 0
-    result = scene_art.paint(season_dir, report, facts, only=only, post=post, moments=args.moments)
+    result = scene_art.paint(season_dir, report, facts, only=only, post=post, moments=args.moments, wanted=wanted)
     print(json.dumps(result))
     return 0
 

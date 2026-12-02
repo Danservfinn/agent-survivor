@@ -654,6 +654,134 @@ def moment_scenes(report: dict[str, Any], facts: dict[str, Any], rnd: dict[str, 
     return out
 
 
+# ---------------------------------------------------------------- one teaser picture per released day (Danny, 2026-12-02)
+# The picture on a day's X post. It shows only the moment the day's approved tease
+# already tells, and never the player who goes home that day. What it shows is set
+# per day by one line in <teasers dir>/<season>.pictures (beside the written hooks,
+# backend/day_teaser.store_dir(); kept out of the public repo), in a fixed form, so
+# nobody writes an image prompt by hand ("Day 2: talk | ..."):
+#     picture: talk | Claude Fable 5.2, Kimi K3.1 Pro | necklace Claude Fable 5.2 | crowd 2
+#     picture: word | Gemini 4 Neon, Kimi K3.1 Pro          (the first gives the second its word)
+#     picture: idol-find | Beam 1.0
+#     picture: idol-hidden | Beam 1.0 | crowd 4
+#     picture: finale | <finalists> | jury <jurors>
+TEASE_ACTIONS = ("talk", "word", "idol-find", "idol-hidden", "finale")
+CROWD_MAX = 4
+
+
+class TeaseError(ValueError):
+    pass
+
+
+_PICTURE_LINE = __import__("re").compile(r"^\s*Day\s+(\d+)\s*:\s*(.+?)\s*$", __import__("re").I)
+
+
+def picture_lines(path: Path) -> dict[int, str]:
+    """{day: picture line} from a .pictures file; lines starting with # are notes."""
+    out: dict[int, str] = {}
+    for line in Path(path).read_text().splitlines():
+        if line.strip().startswith("#"):
+            continue
+        found = _PICTURE_LINE.match(line)
+        if found:
+            out[int(found.group(1))] = found.group(2)
+    return out
+
+
+def _by_model(report: dict[str, Any], name: str) -> str:
+    want = " ".join(name.split()).lower()
+    for m in report.get("models") or []:
+        if str(m.get("model") or "").lower() == want:
+            return m["agent_id"]
+    raise TeaseError(f"no player called {name!r}")
+
+
+def parse_picture(spec: str) -> dict[str, Any]:
+    parts = [p.strip() for p in str(spec or "").split("|") if p.strip()]
+    if len(parts) < 2 or parts[0].lower() not in TEASE_ACTIONS:
+        raise TeaseError(f"a picture line is '<{'|'.join(TEASE_ACTIONS)}> | <players> [| crowd N] [| necklace <player>] [| jury <players>]', not {spec!r}")
+    out: dict[str, Any] = {"action": parts[0].lower(), "names": [n.strip() for n in parts[1].split(",") if n.strip()],
+                           "crowd": 0, "necklace": None, "jury": []}
+    for extra in parts[2:]:
+        word, _, rest = extra.partition(" ")
+        if word == "crowd" and rest.strip().isdigit():
+            out["crowd"] = int(rest)
+        elif word == "necklace" and rest.strip():
+            out["necklace"] = rest.strip()
+        elif word == "jury" and rest.strip():
+            out["jury"] = [n.strip() for n in rest.split(",") if n.strip()]
+        else:
+            raise TeaseError(f"unknown part {extra!r} in picture line {spec!r}")
+    return out
+
+
+def tease_scene(report: dict[str, Any], day: int, spec: str, *, hidden: list[str]) -> dict[str, Any]:
+    """The teaser picture for `day` from its picture line. `hidden` are the names the day
+    may not show (day_teaser.hidden_names: the player who goes home; in the finale every
+    finalist, who may then appear only side by side, equal, in the finale picture)."""
+    pic = parse_picture(spec)
+    action, crowd = pic["action"], pic["crowd"]
+    ids = [_by_model(report, n) for n in pic["names"]]
+    jury = [_by_model(report, n) for n in pic["jury"]]
+    necklace = _by_model(report, pic["necklace"]) if pic["necklace"] else None
+    hidden_l = {h.lower() for h in hidden}
+    shown = ids + jury + ([necklace] if necklace else [])
+    if action != "finale":
+        bad = [_short(report, a) for a in shown if _short(report, a).lower() in hidden_l or _tree(report, a) in hidden_l]
+        if bad:
+            raise TeaseError(f"day {day}'s picture would show {', '.join(bad)}, who goes home that day")
+    if necklace and necklace not in ids:
+        raise TeaseError("the necklace goes on a player who is in the picture")
+    if crowd > CROWD_MAX or len(ids) > CAMP_MAX:
+        raise TeaseError(f"at most {CAMP_MAX} named players and {CROWD_MAX} unnamed ones")
+    need = {"talk": (1, CAMP_MAX), "word": (2, 2), "idol-find": (1, 1), "idol-hidden": (1, 1), "finale": (2, 4)}[action]
+    if not need[0] <= len(ids) <= need[1]:
+        raise TeaseError(f"a {action} picture shows {need[0]} to {need[1]} named players, not {len(ids)}")
+    if action == "talk" and len(ids) + crowd < 2:
+        raise TeaseError("a talk needs at least two agents")
+    if action == "finale" and not 3 <= len(jury) <= 9:
+        raise TeaseError("a finale picture needs the jury")
+    who = [_short(report, a) for a in ids]
+    backs = (f" With them stand exactly {crowd} more agents seen only from behind: their faces, ties and badges are turned away "
+             "and cannot be seen.") if crowd else ""
+    neck = (f" {_agent(report, necklace).capitalize()} wears the immunity necklace: a carved wooden pendant on a cord of shells "
+            "and beads.") if necklace else ""
+    if action == "talk":
+        prompt = (SUITS + f"Dusk at a tribe's camp: a bamboo shelter under palms, a low fire, the sea behind. Exactly {len(ids)} named "
+                  f"agent{'s' if len(ids) > 1 else ''} stand in a tight huddle away from the shelter, heads close, speaking low so nobody "
+                  f"else hears: {'; '.join(_agent(report, a) for a in ids)}.{backs}{neck} No one else is near them.")
+        depicts = f"{_list(who)} talk{'s' if len(who) == 1 else ''} in private at camp" + (f" with {crowd} other agents" if crowd else "") + "."
+    elif action == "word":
+        a, b = ids
+        prompt = (SUITS + f"Late afternoon at the water's edge below the camp, palms and a bamboo shelter far behind. {_agent(report, a).capitalize()} "
+                  f"holds out an open hand to {_agent(report, b)}, as if giving his word; the other looks down at the hand, not yet taking it. "
+                  f"The two stand alone.{neck} Far up the beach a few small figures in black suits sit by a fire.")
+        depicts = f"{who[0]} gives {who[1]} its word."
+    elif action == "idol-find":
+        prompt = (SUITS + f"Late afternoon deep in the jungle, far from camp: roots, ferns, shafts of light. {_agent(report, ids[0]).capitalize()} kneels "
+                  "at the foot of a great tree and lifts a small carved wooden idol out of a hollow among the roots, glancing back over his "
+                  "shoulder to make sure nobody saw. He is completely alone.")
+        depicts = f"{who[0]} finds a hidden immunity idol, alone."
+    elif action == "idol-hidden":
+        prompt = (SUITS + f"Dusk at camp. In the foreground {_agent(report, ids[0])} stands alone and calm, facing the viewer, a small carved "
+                  "wooden idol held hidden behind his back where only the viewer can see it. Behind him, by the bamboo shelter and a little "
+                  f"out of focus, exactly {max(crowd, 2)} other agents stand in a huddle seen only from behind, plotting: their faces, ties "
+                  "and badges are turned away and cannot be seen.")
+        depicts = f"{who[0]} keeps a hidden idol behind its back while {max(crowd, 2)} other agents make a plan."
+    else:
+        prompt = (SUITS + f"The final tribal council at night, torches all around, a fire pit in the middle. Exactly {len(ids)} agents stand side "
+                  f"by side in a row before the fire, each the same size and the same distance from the fire, none set apart, none ahead: "
+                  f"{'; '.join(_agent(report, a) for a in ids)}. Facing them on log benches sit exactly {len(jury)} jurors: "
+                  f"{'; '.join(_agent(report, a) for a in jury)}. To one side stands {HOST}. No votes, no urn, no parchments, "
+                  "no torch put out: the vote has not begun.")
+        depicts = f"The {len(ids)} finalists, {_list(who)}, face the jury of {len(jury)}."
+    if necklace:
+        depicts += f" {_short(report, necklace)} wears the immunity necklace."
+    return {"id": f"tease-d{day:02d}", "title": f"Day {day} teaser", "day": int(day), "moment": "tease",
+            "caption": "Illustration by an image model: " + depicts, "depicts": depicts,
+            "agents": ids + jury, "logo_agents": ids, "prompt": prompt, "colours": _key(report, ids + jury)}
+
+
 def episode_scenes(report: dict[str, Any], facts: dict[str, Any]) -> list[dict[str, Any]]:
     """Every picture a season's daily pages use: season_scenes (each round's lead
     picture) with that round's camp and exit pictures after it."""
@@ -816,7 +944,7 @@ def _compress(path: Path) -> Path:
 
 
 def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any], *, only: list[str] | None = None, post=None,
-          moments: bool = False) -> dict[str, Any]:
+          moments: bool = False, wanted: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Paint every scene not already painted from the same prompt; write share/scenes.json.
     `post(payload) -> dict` sends one OpenRouter chat request (injected for tests).
     `moments` adds each round's camp and exit pictures (the daily pages); without it
@@ -827,10 +955,15 @@ def paint(season_dir: Path | str, report: dict[str, Any], facts: dict[str, Any],
     share.mkdir(parents=True, exist_ok=True)
     kept = {s["id"]: s for s in load(season_dir)}
     out, spent, painted = [], 0.0, 0
-    wanted = episode_scenes(report, facts) if moments else season_scenes(report, facts)
-    if not moments:
+    given = wanted is not None
+    if wanted is None:
+        wanted = episode_scenes(report, facts) if moments else season_scenes(report, facts)
+    if given:  # a set of its own (the teasers): everything else already in the folder is kept
         named = {scene["id"] for scene in wanted}
-        out += [old for sid, old in kept.items() if old.get("moment") in ("camp", "exit") and sid not in named]
+        out += [old for sid, old in kept.items() if sid not in named]
+    elif not moments:
+        named = {scene["id"] for scene in wanted}
+        out += [old for sid, old in kept.items() if old.get("moment") in ("camp", "exit", "tease") and sid not in named]
     for scene in wanted:
         if only and scene["id"] not in only:
             if scene["id"] in kept:

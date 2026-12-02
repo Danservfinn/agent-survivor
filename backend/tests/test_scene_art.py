@@ -191,3 +191,68 @@ class CouncilHeadCountTest(unittest.TestCase):
         self.assertTrue(councils)
         for scene in councils:
             self.assertRegex(scene["prompt"], r"Exactly \d+ agents are at this council and no one else")
+
+
+class TeaserPictureTest(unittest.TestCase):
+    """One teaser picture per day for its X post: only what the tease tells, never who goes home."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from backend import day_teaser, episode_story
+
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.season = copy_season(Path(cls.tmp.name))
+        cls.report = build_season_report(cls.season)
+        cls.facts = season_insights.this_season(cls.season, cls.report)
+        cls.story = episode_story.build(cls.report, 1, cls.season / "season.db")
+        cls.hidden = day_teaser.hidden_names(cls.report, cls.story)
+        rnd = next(r for r in cls.report["rounds"] if r.get("eliminated_id"))
+        cls.left = cls.report["names"][rnd["eliminated_id"]]
+        cls.others = [m["model"] for m in cls.report["models"] if m["agent_id"] != rnd["eliminated_id"]]
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def test_a_talk_shows_only_the_named_players_with_no_words(self) -> None:
+        a, b = self.others[:2]
+        scene = scene_art.tease_scene(self.report, 1, f"talk | {a}, {b} | necklace {a} | crowd 2", hidden=self.hidden)
+        self.assertEqual(scene["id"], "tease-d01")
+        self.assertEqual(scene["moment"], "tease")
+        self.assertTrue(scene["caption"].startswith("Illustration by an image model: "))
+        self.assertIn(a, scene["caption"])
+        self.assertIn("immunity necklace", scene["prompt"])
+        self.assertIn("exactly 2 more agents seen only from behind", scene["prompt"])
+        self.assertNotIn(self.left, scene["caption"])
+        self.assertEqual(len(scene["logo_agents"]), 2)
+
+    def test_the_player_who_goes_home_that_day_is_refused(self) -> None:
+        for spec in (f"talk | {self.left}, {self.others[0]}", f"idol-find | {self.left}", f"word | {self.others[0]}, {self.left}"):
+            with self.assertRaises(scene_art.TeaseError):
+                scene_art.tease_scene(self.report, 1, spec, hidden=self.hidden)
+
+    def test_bad_lines_are_refused(self) -> None:
+        for spec in ("dance | X", f"talk | Nobody At All", f"word | {self.others[0]}", f"talk | {self.others[0]} | necklace {self.others[1]}",
+                     f"talk | {self.others[0]} | crowd 9", f"finale | {self.others[0]}, {self.others[1]}", "talk"):
+            with self.assertRaises(scene_art.TeaseError, msg=spec):
+                scene_art.tease_scene(self.report, 1, spec, hidden=self.hidden)
+
+    def test_the_finale_shows_the_finalists_side_by_side_and_no_vote(self) -> None:
+        fin = [self.report["names"][a] for a in self.report["finale"]["finalist_ids"]]
+        jury = [m["model"] for m in self.report["models"] if m["model"] not in fin][:5]
+        scene = scene_art.tease_scene(self.report, 9, f"finale | {', '.join(fin)} | jury {', '.join(jury)}", hidden=fin)
+        self.assertIn("none set apart", scene["prompt"])
+        self.assertIn("the vote has not begun", scene["prompt"])
+        self.assertNotIn("winner", scene["prompt"].lower())
+
+    def test_picture_lines_and_painting_a_teaser_set_keeps_the_rest(self) -> None:
+        lines = Path(self.tmp.name) / "s.pictures"
+        lines.write_text(f"# a note\nDay 1: idol-find | {self.others[0]}\nDay 2: talk | {self.others[0]}, {self.others[1]}\n")
+        self.assertEqual(sorted(scene_art.picture_lines(lines)), [1, 2])
+        out = Path(self.tmp.name) / "art"
+        wanted = [scene_art.tease_scene(self.report, 1, f"idol-find | {self.others[0]}", hidden=self.hidden)]
+        with patch.object(scene_art, "ensure_portrait", return_value=None), patch.object(scene_art, "logo_png", return_value=None):
+            first = scene_art.paint(out, self.report, self.facts, post=fake_post, wanted=wanted)
+            again = scene_art.paint(out, self.report, self.facts, post=fake_post, wanted=wanted)
+        self.assertEqual((first["painted"], again["painted"]), (1, 0))
+        self.assertTrue((out / "share" / "scene-tease-d01.png").exists() or list((out / "share").glob("scene-tease-d01.*")))
