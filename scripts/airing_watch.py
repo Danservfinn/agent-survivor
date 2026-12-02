@@ -132,6 +132,13 @@ def message(rec: dict, problems: list[str], facts: list[str], now: datetime) -> 
     return head + ": all good\n- " + "\n- ".join(facts)
 
 
+def for_alert_cmd(text: str) -> str:
+    """The alert command puts the text inside a quoted curl config value, where a raw
+    line break or quote ends the value and the send fails. Curl reads \\n, \\" and
+    \\\\ escapes there, so write them that way; Telegram gets the real line breaks."""
+    return text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--quiet", action="store_true", help="send only when something is wrong")
@@ -154,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(text)
         return 0
-    sent = subprocess.run([SEND], input=text, capture_output=True, text=True, timeout=60)
+    sent = subprocess.run([SEND], input=for_alert_cmd(text), capture_output=True, text=True, timeout=60)
     if sent.returncode != 0:
         print(f"airing watch: could not send ({sent.returncode}): {sent.stderr[-300:]}\n{text}", file=sys.stderr)
         return 1

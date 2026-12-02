@@ -65,6 +65,10 @@ class AiringWatchTest(unittest.TestCase):
         self.assertTrue(any("ON HOLD" in p for p in problems))
         self.assertTrue(any("release failed" in p for p in problems))
 
+    def test_the_text_is_escaped_for_the_alert_commands_curl_config(self) -> None:
+        self.assertEqual(watch.for_alert_cmd('card "x"\nnext \\ line'), 'card \\"x\\"\\nnext \\\\ line')
+        self.assertNotIn("\n", watch.for_alert_cmd("a\nb"))
+
     def test_new_alerts_reads_only_lines_added_since_last_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log, state = Path(tmp) / "alerts.log", Path(tmp) / "seen"
