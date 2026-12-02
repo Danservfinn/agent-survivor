@@ -28,11 +28,14 @@ def _day_page(day: int) -> str:
 
 
 class AiringWatchTest(unittest.TestCase):
+    owned = True
+
     def run_check(self, rec: dict, pages: dict[int, tuple[int, str]], sends: dict | None = None, alerts: list[str] | None = None):
         def fetch(path: str):
             return pages[int(path.rsplit("/", 1)[1])]
         with mock.patch.object(watch, "fetch", fetch), mock.patch.object(watch, "sends_for", lambda s, d: sends or {}), \
-                mock.patch.object(watch.subscribers, "stats", lambda: {"confirmed": 3, "pending": 1}):
+                mock.patch.object(watch.subscribers, "stats", lambda: {"confirmed": 3, "pending": 1}), \
+                mock.patch.object(watch.airing, "owns_here", lambda r: self.owned):
             return watch.check(rec, NOON_DAY1, alerts=alerts or [])
 
     def test_a_good_day_has_no_problems(self) -> None:
@@ -68,6 +71,13 @@ class AiringWatchTest(unittest.TestCase):
     def test_the_text_is_escaped_for_the_alert_commands_curl_config(self) -> None:
         self.assertEqual(watch.for_alert_cmd('card "x"\nnext \\ line'), 'card \\"x\\"\\nnext \\\\ line')
         self.assertNotIn("\n", watch.for_alert_cmd("a\nb"))
+
+    def test_a_mini_that_does_not_own_the_airing_is_flagged_before_noon(self) -> None:
+        self.owned = False
+        early = _rec(0, 0)
+        with mock.patch.object(watch.airing, "owns_here", lambda r: False):
+            problems, _ = watch.check(early, datetime(2026, 12, 2, 16, 0, tzinfo=timezone.utc), alerts=[])
+        self.assertTrue(any("does NOT own the airing" in p for p in problems), problems)
 
     def test_new_alerts_reads_only_lines_added_since_last_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

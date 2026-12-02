@@ -281,6 +281,29 @@ class ReleaseTest(AiringCase):
             airing.release(self.sid, 1, seasons_dir=other, purge=False)
         self.assertEqual(airing.record(self.sid)["released"], 0)
 
+    def test_a_new_dhcp_hostname_does_not_stop_the_clock(self) -> None:
+        # 2026-12-02: socket.gethostname() turned from "kublai-2.local" into "Mac.attlocal.net"
+        # overnight; the Bonjour name stayed, and the clock must still release
+        with patch.object(airing, "machine_name", return_value="kublai-2.local"):
+            rec = self.plan()
+        self.assertEqual(rec["host"], "kublai-2.local")
+        noon = datetime(2026, 12, 2, 12, 0, 5, tzinfo=NY)
+        with patch.object(airing, "machine_name", return_value="kublai-2.local"), patch.object(airing.socket, "gethostname", return_value="Mac.attlocal.net"):
+            self.assertTrue(airing.owns_here(airing.record(self.sid)))
+            self.assertEqual(airing.tick(noon, purge=False), {"season": self.sid, "episode": 1})
+
+    def test_a_due_day_that_cannot_be_released_here_is_alerted_once(self) -> None:
+        with patch.object(airing, "machine_name", return_value="other-mac.local"):
+            self.plan()
+        airing._warned.clear()
+        noon = datetime(2026, 12, 2, 12, 0, 5, tzinfo=NY)
+        with patch.object(season_run, "alert") as alert:
+            self.assertIsNone(airing.tick(noon, purge=False))
+            self.assertIsNone(airing.tick(noon, purge=False))
+        self.assertEqual(alert.call_count, 1)
+        self.assertIn("day 1 is due but this server does not own the airing", alert.call_args[0][0])
+        self.assertEqual(airing.record(self.sid)["released"], 0)
+
     def test_the_finale_puts_the_whole_season_back(self) -> None:
         before = airing.sha256_file(self.season_dir / "season.db") if False else None
         rec = self.plan()

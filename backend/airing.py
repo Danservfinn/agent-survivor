@@ -603,7 +603,7 @@ def plan(season: str, *, start_date: str, at: str = DEFAULT_TIME, tz: str = DEFA
         rec = _save({
             "season": season, "label": label, "status": "building", "start_date": start_date, "time": at, "tz": tz, "every_days": 1,
             "episodes": episodes, "released": 0, "releases": [], "hold": False,
-            "seasons_dir": str(base.resolve()), "host": socket.gethostname(), "full_sha256": full_sha,
+            "seasons_dir": str(base.resolve()), "host": machine_name(), "full_sha256": full_sha,
             "prior_visibility": {"state": prior.get("state"), "token": prior.get("token")},
             "key": prior.get("token") or secrets.token_urlsafe(18),
             "cast": _cast(season_dir / "season.db"), "planned_at": _now().isoformat(timespec="seconds"),
@@ -651,8 +651,35 @@ def _lock(season: str) -> Iterator[None]:
 
 # ------------------------------------------------------------------ releasing
 
+def machine_name() -> str:
+    """This machine's stable name: the Bonjour name set in Sharing ("kublai-2.local").
+    socket.gethostname() on a Mac follows the network, so a new DHCP lease can turn
+    "kublai-2.local" into "Mac.attlocal.net" overnight; that once left the clock
+    believing another machine owned the airing (2026-12-02)."""
+    try:
+        import subprocess
+
+        local = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:  # noqa: BLE001 - not a Mac, or scutil missing
+        local = ""
+    return f"{local}.local" if local else socket.gethostname()
+
+
+def machine_names() -> set[str]:
+    """Every name this machine answers to, in lower case."""
+    return {n.lower() for n in (machine_name(), socket.gethostname()) if n}
+
+
 def _owns(rec: dict[str, Any], base: Path) -> bool:
-    return str(base.resolve()) == rec.get("seasons_dir") and socket.gethostname() == rec.get("host")
+    return str(base.resolve()) == rec.get("seasons_dir") and str(rec.get("host") or "").lower() in machine_names()
+
+
+def owns_here(rec: dict[str, Any]) -> bool:
+    """Whether this machine is the one that releases `rec` (for the operator's checks)."""
+    return _owns(rec, Path(rec.get("seasons_dir") or "."))
+
+
+_warned: set[tuple[str, int]] = set()
 
 
 def release(season: str, episode: int, *, seasons_dir: Path | None = None, purge: bool = True) -> dict[str, Any]:
@@ -723,9 +750,16 @@ def tick(now: datetime | None = None, *, seasons_dir: Path | None = None, purge:
     if not rec or rec.get("hold"):
         return None
     base = Path(seasons_dir) if seasons_dir else seasons_root()
-    if not _owns(rec, base):
-        return None
     due = due_episode(rec, now)
+    if not _owns(rec, base):
+        # a day that is due but cannot be released here is said out loud, once
+        if due > int(rec.get("released") or 0) and (rec["season"], due) not in _warned:
+            _warned.add((rec["season"], due))
+            from . import season_run
+
+            season_run.alert(f"{rec['season']}: day {due} is due but this server does not own the airing "
+                             f"(record: host {rec.get('host')}, {rec.get('seasons_dir')}; here: {sorted(machine_names())}, {base.resolve()}). Nothing was released.")
+        return None
     if due <= int(rec.get("released") or 0):
         return None
     # after downtime, go straight to the latest due episode: one swap, one email

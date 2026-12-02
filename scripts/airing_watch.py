@@ -88,6 +88,8 @@ def check(rec: dict, now: datetime, *, alerts: list[str]) -> tuple[list[str], li
     facts: list[str] = []
     if rec.get("hold"):
         problems.append("the season is ON HOLD: nothing is released until someone resumes it")
+    if rec.get("status") == "airing" and not airing.owns_here(rec):
+        problems.append(f"this Mini does NOT own the airing (record host {rec.get('host')}, here {sorted(airing.machine_names())}): the clock will not release")
     if due == 0:
         return problems, ["no day is due yet"]
     if released < due:
