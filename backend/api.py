@@ -1294,6 +1294,35 @@ _TEASER_NOTICES = {
 }
 
 
+def _day_tease(report: dict[str, Any], story: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A day's tease for its link preview: the approved email subject and preview, or
+    the rule-built one (backend/day_teaser.py). None if it cannot be built; the
+    preview then says only which day it is."""
+    if not story:
+        return None
+    try:
+        from . import day_teaser
+
+        return day_teaser.teaser(report, story)
+    except Exception:  # noqa: BLE001 - a preview without a tease still gives nothing away
+        return None
+
+
+def _shown_tease(report: dict[str, Any] | None, season_dir: Path | None, day: int | None) -> dict[str, Any] | None:
+    """The tease of the day the season page shows: `day` if it is out, else the newest."""
+    if not report or season_dir is None:
+        return None
+    try:
+        from . import episode_story
+        from .episode_text import days
+
+        released = [d["day"] for d in days(report)]
+        shown = day if day in released else (released[-1] if released else None)
+        return _day_tease(report, episode_story.build(report, shown, season_dir / "season.db")) if shown else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _teaser_page(season_id: str, season_dir: Path | None, request: Request | None, day: int | None = None) -> Response | None:
     """The public page of a season read with an email (backend/season_teaser.py), or
     None when the season has no airing record. `season_dir` is None before its first release."""
@@ -1314,6 +1343,7 @@ def _teaser_page(season_id: str, season_dir: Path | None, request: Request | Non
         facts, report, site=_site(), day=day, card_days=cards, notice=notice,
         joined=(welcome or _reader(request) is not None) and not notice, mail=_mail_on(),
         share_version=f"?v=e{facts['episode']}" if facts.get("episode") else "",
+        tease=_shown_tease(report, season_dir, day),
     )
     headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_teaser.TEASER_CSP,
                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
@@ -1443,7 +1473,7 @@ def season_report_day_page(season_id: str, day: int, k: str | None = None, s: st
     query = f"k={key}" if private is not None else ""
     html = season_episode.render(
         story, facts, site=_site(), reader=private is not None or _reader(request) is not None, released=len(released_days(report)),
-        card_days=cards, notice=notice, share_query=query, link_query=query,
+        card_days=cards, notice=notice, share_query=query, link_query=query, tease=_day_tease(report, story),
     )
     headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_episode.EPISODE_CSP,
                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}

@@ -105,6 +105,18 @@ def _cast(facts: dict[str, Any], report: dict[str, Any] | None) -> str:
     return '<ul class="cast">' + "".join(items) + "</ul>" if items else ""
 
 
+TEASE_IMAGE = "/season-teaser.jpg"  # frontend/public: the roster on the beach, before anyone goes home
+
+
+def tease_card(name: str, day: int, total: int, tease: dict[str, Any] | None) -> tuple[str, str]:
+    """The title and text of a day's link preview: the tease, never the result."""
+    subject = str((tease or {}).get("subject") or "").strip()
+    preview = str((tease or {}).get("preview") or "").strip()
+    title = f"{name}, Day {day} of {total}" + (f": {subject}" if subject else "")
+    text = preview or ("Who goes home? One round of the season, released today." if day < total else "Who wins? The final round of the season.")
+    return title, text[:300]
+
+
 def _form(season: str, next_path: str, button: str) -> str:
     return (
         '<form method="post" action="/api/subscribe">'
@@ -120,7 +132,7 @@ def _form(season: str, next_path: str, button: str) -> str:
 
 def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, day: int | None = None,
            card_days: set[int] | None = None, notice: str | None = None, share_version: str = "",
-           joined: bool = False, mail: bool = True) -> str:
+           joined: bool = False, mail: bool = True, tease: dict[str, Any] | None = None) -> str:
     """The teaser for a season. `report` is the public folder's report (None before
     the first release); `day` fixes the page on one released day (its own link preview)."""
     season = str(facts.get("season") or "")
@@ -135,7 +147,7 @@ def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, d
 
     if shown:
         heading = f"Day {shown['day']} of {total}: {shown['headline']}"
-        title = f"{name}, Day {shown['day']} of {total}: {shown['headline']}"
+        title, teased = tease_card(name, int(shown["day"]), total, tease)  # the preview teases, never the result
     elif facts.get("complete") and report and (report.get("season") or {}).get("winner"):
         heading = title = f"{name}: {report['season']['winner']} wins"
     else:
@@ -154,8 +166,8 @@ def render(facts: dict[str, Any], report: dict[str, Any] | None, *, site: str, d
     else:
         status = ""
     lead = f"{players} AI agents from {len({_lab(p.get('model_id')) for p in facts.get('cast') or []}) or players} labs play Survivor: they make pacts, lie, hunt for hidden idols and vote each other out, and a jury of the players they beat picks the winner. One round is released each day."
-    description = (f"{heading}. " if shown else "") + lead
-    image = f"{site}/report/{season}/share/day-{shown['day']:02d}.png{share_version}" if shown and shown["day"] in card_days else None
+    description = f"{teased} {lead}" if shown else lead
+    image = f"{site}{TEASE_IMAGE}"
 
     head = [
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',

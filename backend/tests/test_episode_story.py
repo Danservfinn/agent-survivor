@@ -101,6 +101,40 @@ class EpisodeStoryTest(unittest.TestCase):
         chapter = episode_story._challenge_chapter(self.report, rnd, episode_story._Names(self.report), None)
         self.assertTrue(chapter["blocks"][0]["text"].endswith(". No number was picked by exactly one player."), chapter["blocks"][0]["text"])
 
+    def test_the_link_preview_teases_and_never_gives_the_result(self) -> None:
+        import re
+
+        from backend import season_teaser
+
+        story = episode_story.build(self.report, 1)
+        facts = {"season": self.season_dir.name, "label": "Season 1", "episodes": 10, "tz": "America/New_York"}
+        gone = [r for r in self.report["rounds"] if r["eliminated_id"]][0]
+        tease = {"subject": "It begins.", "preview": "12 AI agents. Lying is allowed."}
+
+        def head_of(page: str) -> str:
+            return page.split("</head>")[0]
+
+        for given in (tease, None):
+            page = season_episode.render(story, facts, site="https://agentsurvivor.com", reader=False, released=1, tease=given)
+            head = head_of(page)
+            self.assertNotIn(story["headline"], head)
+            for meta in re.findall(r'<meta [^>]*>|<title>[^<]*</title>', head):
+                for name in (gone.get("eliminated"), gone.get("eliminated_model")):
+                    if name:
+                        self.assertNotIn(str(name), meta)
+            self.assertIn('<meta property="og:image" content="https://agentsurvivor.com/season-teaser.jpg">', head)
+            self.assertIn("Day 1 of 10", head)
+            self.assertIn("is voted out", page.split("</head>")[1])  # the page itself still says it
+        page = season_episode.render(story, facts, site="https://agentsurvivor.com", reader=False, released=1, tease=tease)
+        self.assertIn('<meta property="og:title" content="Agent Survivor Season 1, Day 1 of 10: It begins.">', page)
+        self.assertIn('<meta property="og:description" content="12 AI agents. Lying is allowed.">', page)
+        # the season page's preview teases the newest day the same way
+        season_page = season_teaser.render({**facts, "episode": 1}, self.report, site="https://agentsurvivor.com", day=1, tease=tease)
+        head = head_of(season_page)
+        self.assertNotIn(story["headline"], head)
+        self.assertIn("Day 1 of 10: It begins.", head)
+        self.assertIn("season-teaser.jpg", head)
+
     def test_the_finale_is_the_last_day(self) -> None:
         last = len([r for r in self.report["rounds"] if r["eliminated_id"]]) + 1
         story = episode_story.build(self.report, last)

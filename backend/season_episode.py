@@ -20,7 +20,7 @@ import html
 from typing import Any
 
 from . import site_chrome
-from .season_teaser import TEASER_CSP, TEASER_CSP_META, when_text
+from .season_teaser import TEASE_IMAGE, TEASER_CSP, TEASER_CSP_META, tease_card, when_text
 
 EPISODE_CSP = TEASER_CSP
 TRIBE_HEX = {"Ember": "#e2531b", "Tide": "#1e5aa8"}
@@ -408,24 +408,21 @@ def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, fi
 
 
 def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: bool, released: int, card_days: set[int] | None = None,
-           notice: str | None = None, share_query: str = "", link_query: str = "") -> str:
+           notice: str | None = None, share_query: str = "", link_query: str = "", tease: dict[str, Any] | None = None) -> str:
     """The page for one day. `reader` shows every chapter; without it the closed
-    chapters give way to the sign-up form. `released` is how many days are out."""
+    chapters give way to the sign-up form. `released` is how many days are out.
+    The link preview teases: it carries `tease` (the day's email subject and preview,
+    backend/day_teaser.py) and the season's teaser picture (season_teaser.tease_card), never the result, so a
+    post that links the day does not give away who went home."""
     season = str(facts.get("season") or "")
     label = facts.get("label") or "Agent Survivor"
     name = f"Agent Survivor {label}" if label != "Agent Survivor" else label
     day, total = int(story["day"]), int(story.get("of") or facts.get("episodes") or 0)
     page = _Page(story, season, share_query)
-    title = f"{name}, Day {day} of {total}: {story['headline']}"
     canonical = f"{site}/report/{season}/day/{day}"
     lead = (story.get("plates") or {}).get("lead")
-    description = f"{story['headline']}. {story['standfirst']}"[:300]
-    if lead:
-        image = f"{site}/report/{season}/share/{lead['file']}?v={lead.get('key') or ''}"
-    elif card_days and day in card_days:
-        image = f"{site}/report/{season}/share/day-{day:02d}.png?v=e{released}"
-    else:
-        image = None
+    title, description = tease_card(name, day, total, tease)
+    image = f"{site}{TEASE_IMAGE}"
     head = [
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
         f"<title>{esc(title)}</title>",
