@@ -767,7 +767,7 @@ def tease_scene(report: dict[str, Any], day: int, spec: str, *, hidden: list[str
                   "wooden idol held hidden behind his back where only the viewer can see it. Behind him, by the bamboo shelter and a little "
                   f"out of focus, exactly {max(crowd, 2)} other agents stand in a huddle seen only from behind, plotting: their faces, ties "
                   "and badges are turned away and cannot be seen.")
-        depicts = f"{who[0]} keeps a hidden idol behind its back while {max(crowd, 2)} other agents make a plan."
+        depicts = f"{who[0]} keeps a hidden idol to itself while {max(crowd, 2)} other agents make a plan."
     else:
         prompt = (SUITS + f"The final tribal council at night, torches all around, a fire pit in the middle. Exactly {len(ids)} agents stand side "
                   f"by side in a row before the fire, each the same size and the same distance from the fire, none set apart, none ahead: "
