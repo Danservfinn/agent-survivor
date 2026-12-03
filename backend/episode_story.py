@@ -165,9 +165,19 @@ def round_moves(db: Any, round_number: int, report: dict[str, Any]) -> dict[str,
 
     with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)) as conn:
         conn.row_factory = sqlite3.Row
-        for row in rows(conn, "SELECT agent_id, text FROM Strategies WHERE round = ? ORDER BY id", (rn,)):
-            if row["text"]:
-                out["strategies"].append({"who": row["agent_id"], "text": _clip(row["text"], 900)})
+        # the strategy a player went into the day with. A round's own note is written after
+        # its vote (the notebook step), so it knows how the day ended: show the one rewritten
+        # the night before, and on day one the game plan written before the first round
+        if rn > 1:
+            for row in rows(conn, "SELECT agent_id, text FROM Strategies WHERE round = ? ORDER BY id", (rn - 1,)):
+                if row["text"]:
+                    out["strategies"].append({"who": row["agent_id"], "text": _clip(row["text"], 900)})
+        else:
+            for row in rows(conn, "SELECT agent_id, plan FROM GamePlans WHERE round = 1 ORDER BY id"):
+                plan = _json(row["plan"], {})
+                text = (plan.get("how_to_win") or plan.get("identity")) if isinstance(plan, dict) else plan
+                if text and row["agent_id"] not in {s["who"] for s in out["strategies"]}:
+                    out["strategies"].append({"who": row["agent_id"], "text": _clip(str(text), 900)})
         statements = rows(conn, "SELECT agent_id, truth, said, purpose, goal_vote, listeners FROM Lies WHERE round = ? ORDER BY id", (rn,))
         out["statements"] = len(statements)
         for row in statements:
@@ -263,10 +273,17 @@ def _playbook_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, 
         return None
     left = rnd.get("eliminated_id")
     entries.sort(key=lambda e: (e["who"] != left, not e["called"], e["who"]))
-    called = sum(1 for e in entries if e["called"])
-    lead = (f"Before the talks, each player writes down its strategy and a plan for the day that no other player sees. "
-            f"{called} of {len(entries)} named the player who went home.")
-    return {"id": "playbook", "title": "The playbook", "open": False, "blocks": [{"type": "p", "text": lead}, {"type": "playbook", "rows": entries}]}
+    first = rnd.get("round") == 1
+    lead = ("Before the first round each player wrote a game plan, and before the talks it writes a plan for the day. No other player sees either."
+            if first else "Each player goes into the day with the strategy it rewrote the night before, and writes a plan for the day before the talks. "
+            "No other player sees either.")
+    # counted as the exit chapter counts them: the plans that named someone
+    named = [p for p in rnd.get("plans") or [] if p.get("expected_out_id")]
+    if named and rnd.get("eliminated_id"):
+        called = sum(1 for p in named if p.get("called_it"))
+        lead += f" {called} of the {len(named)} players who named someone in their plan named the player who went home."
+    return {"id": "playbook", "title": "The playbook", "open": False,
+            "blocks": [{"type": "p", "text": lead}, {"type": "playbook", "rows": entries, "label": "Its game plan" if first else "Its strategy"}]}
 
 
 def _lies_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, moves: dict[str, Any]) -> dict[str, Any] | None:
@@ -340,7 +357,10 @@ def _challenge_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names,
     game = GAMES.get(str(ch.get("type") or ""), str(ch.get("type") or "the challenge").replace("_", " ").capitalize())
     blocks: list[dict[str, Any]] = [{"type": "p", "text": f"The challenge was {game}." + (f" {_sentence(_clip(ch['headline'], 240)).rstrip('.')}." if ch.get("headline") else "")}]
     if tribes.get("winning_tribe") and tribes.get("losing_tribe"):
-        blocks.append({"type": "p", "text": f"{tribes['winning_tribe']} won. {tribes['losing_tribe']} went to council to vote one of its own out."})
+        # a level result is settled by lot (backend/party_games.py); say so, or "won" reads as a mistake
+        lots = "draw of lots" in str(ch.get("decided_by") or "")
+        won = f"It went to a draw of lots, and {tribes['winning_tribe']} won." if lots else f"{tribes['winning_tribe']} won."
+        blocks.append({"type": "p", "text": f"{won} {tribes['losing_tribe']} went to council to vote one of its own out."})
     immune = [a for a in ch.get("immunity_ids") or [] if a]
     if immune:
         blocks.append({"type": "p", "text": f"{_join([who.full(a) for a in immune])} won immunity and could not be voted out."})
@@ -349,10 +369,17 @@ def _challenge_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names,
     return {"id": "challenge", "title": "The challenge", "open": True, "blocks": blocks}
 
 
-def _moves_chapter(moves: dict[str, Any]) -> dict[str, Any] | None:
+def _moves_chapter(moves: dict[str, Any], rnd: dict[str, Any] | None = None) -> dict[str, Any] | None:
     rows = moves.get("challenge_moves") or []
     if not rows:
         return None
+    tribes = (rnd or {}).get("tribes") or {}
+    members = tribes.get("members") or {}
+    if tribes.get("tribal") and len(members) > 1:
+        # each player under its tribe, so a reader sees which side played what
+        order = {aid: (i, tribe) for i, (tribe, ids) in enumerate(members.items()) for aid in ids}
+        rows = sorted(({**r, "tribe": order.get(r["who"], (len(members), ""))[1]} for r in rows),
+                      key=lambda r: order.get(r["who"], (len(members), ""))[0])
     return {"id": "moves", "title": "Every move, and why", "open": False, "blocks": [
         {"type": "p", "text": "What each player played in the challenge, with the reason it gave. Some play to win; some lose on purpose."},
         {"type": "challenge_moves", "rows": rows}]}
@@ -374,7 +401,8 @@ def _camp_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, plat
     for talk in ordered[:TALKS_SHOWN]:
         blocks.append({"type": "talk", "participants": talk.get("participants") or [],
                        "lines": [{"who": line.get("agent_id"), "text": _clip(line.get("text"))} for line in talk["lines"][:LINES_PER_TALK]],
-                       "more": max(0, len(talk["lines"]) - LINES_PER_TALK)})
+                       "more": max(0, len(talk["lines"]) - LINES_PER_TALK),
+                       "rest": [{"who": line.get("agent_id"), "text": _clip(line.get("text"))} for line in talk["lines"][LINES_PER_TALK:]]})
     settled = [p for p in rnd.get("promises") or [] if p.get("status") in ("kept", "broken")]
     broken = [p for p in settled if p["status"] == "broken"]
     if settled:
@@ -534,7 +562,7 @@ def build(report: dict[str, Any], day: int, db: Any = None) -> dict[str, Any] | 
     chapters = [
         _state_chapter(report, rnd, who),
         _challenge_chapter(report, rnd, who, None),
-        _moves_chapter(moves),
+        _moves_chapter(moves, rnd),
         _playbook_chapter(report, rnd, who, moves),
         _camp_chapter(report, rnd, who, shots.get("camp")),
         _lies_chapter(report, rnd, who, moves) or _private_chapter(report, rnd, who),

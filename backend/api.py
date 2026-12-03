@@ -1474,6 +1474,7 @@ def season_report_day_page(season_id: str, day: int, k: str | None = None, s: st
     html = season_episode.render(
         story, facts, site=_site(), reader=private is not None or _reader(request) is not None, released=len(released_days(report)),
         card_days=cards, notice=notice, share_query=query, link_query=query, tease=_day_tease(report, story),
+        joined=request is not None and request.query_params.get("welcome") in ("1", "2") and not notice, mail=_mail_on(),
     )
     headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_episode.EPISODE_CSP,
                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
@@ -1853,7 +1854,8 @@ def season_report_data(season_id: str, name: str, k: str | None = None, request:
 # acts, so a mail scanner that follows links can neither confirm nor unsubscribe.
 _signup_hits: dict[str, list[float]] = {}
 SIGNUPS_PER_10_MIN = 8
-_RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}(?:/narrative(?:/day/[1-9]\d?)?)?|results|watch|history)?$")
+_RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}(?:/narrative(?:/day/[1-9]\d?)?|/day/[1-9]\d?)?|results|watch|history)?$")
+_DAY_PATH = re.compile(r"^/report/[A-Za-z0-9_-]{1,80}/day/[1-9]\d?$")
 
 
 def _signup_limited(ip: str) -> bool:
@@ -1920,6 +1922,8 @@ async def api_subscribe(request: Request) -> Response:
                                               headers={"Cache-Control": "no-store"})
         else:
             where = f"{back}?e={code}" if code else f"{back}?welcome={1 if _mail_on() else 2}"
+            if _DAY_PATH.fullmatch(back):
+                where += "#rest"  # back where the form was: the day's rest, now open, or the form with what went wrong
             response = Response(status_code=303, headers={"Location": where, "Cache-Control": "no-store"})
         if subscriber is not None:
             _set_access_cookie(response, subscriber)

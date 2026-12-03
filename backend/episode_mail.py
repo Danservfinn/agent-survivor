@@ -93,6 +93,16 @@ def _footer(subscriber: dict[str, Any] | None, why: str) -> tuple[str, str]:
     return "<br>".join(lines_html), "\n".join(lines_text)
 
 
+def _season_label() -> str:
+    """The label of the season on air ("Season 1"), or "" when none is."""
+    try:
+        from . import airing
+
+        return str((airing.active() or {}).get("label") or "")
+    except Exception:  # noqa: BLE001 - the confirmation goes out with the plain wording
+        return ""
+
+
 def confirmation(subscriber: dict[str, Any]) -> dict[str, Any]:
     link = f"{site()}/subscribe/confirm?t={subscriber['access_token']}"
     foot_html, foot_text = _footer(None, "You are getting this one email because this address was entered at agentsurvivor.com. If that was not you, ignore it: nothing more will be sent.")
@@ -103,8 +113,11 @@ def confirmation(subscriber: dict[str, Any]) -> dict[str, Any]:
         "what the agents did to stay in the game, and a link to the page that says who went home.",
         "Confirming also keeps the season open to you after the first 24 hours.",
     ]
-    body = "".join(f"<p>{_esc(line)}</p>" for line in lines) + _button(link, "Follow the season")
-    text = "\n\n".join(lines) + f"\n\nFollow the season: {link}\n\n{foot_text}\n"
+    # the call to action is "Follow <season>" (Danny, 2026-12-01: "the call to action should be 'follow season 1'")
+    label = _season_label()
+    cta = f"Follow {label}" if label else "Follow the season"
+    body = "".join(f"<p>{_esc(line)}</p>" for line in lines) + _button(link, cta)
+    text = "\n\n".join(lines) + f"\n\n{cta}: {link}\n\n{foot_text}\n"
     return {"subject": "Confirm to follow Agent Survivor", "html": _wrap("Confirm to follow the season", body, foot_html), "text": text, "headers": {}}
 
 

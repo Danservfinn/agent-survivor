@@ -193,6 +193,12 @@ details.fold .inner{padding:0 14px 14px}
 .cmoves th,.cmoves td{padding:9px 12px;border-bottom:2px solid rgba(22,19,14,.18);text-align:left;vertical-align:top}
 .cmoves th{background:var(--ink);color:var(--sun);font:700 10.5px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase}
 .cmoves td:first-child{white-space:nowrap;font:800 14.5px/1.3 var(--slab)}.cmoves td.mv{font:700 14px/1.3 var(--mono);white-space:nowrap}
+.cmoves td.p small{display:block;margin-top:2px;font:400 11.5px/1.3 var(--mono);color:var(--soft);white-space:normal}.cmoves td.p .dot{margin-right:6px}
+.cmoves tr.grp th{background:var(--band);color:#fff;font:700 11px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;padding:6px 12px}
+.talk details.fold.rest{margin:6px 0 0;border-width:2px;background:transparent}.talk details.fold.rest summary{font-size:12.5px;padding:7px 10px}
+.talk details.fold.rest .inner{padding:4px 10px 6px}
+.joined{margin:10px 0 40px;padding:22px 24px;background:var(--card);border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink)}
+.joined h2{margin:0 0 6px;font:900 26px/1.1 var(--slab);color:var(--jungle)}.joined p{margin:0;max-width:60ch}
 .bars{list-style:none;margin:0;padding:0;display:grid;gap:9px}
 .bars li{display:grid;gap:4px}.bars .who{font:700 14.5px/1.2 var(--slab)}
 .bars .bar{display:flex;gap:2px;height:14px}
@@ -278,7 +284,13 @@ class _Page:
         if kind == "talk":
             names = ", ".join(esc(self.cast.get(a, {}).get("alias") or self.cast.get(a, {}).get("name") or "a player") for a in block["participants"])
             lines = "".join(f'<div class="line"><div class="by">{self.who(line["who"])}</div><p>{esc(line["text"])}</p></div>' for line in block["lines"])
-            more = f'<p class="more">+ {block["more"]} more {"line" if block["more"] == 1 else "lines"} in this talk, on the report.</p>' if block.get("more") else ""
+            rest = block.get("rest") or []
+            if rest:
+                extra = "".join(f'<div class="line"><div class="by">{self.who(line["who"])}</div><p>{esc(line["text"])}</p></div>' for line in rest)
+                more = (f'<details class="fold rest"><summary>{len(rest)} more {"line" if len(rest) == 1 else "lines"} in this talk</summary>'
+                        f'<div class="inner">{extra}</div></details>')
+            else:  # a story built before the rest was kept: say how much is left out
+                more = f'<p class="more">+ {block["more"]} more {"line" if block["more"] == 1 else "lines"} in this talk.</p>' if block.get("more") else ""
             return f'<div class="talk"><h3>In private · {names}</h3>{lines}{more}</div>'
         if kind == "private":
             note = f"<small>{esc(block['note'])}</small>" if block.get("note") else ""
@@ -305,7 +317,7 @@ class _Page:
             cards = []
             for row in block["rows"]:
                 tag = '<u><span class="tag yes">called it</span></u>' if row.get("called") else ""
-                strat = f"<h3>Its strategy</h3><p>{esc(row['text'])}</p>" if row.get("text") else ""
+                strat = f"<h3>{esc(block.get('label') or 'Its strategy')}</h3><p>{esc(row['text'])}</p>" if row.get("text") else ""
                 plan = f"<h3>Its plan for the day</h3><p>{esc(row['plan'])}</p>" if row.get("plan") else ""
                 note = f"<small>{esc(row['note'])}</small>" if row.get("note") else ""
                 cards.append(f'<article class="play"><header>{self.who(row["who"])}{tag}</header><div class="body">{strat}{plan}{note}</div></article>')
@@ -337,7 +349,15 @@ class _Page:
                              f'<div class="t">{self.who(item["who"])} {esc(item["text"])}</div>{note}</li>')
             return f'<ul class="moves">{"".join(items)}</ul>'
         if kind == "challenge_moves":
-            rows = "".join(f'<tr><td>{self.alias(r["who"])}</td><td class="mv">{esc(r["move"])}</td><td>{esc(r["why"])}</td></tr>' for r in block["rows"])
+            cells, tribe = [], None
+            for r in block["rows"]:
+                if r.get("tribe") and r["tribe"] != tribe:
+                    tribe = r["tribe"]
+                    cells.append(f'<tr class="grp" style="--band:{TRIBE_HEX.get(tribe, "#16130e")}"><th colspan="3" scope="colgroup">{esc(tribe)}</th></tr>')
+                row = self.cast.get(r["who"]) or {}
+                model = f"<small>{esc(row['name'])}</small>" if row.get("alias") else ""
+                cells.append(f'<tr><td class="p">{self.dot(r["who"])}{self.alias(r["who"])}{model}</td><td class="mv">{esc(r["move"])}</td><td>{esc(r["why"])}</td></tr>')
+            rows = "".join(cells)
             return f'<table class="cmoves"><thead><tr><th scope="col">Player</th><th scope="col">Move</th><th scope="col">Why, in its words</th></tr></thead><tbody>{rows}</tbody></table>'
         if kind == "list":
             items = "".join(f"<li>{esc(item)}</li>" for item in block["items"])
@@ -388,9 +408,55 @@ def _cast_key(page: _Page) -> str:
     return f'<div class="box"><h2>The roster</h2><ul class="castkey">{"".join(rows)}</ul></div>'
 
 
+def _norm(text: Any) -> str:
+    return " ".join(str(text or "").replace("…", " ").split()).lower()
+
+
+def with_quote(story: dict[str, Any], tease: dict[str, Any] | None) -> dict[str, Any]:
+    """The day's email quotes one thing a player said (backend/day_teaser.py). A reader who
+    clicks through should find it among the lies shown, not folded away: move it to the top."""
+    said = _norm(((tease or {}).get("quote") or {}).get("said"))
+    if len(said) < 20:
+        return story
+
+    def same(row: dict[str, Any]) -> bool:
+        other = _norm(row.get("said"))
+        n = min(len(said), len(other), 120)
+        return n >= 20 and said[:n] == other[:n]
+
+    chapters = []
+    for chapter in story.get("chapters") or []:
+        blocks = chapter.get("blocks") or []
+        lies = [b for b in blocks if b.get("type") == "lie"]
+        if chapter.get("id") != "lies" or any(same(b) for b in lies):
+            chapters.append(chapter)
+            continue
+        out, hit = [], None
+        for block in blocks:
+            if block.get("type") == "more_lies" and hit is None:
+                hit = next((r for r in block["rows"] if same(r)), None)
+                rows = [r for r in block["rows"] if r is not hit]
+                if rows:
+                    out.append({**block, "rows": rows})
+            else:
+                out.append(block)
+        if hit is not None:
+            at = next((i for i, b in enumerate(out) if b.get("type") == "lie"), len(out))
+            out.insert(at, {"type": "lie", **hit})
+        chapters.append({**chapter, "blocks": out})
+    return {**story, "chapters": chapters}
+
+
+def _joined(day: int, mail: bool) -> str:
+    """Shown where the sign-up form was, to a reader who has just given an email."""
+    inbox = " Check your inbox to confirm your email: that keeps this access and sends you each new round." if mail else ""
+    return (f'<section class="joined" id="rest" role="status"><h2>You are in.</h2>'
+            f"<p>The rest of day {day} is open below, on this device.{esc(inbox)}</p></section>")
+
+
 def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, notice: str | None, label: str = "the season") -> str:
     items = "".join(f"<li><b>{first + i:02d}</b>{esc(c['title'])}</li>" for i, c in enumerate(closed))
-    back = f"/report/{season}"
+    back = f"/report/{season}/day/{int(story['day'])}"  # a reader who signs up comes back to this day, now open
     warn = f'<p class="notice" role="alert">{esc(notice)}</p>' if notice else ""
     return (
         '<section class="locked" id="rest">'
@@ -408,7 +474,8 @@ def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, fi
 
 
 def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: bool, released: int, card_days: set[int] | None = None,
-           notice: str | None = None, share_query: str = "", link_query: str = "", tease: dict[str, Any] | None = None) -> str:
+           notice: str | None = None, share_query: str = "", link_query: str = "", tease: dict[str, Any] | None = None,
+           joined: bool = False, mail: bool = True) -> str:
     """The page for one day. `reader` shows every chapter; without it the closed
     chapters give way to the sign-up form. `released` is how many days are out.
     The link preview teases: it carries `tease` (the day's email subject and preview,
@@ -418,6 +485,7 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
     label = facts.get("label") or "Agent Survivor"
     name = f"Agent Survivor {label}" if label != "Agent Survivor" else label
     day, total = int(story["day"]), int(story.get("of") or facts.get("episodes") or 0)
+    story = with_quote(story, tease)
     page = _Page(story, season, share_query)
     canonical = f"{site}/report/{season}/day/{day}"
     lead = (story.get("plates") or {}).get("lead")
@@ -438,7 +506,10 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
     q = f"?{link_query}" if link_query else ""
     open_chapters = [c for c in story["chapters"] if c.get("open") or reader]
     closed = [c for c in story["chapters"] if not (c.get("open") or reader)]
-    chapters = _figures(story) + "".join(page.chapter(c, i) for i, c in enumerate(open_chapters, start=1))
+    # `joined`: the reader has just signed up from this page's form; say so where the form was
+    gate = next((i for i, c in enumerate(open_chapters) if not c.get("open")), None) if reader and joined else None
+    chapters = _figures(story) + "".join((_joined(day, mail) if i - 1 == gate else "") + page.chapter(c, i)
+                                         for i, c in enumerate(open_chapters, start=1))
     if closed:
         chapters += _locked(story, closed, season, len(open_chapters) + 1, notice, label)
     kicker = f"{name} · {'the finale' if story['kind'] == 'finale' else 'round ' + str(story['round'])}"

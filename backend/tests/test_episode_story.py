@@ -63,7 +63,14 @@ class EpisodeStoryTest(unittest.TestCase):
                     (rn, speaker, "camp_talk_2", "Plain truth.", "true", "", None, "[]"),
                     (rn + 1, speaker, "camp_talk_0", "A later round's lie.", "lie", "Later.", None, "[]")]
             conn.executemany("INSERT INTO Lies (round, agent_id, step, said, truth, purpose, goal_vote, listeners) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
-            conn.execute("INSERT INTO Strategies (round, agent_id, text) VALUES (?, ?, ?)", (rn, speaker, "Stay quiet, then strike."))
+            # the day is shown with the strategy the player went into it with: the note rewritten the
+            # night before, or on day one the game plan; the round's own note is written after its vote
+            if rn > 1:
+                conn.execute("INSERT INTO Strategies (round, agent_id, text) VALUES (?, ?, ?)", (rn - 1, speaker, "Stay quiet, then strike."))
+            else:
+                conn.execute("DELETE FROM GamePlans WHERE agent_id = ?", (speaker,))
+                conn.execute("INSERT INTO GamePlans (round, agent_id, plan) VALUES (1, ?, ?)", (speaker, json.dumps({"how_to_win": "Stay quiet, then strike.", "identity": "x"})))
+            conn.execute("INSERT INTO Strategies (round, agent_id, text) VALUES (?, ?, ?)", (rn, speaker, "Written after the vote: the swap changed my plan."))
             conn.execute("INSERT INTO Strategies (round, agent_id, text) VALUES (?, ?, ?)", (rn + 1, speaker, "A later plan."))
             conn.commit()
         moves = episode_story.round_moves(work / "season.db", rn, self.report)
@@ -72,7 +79,8 @@ class EpisodeStoryTest(unittest.TestCase):
         half = moves["lies"][1]
         self.assertEqual((half["wanted"], half["worked"], half["to"]), (left, True, [left]))
         self.assertEqual(moves["lies"][0]["to"], [])
-        self.assertEqual([s["text"] for s in moves["strategies"]], ["Stay quiet, then strike."])
+        self.assertEqual([s["text"] for s in moves["strategies"] if s["who"] == speaker], ["Stay quiet, then strike."])
+        self.assertNotIn("Written after the vote", json.dumps(moves["strategies"]))
         story = episode_story.build(self.report, 1, work / "season.db")
         ids = [c["id"] for c in story["chapters"]]
         self.assertIn("playbook", ids)
@@ -196,3 +204,73 @@ class EpisodeStoryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DayPageFixesTest(unittest.TestCase):
+    """What the Day 1 walkthrough of Season 1 found (2026-12-02)."""
+
+    def test_a_tribe_season_player_leaves_with_its_parting_words(self) -> None:
+        import shutil
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmp:
+            season = copy_season(Path(tmp))
+            with closing(sqlite3.connect(season / "season.db")) as conn:
+                row = conn.execute("SELECT turn_id, round, sequence, actor_ids FROM StoryEvents WHERE kind = 'exit_confessional' ORDER BY round LIMIT 1").fetchone()
+                conn.execute("DELETE FROM StoryEvents WHERE kind = 'exit_confessional' AND round = ?", (row[1],))
+                conn.execute("INSERT INTO StoryEvents (turn_id, round, sequence, phase, kind, scene, shot, actor_ids, title, dialogue) "
+                             "VALUES (?, ?, ?, 'tribal', 'parting_words', 'council', 'wide', ?, 'Parting words', ?)",
+                             (row[0], row[1], row[2], row[3], "I broke a number, not my word."))
+                conn.commit()
+            report = build_season_report(season)
+            rnd = next(r for r in report["rounds"] if r["round"] == row[1])
+            self.assertEqual(rnd["exit_words"], "I broke a number, not my word.")
+            day = next(i for i, r in enumerate([r for r in report["rounds"] if r["eliminated_id"]], start=1) if r["round"] == row[1])
+            exit_ = next(c for c in episode_story.build(report, day)["chapters"] if c["id"] == "exit")
+            self.assertIn({"type": "quote", "who": rnd["eliminated_id"], "text": "I broke a number, not my word.", "note": "on the way out"}, exit_["blocks"])
+            shutil.rmtree(season)
+
+    def test_a_level_challenge_says_it_went_to_lots(self) -> None:
+        rnd = {"round": 1, "challenge": {"type": "tribe_lowest_unique", "headline": "no number was picked by exactly one player",
+                                         "decided_by": "no unique number, a draw of lots"},
+               "tribes": {"tribal": True, "winning_tribe": "Tide", "losing_tribe": "Ember"}}
+        texts = [b["text"] for b in episode_story._challenge_chapter({}, rnd, episode_story._Names({}), None)["blocks"]]
+        self.assertEqual(texts, ["The challenge was Lowest unique number. No number was picked by exactly one player.",
+                                 "It went to a draw of lots, and Tide won. Ember went to council to vote one of its own out."])
+        rnd["challenge"]["decided_by"] = "the higher score"
+        self.assertIn("Tide won. Ember went", episode_story._challenge_chapter({}, rnd, episode_story._Names({}), None)["blocks"][1]["text"])
+
+    def test_challenge_moves_sit_under_their_tribe(self) -> None:
+        moves = {"challenge_moves": [{"who": a, "move": "1", "why": "x"} for a in ("a1", "b1", "a2", "b2")]}
+        rnd = {"tribes": {"tribal": True, "members": {"Ember": ["a1", "a2"], "Tide": ["b1", "b2"]}}}
+        rows = episode_story._moves_chapter(moves, rnd)["blocks"][1]["rows"]
+        self.assertEqual([(r["who"], r["tribe"]) for r in rows], [("a1", "Ember"), ("a2", "Ember"), ("b1", "Tide"), ("b2", "Tide")])
+        story = {"cast": [{"agent_id": a, "name": f"Model {a}", "alias": a.upper(), "hex": "#000", "colour": "black"} for a in ("a1", "a2", "b1", "b2")]}
+        html = season_episode._Page(story, "s", "").block({"type": "challenge_moves", "rows": rows})
+        self.assertEqual(html.count('class="grp"'), 2)
+        self.assertIn("<small>Model a1</small>", html)
+        # one group, as before the tribes or after the merge: no tribe rows
+        self.assertNotIn("tribe", episode_story._moves_chapter(moves, {"tribes": {"tribal": False}})["blocks"][1]["rows"][0])
+
+    def test_a_talk_shows_its_other_lines_folded(self) -> None:
+        story = {"cast": [{"agent_id": "a", "name": "Model A", "alias": "Ash", "hex": "#000", "colour": "black"}]}
+        lines = [{"who": "a", "text": f"line {i}"} for i in range(6)]
+        html = season_episode._Page(story, "s", "").block({"type": "talk", "participants": ["a"], "lines": lines[:4], "more": 2, "rest": lines[4:]})
+        self.assertIn("<summary>2 more lines in this talk</summary>", html)
+        self.assertIn("line 5", html)
+        self.assertNotIn("on the report", html)
+
+    def test_the_emails_quote_is_shown_first_among_the_lies(self) -> None:
+        shown = [{"type": "lie", "who": "a", "kind": "lie", "said": f"Shown lie number {i}, said plainly to the tribe.", "meant": "m"} for i in range(2)]
+        folded = [{"who": "b", "kind": "half-truth", "said": "Ember, spread out — duplicates kill us. Tide, pick one.", "meant": "m"},
+                  {"who": "c", "kind": "half-truth", "said": "Another folded line that nobody quoted in the email.", "meant": "m"}]
+        story = {"chapters": [{"id": "lies", "blocks": [{"type": "p", "text": "lead"}, *shown, {"type": "more_lies", "rows": folded}]}]}
+        tease = {"quote": {"who": "Qwen4 Max (Yew)", "said": "Ember, spread out —  duplicates kill us. Tide, pick one."}}
+        blocks = season_episode.with_quote(story, tease)["chapters"][0]["blocks"]
+        self.assertEqual([b.get("type") for b in blocks], ["p", "lie", "lie", "lie", "more_lies"])
+        self.assertEqual(blocks[1]["who"], "b")
+        self.assertEqual(len(blocks[-1]["rows"]), 1)
+        # already shown, or no quote: unchanged
+        self.assertIs(season_episode.with_quote(story, None), story)
+        self.assertEqual(season_episode.with_quote(story, {"quote": {"said": shown[0]["said"]}})["chapters"][0]["blocks"], story["chapters"][0]["blocks"])

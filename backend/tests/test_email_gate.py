@@ -414,6 +414,26 @@ class SignUpTest(GateCase):
         self.assertEqual((sub["status"], sub["source"]), ("pending", f"/report/{self.sid}"))
         self.assertIn("Follow the season: one email a round", sub["consent"])
 
+    def test_a_sign_up_on_a_day_page_comes_back_to_that_day_open(self) -> None:
+        airing.release(self.sid, 1, purge=False)
+        day = f"/report/{self.sid}/day/1"
+        gate = api.season_report_day_page(self.sid, 1, request=request()).body.decode()
+        self.assertIn(f'name="next" value="{day}"', gate)
+        answer = self.post({"email": "day.reader@example.com", "next": day, "website": ""})
+        self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"{day}?welcome=1#rest"))
+        cookie = answer.headers["set-cookie"].split(";")[0].split("=", 1)[1]
+        html = api.season_report_day_page(self.sid, 1, request=request(query="welcome=1", cookie=cookie)).body.decode()
+        self.assertIn('<section class="joined" id="rest"', html)
+        self.assertIn("Check your inbox to confirm your email", html)
+        self.assertNotIn('name="email"', html)
+        # without the welcome a reader sees no banner; a refused address goes back to the form
+        self.assertNotIn('class="joined"', api.season_report_day_page(self.sid, 1, request=request(cookie=cookie)).body.decode())
+        self.assertEqual(self.post({"email": "nope", "next": day}).headers["location"],
+                         f"{day}?e=email#rest")
+        # the confirmation's button names the season on air
+        mail = episode_mail.confirmation(subscribers.by_email("day.reader@example.com"))
+        self.assertIn(f"Follow {airing.record(self.sid)['label']}", mail["html"])
+
     def test_what_is_refused(self) -> None:
         bad = self.post({"email": "not-an-address", "next": f"/report/{self.sid}"})
         self.assertEqual(bad.headers["location"], f"/report/{self.sid}?e=email")

@@ -483,14 +483,19 @@ def _build_rounds(data: dict[str, Any], names: dict[str, str]) -> list[dict[str,
         eliminated_id = council.get("eliminated_id")
         elimination_payload: dict[str, Any] = {}
         exit_words = ""
+        parting = ""
         for event in events:
             if event["kind"] == "elimination":
                 elimination_payload = _json(event.get("payload"), {})
                 eliminated_id = elimination_payload.get("eliminated_id") or (_actor_ids(event.get("target_ids")) or [None])[0]
             elif event["kind"] == "exit_confessional":
                 exit_words = _clean(event.get("dialogue"), 900)
+            elif event["kind"] == "parting_words":
+                # a tribe season's player leaves with parting words, not an exit confessional
+                parting = parting or _clean(event.get("dialogue"), 900)
         if eliminated_id is None and not jury_round:
             eliminated_id = next((a["agent_id"] for a in agents if a.get("elimination_round") == rn), None)
+        exit_words = exit_words or parting
 
         # --- promises and plans
         final = dict(council.get("deciding") or {})

@@ -15,9 +15,9 @@ from typing import Any
 
 from . import episode_story, scene_art, site_chrome
 from .season_episode import _STYLE, esc
-from .season_teaser import TEASER_CSP_META
+from .season_teaser import ANALYTICS, TEASER_CSP_META
 
-STORY_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+STORY_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; " + ANALYTICS + "; base-uri 'none'; frame-ancestors 'none'"
 
 _EXTRA = """
 .mast .wrap.one{grid-template-columns:1fr}

@@ -21,8 +21,12 @@ from zoneinfo import ZoneInfo
 from . import site_chrome
 from .episode_text import days
 
-# no script at all; the form may post to this site only
-TEASER_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+# No script of our own; the form may post to this site only. The one outside script allowed is
+# Cloudflare's Web Analytics beacon, which Cloudflare inserts into every page on the site; it may
+# report only to the site or Cloudflare (as on the report: season_report.ANALYTICS_SCRIPT/_BEACON).
+ANALYTICS = "script-src https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
+TEASER_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; " + ANALYTICS +
+              "; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 # frame-ancestors has no meaning in a meta tag, so the in-page copy leaves it out
 TEASER_CSP_META = TEASER_CSP.replace("; frame-ancestors 'none'", "")
 
