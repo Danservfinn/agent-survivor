@@ -110,10 +110,41 @@ def season_urls(season_dir: Path, hosts: tuple[str, ...] = SITE_HOSTS) -> list[s
     return [f"https://{host}{path}" for host in hosts for path in paths]
 
 
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def versioned_share_urls(season_dir: Path, hosts: tuple[str, ...] = SITE_HOSTS) -> list[str]:
+    """The share pictures as today's pages link them. The report page and the
+    day pages add ?v=<index version>e<day> so each released day gets a fresh
+    address; each such address is its own edge cache entry, so a picture
+    redrawn on the same day stays stale there unless it is purged too. Marks
+    of earlier days are left alone: no page links them any more."""
+    season_dir = Path(season_dir)
+    share = season_dir / "share"
+    if not share.is_dir():
+        return []
+    episode = _read_json(season_dir / "airing.json").get("episode")
+    index_version = _read_json(season_dir / "scorecard.json").get("index_version") or ""
+    mark = f"e{int(episode)}" if isinstance(episode, int) and episode > 0 else ""
+    # the day pages use ?v=e<day>; the report page uses ?v=<index version>e<day>,
+    # and no ?v= at all while the index version is unset (the plain address)
+    versions = {f"v={index_version}{mark}"} if index_version else set()
+    if mark:
+        versions.add(f"v={mark}")
+    sid = season_dir.name
+    files = [f.name for f in sorted(share.iterdir()) if f.is_file()]
+    return [f"https://{host}/report/{sid}/share/{name}?{version}" for host in hosts for name in files for version in sorted(versions)]
+
+
 def purge_edge_cache(season_dir: Path) -> dict[str, Any]:
-    """Ask Cloudflare to drop its cached copies of the season's files. Never
-    raises: the result says what happened. Cached image URLs that carried a
-    ?v= query are separate entries and expire on their own within hours."""
+    """Ask Cloudflare to drop its cached copies of the season's files, both the
+    plain addresses and the ?v= picture addresses today's pages link. Never
+    raises: the result says what happened."""
     try:
         token = PURGE_TOKEN_FILE.read_text().strip()
     except OSError:
@@ -122,7 +153,7 @@ def purge_edge_cache(season_dir: Path) -> dict[str, Any]:
     # a zone purges only its own hostnames, so each zone gets its own calls
     batches = []
     for zone_id, hosts in ZONE_HOSTS.items():
-        urls = season_urls(season_dir, hosts)
+        urls = season_urls(season_dir, hosts) + versioned_share_urls(season_dir, hosts)
         batches += [(zone_id, urls[start:start + 30]) for start in range(0, len(urls), 30)]  # Cloudflare takes at most 30 files a call
     for zone_id, batch in batches:
         request = urllib.request.Request(

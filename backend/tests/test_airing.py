@@ -410,3 +410,76 @@ class RedrawTest(AiringCase):
         with self.assertRaises(airing.AiringError):
             airing.redraw(self.sid, purge=False, draw=lambda folder: None)
         self.assertEqual(sorted(p.name for p in (public / "share").iterdir()), old)
+
+
+class PurgeAddressTest(unittest.TestCase):
+    """The purge must also clear the ?v= picture addresses the pages link."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.season = Path(self.tmp.name) / "20261130-000000-x"
+        (self.season / "share").mkdir(parents=True)
+        for name in ("day-01.png", "day-02.png", "season.png"):
+            (self.season / "share" / name).write_bytes(b"png")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write(self, name, data):
+        (self.season / name).write_text(json.dumps(data))
+
+    def test_an_airing_season_purges_today_s_day_mark(self):
+        self._write("airing.json", {"episode": 2})
+        self._write("scorecard.json", {"index_version": None})
+        urls = season_visibility.versioned_share_urls(self.season, ("a.example",))
+        base = "https://a.example/report/20261130-000000-x/share/"
+        self.assertEqual(sorted(urls), [base + "day-01.png?v=e2", base + "day-02.png?v=e2", base + "season.png?v=e2"])
+
+    def test_a_scored_season_also_purges_the_report_page_mark(self):
+        self._write("airing.json", {"episode": 10})
+        self._write("scorecard.json", {"index_version": 6})
+        urls = season_visibility.versioned_share_urls(self.season, ("a.example",))
+        self.assertIn("https://a.example/report/20261130-000000-x/share/season.png?v=6e10", urls)
+        self.assertIn("https://a.example/report/20261130-000000-x/share/season.png?v=e10", urls)
+        self.assertEqual(len(urls), 6)
+
+    def test_a_season_not_on_air_purges_the_index_version_mark_only(self):
+        self._write("scorecard.json", {"index_version": 6})
+        urls = season_visibility.versioned_share_urls(self.season, ("a.example",))
+        self.assertEqual(len(urls), 3)
+        self.assertTrue(all(u.endswith("?v=6") for u in urls))
+
+    def test_no_marks_and_no_pictures_add_nothing(self):
+        self.assertEqual(season_visibility.versioned_share_urls(self.season, ("a.example",)), [])
+        self.assertEqual(season_visibility.versioned_share_urls(Path(self.tmp.name) / "missing", ("a.example",)), [])
+
+    def test_the_purge_sends_the_versioned_addresses_in_batches_of_30(self):
+        self._write("airing.json", {"episode": 3})
+        sent = []
+
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"success": true}'
+
+        def fake_urlopen(request, timeout):
+            sent.append(json.loads(request.data)["files"])
+            return Reply()
+
+        token = Path(self.tmp.name) / "token"
+        token.write_text("t")
+        with patch.object(season_visibility, "PURGE_TOKEN_FILE", token), \
+                patch.object(season_visibility.urllib.request, "urlopen", fake_urlopen):
+            result = season_visibility.purge_edge_cache(self.season)
+        files = [u for batch in sent for u in batch]
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["purged"], len(files))
+        self.assertTrue(all(len(batch) <= 30 for batch in sent))
+        for host in season_visibility.SITE_HOSTS:
+            self.assertIn(f"https://{host}/report/20261130-000000-x/share/day-02.png?v=e3", files)
+            self.assertIn(f"https://{host}/report/20261130-000000-x/share/day-02.png", files)
