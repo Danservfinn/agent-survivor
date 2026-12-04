@@ -369,3 +369,44 @@ class ReleaseTest(AiringCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RedrawTest(AiringCase):
+    def test_redraw_changes_only_the_pictures_of_released_days(self) -> None:
+        self.plan()
+        airing.release(self.sid, 1, purge=False)
+        airing.release(self.sid, 2, purge=False)
+        vault = airing.vault_root() / self.sid
+        public = self.seasons / self.sid
+        before = {p: airing.sha256_file(p) for p in [public / "season.db", vault / "full" / self.sid / "season.db",
+                                                    *[vault / "episodes" / f"ep-{n:02d}" / self.sid / "season.db" for n in (1, 2, 3)]]}
+        drawn: list[str] = []
+
+        def draw(folder: Path) -> Path:
+            # a stand-in picture that says which folder it was drawn from
+            drawn.append(folder.parent.name if folder.parent.name.startswith("ep-") else "full")
+            out = Path(self.tmp.name) / f"pic-{len(drawn)}" / folder.name / "share" / "season.png"
+            out.parent.mkdir(parents=True)
+            out.write_text(drawn[-1])
+            return out
+
+        result = airing.redraw(self.sid, purge=False, draw=draw)
+        self.assertEqual(result["days"], [1, 2])
+        self.assertEqual(drawn, ["ep-01", "ep-02", "full"])  # never a day not yet out
+        self.assertEqual((public / "share" / "day-01.png").read_text(), "ep-01")
+        self.assertEqual((public / "share" / "day-02.png").read_text(), "ep-02")
+        self.assertEqual((public / "share" / "season.png").read_text(), "ep-02")
+        self.assertFalse((public / "share" / "day-03.png").exists())
+        self.assertEqual((vault / "episodes" / "ep-02" / self.sid / "share" / "day-01.png").read_text(), "ep-01")
+        self.assertEqual((vault / "full" / self.sid / "share" / "season.png").read_text(), "full")
+        self.assertEqual(before, {p: airing.sha256_file(p) for p in before})
+        self.assertTrue(Path(self.tmp.name, "pic-1").exists())  # a caller's own files are never removed
+
+    def test_redraw_stops_before_changing_anything_when_a_card_fails(self) -> None:
+        self.plan()
+        airing.release(self.sid, 1, purge=False)
+        public = self.seasons / self.sid
+        old = sorted(p.name for p in (public / "share").iterdir())
+        with self.assertRaises(airing.AiringError):
+            airing.redraw(self.sid, purge=False, draw=lambda folder: None)
+        self.assertEqual(sorted(p.name for p in (public / "share").iterdir()), old)

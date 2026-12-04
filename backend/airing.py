@@ -841,6 +841,77 @@ def rebuild(season: str, *, cards: bool = True) -> list[int]:
         return done
 
 
+def _draw_card(folder: Path) -> Path | None:
+    """The season card of `folder`, drawn on a temporary copy so nothing in `folder`
+    changes. Returns the picture (in a temp dir the caller removes), or None."""
+    import tempfile
+
+    from .season_report import write_report_files
+
+    tmp = Path(tempfile.mkdtemp(prefix="airing-card-"))
+    copy = tmp / folder.name
+    shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("share"))
+    (copy / "share").mkdir()
+    write_report_files(copy, seasons_dir=tmp, site_url=os.environ.get("SURVIVOR_PUBLIC_URL") or "https://agentsurvivor.com",
+                       handle=None, cards=True, video=False)
+    picture = copy / "share" / "season.png"
+    return picture if picture.exists() and picture.stat().st_size else None
+
+
+def redraw(season: str, *, seasons_dir: Path | None = None, purge: bool = True, draw=None) -> dict[str, Any]:
+    """Draw again the day pictures of the episodes already out, and the complete
+    season's card for the finale (after a card template fix). Only the pictures
+    `day-NN.png` and `season.png` change; no database, report or text is touched.
+    The days not yet released are redrawn by `rebuild`, which copies these forward."""
+    draw = draw or _draw_card
+    base = Path(seasons_dir) if seasons_dir else seasons_root()
+    drawn: list[int] = []
+    with _lock(season):
+        rec = record(season)
+        if not rec or rec.get("status") != "airing":
+            raise AiringError(f"{season} is not on air")
+        if not _owns(rec, base):
+            raise AiringError("this checkout does not own the airing")
+        vault, public = _vault(season), base / season
+        released = int(rec.get("released") or 0)
+        pictures: dict[int, Path] = {}
+        full_card: Path | None = None
+        try:
+            for n in range(1, released + 1):
+                folder = vault / "episodes" / f"ep-{n:02d}" / season
+                picture = draw(folder)
+                if picture is None:
+                    raise AiringError(f"day {n}'s card could not be drawn; nothing was changed")
+                pictures[n] = picture
+            full_card = draw(vault / "full" / season)
+            if full_card is None:
+                raise AiringError("the complete season's card could not be drawn; nothing was changed")
+            # every released folder holds the pictures of its own day and the days before it
+            for n in range(1, released + 1):
+                share = vault / "episodes" / f"ep-{n:02d}" / season / "share"
+                share.mkdir(exist_ok=True)
+                for m in range(1, n + 1):
+                    shutil.copy2(pictures[m], share / f"day-{m:02d}.png")
+                shutil.copy2(pictures[n], share / "season.png")
+            (vault / "full" / season / "share").mkdir(exist_ok=True)
+            shutil.copy2(full_card, vault / "full" / season / "share" / "season.png")
+            if released and (public / "share").is_dir():
+                for m in range(1, released + 1):
+                    shutil.copy2(pictures[m], public / "share" / f"day-{m:02d}.png")
+                shutil.copy2(pictures[released], public / "share" / "season.png")
+            drawn = sorted(pictures)
+        finally:
+            for picture in [*pictures.values(), *([full_card] if full_card else [])]:
+                scratch = Path(picture).parents[2]
+                if scratch.name.startswith("airing-card-"):  # only the temp dirs _draw_card made
+                    shutil.rmtree(scratch, ignore_errors=True)
+    if purge and released:
+        from . import season_visibility
+
+        season_visibility.purge_edge_cache(base / season)
+    return {"days": drawn, "full": True}
+
+
 # ------------------------------------------------------- the operator's view
 
 _PREVIEW = re.compile(r"^(?P<key>.+)-ep(?P<n>\d{2})$")
@@ -913,7 +984,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--label", default="Agent Survivor")
     p.add_argument("--no-cards", action="store_true")
     sub.add_parser("status")
-    for name in ("hold", "resume", "cancel", "rebuild", "preview"):
+    for name in ("hold", "resume", "cancel", "rebuild", "redraw", "preview"):
         sub.add_parser(name).add_argument("season")
     p = sub.add_parser("release", help="release an episode now, by hand")
     p.add_argument("season")
@@ -934,6 +1005,8 @@ def main(argv: list[str] | None = None) -> int:
             print(status_text(cancel(args.season)))
         elif args.cmd == "rebuild":
             print("rebuilt episodes:", rebuild(args.season))
+        elif args.cmd == "redraw":
+            print("redrew day pictures:", redraw(args.season)["days"], "and the complete season's card")
         elif args.cmd == "preview":
             rec = record(args.season)
             if not rec:
