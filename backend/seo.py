@@ -162,8 +162,23 @@ def sitemap_entries(seasons_dir: Path | str) -> list[tuple[str, datetime | None]
     if index_indexable(index):
         paths.insert(1, "/index")
     entries: list[tuple[str, datetime | None]] = [(f"{SITE}{path}" if path != "/" else f"{SITE}/", dated.get(path)) for path in paths]
-    entries += [(f"{SITE}/report/{s.name}", updated[s.name]) for s in seasons]
+    for s in seasons:
+        entries.append((f"{SITE}/report/{s.name}", updated[s.name]))
+        entries += released_day_entries(s.name)
     return entries
+
+
+def released_day_entries(season: str) -> list[tuple[str, datetime | None]]:
+    """(url, release time) for each day page of a season released one round a day
+    (backend/airing.py), only the days already out: a day not yet released must
+    not be named anywhere a crawler reads."""
+    from . import airing
+
+    rec = airing.record(season)
+    if not rec or rec.get("status") not in ("airing", "complete"):
+        return []
+    released = min(int(rec.get("released") or 0), len(rec.get("episodes") or []))
+    return [(f"{SITE}/report/{season}/day/{n}", airing.due_at(rec, n).astimezone(timezone.utc)) for n in range(1, released + 1)]
 
 
 def sitemap_xml(seasons_dir: Path | str) -> str:

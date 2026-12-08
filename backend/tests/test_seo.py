@@ -98,6 +98,27 @@ class SeoSeasonsTest(unittest.TestCase):
         self.assertEqual(urls["https://agentsurvivor.com/methodology"], seo.w3c(since))
         self.assertIsNone(urls["https://agentsurvivor.com/"])  # no data date, so none is claimed
 
+    def test_sitemap_lists_only_released_days_of_a_season_on_air(self) -> None:
+        from backend import airing
+
+        vault = Path(self.tmp.name) / "airing"
+        rec = {"season": self.playing.name, "status": "airing", "released": 2, "start_date": "2026-12-02", "time": "12:00",
+               "tz": "America/New_York", "episodes": [{"round": 1, "kind": "round"}, {"round": 2, "kind": "round"}, {"round": 3, "kind": "finale"}]}
+        (vault / self.playing.name).mkdir(parents=True)
+        (vault / self.playing.name / airing.STATE_NAME).write_text(json.dumps(rec))
+        with patch.dict("os.environ", {"SURVIVOR_AIRING_DIR": str(vault)}):
+            tree = ElementTree.fromstring(seo.sitemap_xml(self.root).encode())
+            urls = {u.find("s:loc", NS).text: (u.find("s:lastmod", NS).text if u.find("s:lastmod", NS) is not None else None) for u in tree.findall("s:url", NS)}
+            day = f"https://agentsurvivor.com/report/{self.playing.name}/day/"
+            # each released day is listed and dated by its release (noon New York, in UTC)
+            self.assertEqual(urls[day + "1"], "2026-12-02T17:00:00+00:00")
+            self.assertEqual(urls[day + "2"], "2026-12-03T17:00:00+00:00")
+            self.assertNotIn(day + "3", urls)  # not out yet: never named where a crawler reads
+            self.assertFalse(any("/day/" in u for u in urls if self.public.name in u))  # never aired, no day pages
+            for status in ("planned", "cancelled"):
+                (vault / self.playing.name / airing.STATE_NAME).write_text(json.dumps({**rec, "status": status}))
+                self.assertFalse(any("/day/" in u for u, _ in seo.sitemap_entries(self.root)), status)
+
     def test_index_is_noindex_until_enough_seasons(self) -> None:
         page = seo.render_index_html(self.root, Path(self.tmp.name) / "no-frontend")
         self.assertIn('<meta name="robots" content="noindex, follow">', page)
