@@ -183,7 +183,7 @@ class PageTest(SeasonCase):
         self.assertEqual(first.count("<h1>"), 1)
         self.assertIn(days(self.report)[0]["headline"].split()[0], first.split("<h1>")[1].split("</h1>")[0])
         self.assertIn('id="state"', first)
-        self.assertIn('id="council"', first)  # the closed chapters are here: the page is for readers
+        self.assertIn('id="council"', first)  # every chapter of the day
         self.assertEqual(first.count(f'src="{self.home}/share/{self.scenes[1]["file"]}?v=k1"'), 1)
         self.assertNotIn(f'src="/report/{self.season}/share/', first)
         self.assertNotIn("scene-jury.jpg", first)
@@ -223,7 +223,7 @@ class PageTest(SeasonCase):
             for word in ("cast", "show"):  # the roster, a season
                 self.assertIsNone(re.search(rf"\b{word}\b", text, re.I), word)
 
-    def test_once_the_season_is_over_the_pages_are_public_with_the_daily_pages_rule(self) -> None:
+    def test_once_the_season_is_over_the_pages_are_public_and_whole(self) -> None:
         report = self.full_report()
         cover = narrative_page.render_cover(report, label="Season 1", private=False, site=SITE, path="/results", current="/results")
         self.assertIn(f'<link rel="canonical" href="{SITE}/results">', cover)
@@ -236,30 +236,28 @@ class PageTest(SeasonCase):
         self.assertIn(f'<link rel="canonical" href="{SITE}{self.home}">', narrative_page.render_cover(report, label="Season 1", private=False, site=SITE))
 
         kwargs = dict(label="Season 1", private=False, site=SITE)
-        visitor = narrative_page.render_day(report, self.db, 1, reader=False, notice="Check the address.", **kwargs)
-        reader = narrative_page.render_day(report, self.db, 1, reader=True, **kwargs)
-        for html in (visitor, reader):
-            # the same story as the season's daily page, which is the one to find
-            self.assertIn(f'<link rel="canonical" href="{SITE}/report/{self.season}/day/1">', html)
-            self.assertNotIn("noindex", html)
-            self.assertNotIn("/narrative/share/", html)
-            self.assertIn(f'src="/report/{self.season}/share/{self.scenes[1]["file"]}?v=k1"', html)
-            self.assertNotIn("<script", html)
-        # a visitor reads the open chapters; the rest waits behind the form, which comes back to this day
-        self.assertIn('id="state"', visitor)
-        self.assertNotIn('id="council"', visitor)
-        self.assertEqual(visitor.count('action="/api/subscribe"'), 1)
-        self.assertIn(f'name="next" value="{self.home}/day/1"', visitor)
-        self.assertIn("The rest of day 1 is free with your email.", visitor)
-        self.assertIn('<button type="submit">Follow Season 1</button>', visitor)
-        self.assertIn("Check the address.", visitor)
+        html = narrative_page.render_day(report, self.db, 1, notice="Check the address.", **kwargs)
+        # the same story as the season's daily page, which is the one to find
+        self.assertIn(f'<link rel="canonical" href="{SITE}/report/{self.season}/day/1">', html)
+        self.assertNotIn("noindex", html)
+        self.assertNotIn("/narrative/share/", html)
+        self.assertIn(f'src="/report/{self.season}/share/{self.scenes[1]["file"]}?v=k1"', html)
+        self.assertNotIn("<script", html)
+        # every chapter, then the optional sign-up, which comes back to this day
+        self.assertIn('id="state"', html)
+        self.assertIn('id="council"', html)
+        self.assertEqual(html.count('action="/api/subscribe"'), 1)
+        self.assertIn(f'name="next" value="{self.home}/day/1"', html)
+        self.assertIn("Hear when the next season starts.", html)
+        self.assertGreater(html.index('action="/api/subscribe"'), html.index('id="council"'))
+        self.assertIn("Check the address.", html)
+        self.assertIn("You are on the list.", narrative_page.render_day(report, self.db, 1, joined=True, **kwargs))
+        # the password pages ask for no email
+        self.assertNotIn("/api/subscribe", narrative_page.render_day(report, self.db, 1, label="Season 1"))
         for path in ("/results", self.home, f"{self.home}/day/1", f"{self.home}/day/10"):
             self.assertRegex(path, api._RETURN_PATH)
         for path in ("/results/evil", f"{self.home}/day/0", f"{self.home}/day/1/x", f"{self.home}/day/100"):
             self.assertIsNone(api._RETURN_PATH.fullmatch(path), path)
-        # a reader has every chapter and no form
-        self.assertIn('id="council"', reader)
-        self.assertNotIn('action="/api/subscribe"', reader)
         # the stories stay out of search, as the story pages do
         self.assertIn('name="robots" content="noindex"', narrative_page.render_agents(report, **kwargs))
 
@@ -268,6 +266,8 @@ class PageTest(SeasonCase):
         self.assertIn(f'<form method="post" action="{self.home}">', html)
         self.assertIn(f'<input type="hidden" name="next" value="{self.home}/day/3">', html)
         self.assertIn('type="password" name="password"', html)
+        self.assertIn('<section class="panel gate">', html)  # the form keeps its look
+        self.assertIn(".panel input[type=password]{", html)
         self.assertIn("That is &lt;not&gt; the password.", html)
         self.assertNotIn("<script", html)
         # a browser posts a form with "Origin: null" under no-referrer, and the form is then refused
@@ -413,14 +413,13 @@ class RouteTest(SeasonCase):
                 self.assertIn(f'<link rel="canonical" href="{SITE}{address}">', body)
                 self.assertIn(f'href="{self.home}/day/1"', body)
                 self.assertNotIn('type="password"', body)
-                self.assertEqual(response.headers["cache-control"], "private, no-store")
+                self.assertEqual(response.headers["cache-control"], "no-cache")
+                self.assertNotIn("vary", response.headers)
                 self.assertNotIn("x-robots-tag", response.headers)
             day = api.season_narrative_day_page(self.season, 1, request()).body.decode()
             self.assertIn('id="state"', day)
-            self.assertNotIn('id="council"', day)  # no email: the open chapters only
+            self.assertIn('id="council"', day)  # no email, and the whole day
             self.assertIn(f'name="next" value="{self.home}/day/1"', day)
-            with patch.object(api, "_reader", return_value={"id": 1}):
-                self.assertIn('id="council"', api.season_narrative_day_page(self.season, 1, request()).body.decode())
             sent = self.post(WORD)
             self.assertEqual((sent.status_code, sent.headers["location"]), (303, self.home))
             self.assertNotIn("set-cookie", sent.headers)

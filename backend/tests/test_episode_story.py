@@ -30,8 +30,7 @@ class EpisodeStoryTest(unittest.TestCase):
         self.assertEqual((story["day"], story["round"], story["kind"]), (2, rnd["round"], "round"))
         ids = [c["id"] for c in story["chapters"]]
         self.assertEqual(ids[0], "state")
-        self.assertTrue(all(c["open"] for c in story["chapters"] if c["id"] in ("state", "challenge")))
-        self.assertFalse(any(c["open"] for c in story["chapters"] if c["id"] in ("camp", "private", "council", "exit")))
+        self.assertFalse(any("open" in c for c in story["chapters"]))  # no chapter is held back
         self.assertIn(self.report["names"][rnd["eliminated_id"]], story["headline"])
         # the standing of each player is as of that day, whatever came later
         states = {row["agent_id"]: row["state"] for row in story["cast"]}
@@ -85,7 +84,6 @@ class EpisodeStoryTest(unittest.TestCase):
         ids = [c["id"] for c in story["chapters"]]
         self.assertIn("playbook", ids)
         self.assertIn("lies", ids)
-        self.assertFalse(next(c for c in story["chapters"] if c["id"] == "lies")["open"])
         self.assertIn({"n": 1, "label": "outright lies"}, story["numbers"])
         self.assertEqual(story["deceit"], [{"id": speaker, "half": 1, "lie": 1}])
         blob = json.dumps(story)
@@ -95,14 +93,11 @@ class EpisodeStoryTest(unittest.TestCase):
         cut = Path(self.tmp.name) / "schemes-cut.db"
         airing.cut_database(work / "season.db", cut, rn)
         self.assertEqual(episode_story.round_moves(cut, rn, self.report)["lies"], moves["lies"])
-        page = season_episode.render(story, {"season": self.season_dir.name, "label": "Season 1", "episodes": 10}, site="https://x", reader=True, released=1)
+        page = season_episode.render(story, {"season": self.season_dir.name, "label": "Season 1", "episodes": 10}, site="https://x", released=1)
         self.assertIn("Why, in its own notes", page)
         self.assertIn("Stay quiet, then strike.", page)
-        public = season_episode.render(story, {"season": self.season_dir.name, "label": "Season 1", "episodes": 10}, site="https://x", reader=False, released=1)
-        self.assertNotIn("Hide the idol", public)
-        self.assertNotIn("Stay quiet, then strike.", public)
-        self.assertIn("outright lies", public)  # the figures are for everyone
-        self.assertIn('<button type="submit">Follow Season 1</button>', public)
+        self.assertIn("outright lies", page)
+        self.assertIn('<button type="submit">Follow Season 1</button>', page)
 
     def test_a_challenge_headline_starts_its_sentence_with_a_capital(self) -> None:
         rnd = {"round": 1, "challenge": {"type": "lowest_unique", "headline": "no number was picked by exactly one player"}}
@@ -111,8 +106,6 @@ class EpisodeStoryTest(unittest.TestCase):
 
     def test_the_link_preview_teases_and_never_gives_the_result(self) -> None:
         import re
-
-        from backend import season_teaser
 
         story = episode_story.build(self.report, 1)
         facts = {"season": self.season_dir.name, "label": "Season 1", "episodes": 10, "tz": "America/New_York"}
@@ -123,7 +116,7 @@ class EpisodeStoryTest(unittest.TestCase):
             return page.split("</head>")[0]
 
         for given in (tease, None):
-            page = season_episode.render(story, facts, site="https://agentsurvivor.com", reader=False, released=1, tease=given)
+            page = season_episode.render(story, facts, site="https://agentsurvivor.com", released=1, tease=given)
             head = head_of(page)
             self.assertNotIn(story["headline"], head)
             for meta in re.findall(r'<meta [^>]*>|<title>[^<]*</title>', head):
@@ -133,15 +126,9 @@ class EpisodeStoryTest(unittest.TestCase):
             self.assertIn('<meta property="og:image" content="https://agentsurvivor.com/season-teaser.jpg">', head)
             self.assertIn("Day 1 of 10", head)
             self.assertIn("is voted out", page.split("</head>")[1])  # the page itself still says it
-        page = season_episode.render(story, facts, site="https://agentsurvivor.com", reader=False, released=1, tease=tease)
+        page = season_episode.render(story, facts, site="https://agentsurvivor.com", released=1, tease=tease)
         self.assertIn('<meta property="og:title" content="Agent Survivor Season 1, Day 1 of 10: It begins.">', page)
         self.assertIn('<meta property="og:description" content="12 AI agents. Lying is allowed.">', page)
-        # the season page's preview teases the newest day the same way
-        season_page = season_teaser.render({**facts, "episode": 1}, self.report, site="https://agentsurvivor.com", day=1, tease=tease)
-        head = head_of(season_page)
-        self.assertNotIn(story["headline"], head)
-        self.assertIn("Day 1 of 10: It begins.", head)
-        self.assertIn("season-teaser.jpg", head)
 
     def test_the_finale_is_the_last_day(self) -> None:
         last = len([r for r in self.report["rounds"] if r["eliminated_id"]]) + 1
@@ -149,22 +136,23 @@ class EpisodeStoryTest(unittest.TestCase):
         self.assertEqual(story["kind"], "finale")
         self.assertIn(self.report["season"]["winner"], story["headline"])
 
-    def test_the_page_keeps_the_words_for_readers_and_escapes_them(self) -> None:
+    def test_the_page_keeps_every_word_and_escapes_it(self) -> None:
         report = json.loads(json.dumps(self.report))
         rnd = [r for r in report["rounds"] if r["eliminated_id"]][0]
         rnd["votes"][0]["reason"] = '<img src=x onerror=alert(1)> I vote "them"'
         story = episode_story.build(report, 1)
         facts = {"season": self.season_dir.name, "label": "Season 1", "episodes": 10, "tz": "America/New_York"}
-        reader = season_episode.render(story, facts, site="https://agentsurvivor.com", reader=True, released=3)
-        public = season_episode.render(story, facts, site="https://agentsurvivor.com", reader=False, released=3)
-        self.assertNotIn("<img src=x", reader)
-        self.assertIn("&lt;img src=x", reader)
-        self.assertNotIn("&lt;img src=x", public)
-        for page in (reader, public):
-            self.assertNotIn("<script", page)
-            self.assertIn("Day 1 of 10", page)
-        self.assertIn('href="/report/' + self.season_dir.name + '/day/2"', reader)  # the next day is out
-        self.assertNotIn("/day/0", reader)
+        page = season_episode.render(story, facts, site="https://agentsurvivor.com", released=3)
+        self.assertNotIn("<img src=x", page)
+        self.assertIn("&lt;img src=x", page)
+        self.assertNotIn("<script", page)
+        self.assertIn("Day 1 of 10", page)
+        self.assertIn('href="/report/' + self.season_dir.name + '/day/2"', page)  # the next day is out
+        self.assertNotIn("/day/0", page)
+        # a finished season's box is about the next one
+        done = season_episode.render(story, {**facts, "complete": True}, site="https://agentsurvivor.com", released=3)
+        self.assertIn("Hear when the next season starts.", done)
+        self.assertNotIn("Hear when the next season starts.", page)
 
     def test_each_round_has_a_camp_and_an_exit_picture_in_the_house_look(self) -> None:
         scenes = scene_art.episode_scenes(self.report, self.facts)

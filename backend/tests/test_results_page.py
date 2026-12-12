@@ -15,7 +15,7 @@ def state(released: int = 0, *, complete: bool = False, on_hold: bool = False) -
     days = [{"day": n, "kind": schedule[n - 1]["kind"], "headline": f"Player {n} <goes> home 5-1", "url": f"/report/s1/day/{n}",
              "standfirst": f"{13 - n} players began the day.", "image": f"/report/s1/share/day-{n:02d}-lead.jpg?v=k" if n != 2 else None}
             for n in range(1, released + 1)]
-    return {"ok": True, "reader": False, "numbers": [], "days": days,
+    return {"ok": True, "numbers": [], "days": days,
             "airing": {"season": "s1", "label": "Season 1", "episode": released, "episodes": 4, "complete": complete, "on_hold": on_hold,
                        "next_at": None if complete else f"2026-12-0{released + 2}T12:00-05:00", "start_at": "2026-12-02T12:00-05:00",
                        "tz": "America/New_York", "cast": [{"name": f"P{i}"} for i in range(12)], "schedule": schedule}}
@@ -34,7 +34,7 @@ class ResultsPageTest(unittest.TestCase):
         self.assertNotIn('<ol class="days">', page)
         for tag in ("Day 01", "Day 02", "Day 03", "The finale"):
             self.assertIn(tag, page)
-        self.assertIn('href="/report/s1">Follow Season 1</a>', page)
+        self.assertIn('href="/report/s1">The report so far</a>', page)
 
     def test_released_days_come_in_order_with_their_pages_and_pictures(self) -> None:
         page = render(state(3))

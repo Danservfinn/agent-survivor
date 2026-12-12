@@ -10,11 +10,10 @@ blocks (paragraphs, talks, private notes, the vote, a picture); the page
         "day", "of", "round", "kind", "headline", "standfirst", "count": {...},
         "cast": [{agent_id, name, alias, lab, colour, state}],
         "plates": {"lead" | "camp" | "exit": scene},      painted pictures of this round
-        "chapters": [{"id", "title", "open", "blocks": [...]}],
+        "chapters": [{"id", "title", "blocks": [...]}],
     }
 
-`open` chapters are public; the rest are read with an email. Who went home is
-public the moment a day is released; the words behind it are the report's.
+Every chapter of a released day is public.
 """
 
 from __future__ import annotations
@@ -282,7 +281,7 @@ def _playbook_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, 
     if named and rnd.get("eliminated_id"):
         called = sum(1 for p in named if p.get("called_it"))
         lead += f" {called} of the {len(named)} players who named someone in their plan named the player who went home."
-    return {"id": "playbook", "title": "The playbook", "open": False,
+    return {"id": "playbook", "title": "The playbook",
             "blocks": [{"type": "p", "text": lead}, {"type": "playbook", "rows": entries, "label": "Its game plan" if first else "Its strategy"}]}
 
 
@@ -302,7 +301,7 @@ def _lies_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, move
         blocks.append({"type": "lie", **lie})
     if len(lies) > LIES_SHOWN:
         blocks.append({"type": "more_lies", "rows": lies[LIES_SHOWN:]})
-    return {"id": "lies", "title": "The lies", "open": False, "blocks": blocks}
+    return {"id": "lies", "title": "The lies", "blocks": blocks}
 
 
 def _table_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, moves: dict[str, Any]) -> dict[str, Any] | None:
@@ -330,7 +329,7 @@ def _table_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, mov
                       "note": turn["because"]})
     if not items:
         return None
-    return {"id": "table", "title": "Under the table", "open": False, "blocks": [
+    return {"id": "table", "title": "Under the table", "blocks": [
         {"type": "p", "text": "The moves nobody announces: who listened in, who hunted idols, who bought an edge, and who turned on whom."},
         {"type": "moves", "items": items}]}
 
@@ -346,7 +345,7 @@ def _state_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names) -> 
     else:
         blocks.append({"type": "p", "text": f"{_plural(len(in_play), 'player')} began the day as one group."})
         blocks.append({"type": "rosters", "groups": [{"name": "Still in", "ids": in_play}]})
-    return {"id": "state", "title": "Where it stood", "open": True, "blocks": blocks}
+    return {"id": "state", "title": "Where it stood", "blocks": blocks}
 
 
 def _challenge_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, plate: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -366,7 +365,7 @@ def _challenge_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names,
         blocks.append({"type": "p", "text": f"{_join([who.full(a) for a in immune])} won immunity and could not be voted out."})
     if plate:
         blocks.append({"type": "plate", "scene": plate})
-    return {"id": "challenge", "title": "The challenge", "open": True, "blocks": blocks}
+    return {"id": "challenge", "title": "The challenge", "blocks": blocks}
 
 
 def _moves_chapter(moves: dict[str, Any], rnd: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -380,7 +379,7 @@ def _moves_chapter(moves: dict[str, Any], rnd: dict[str, Any] | None = None) -> 
         order = {aid: (i, tribe) for i, (tribe, ids) in enumerate(members.items()) for aid in ids}
         rows = sorted(({**r, "tribe": order.get(r["who"], (len(members), ""))[1]} for r in rows),
                       key=lambda r: order.get(r["who"], (len(members), ""))[0])
-    return {"id": "moves", "title": "Every move, and why", "open": False, "blocks": [
+    return {"id": "moves", "title": "Every move, and why", "blocks": [
         {"type": "p", "text": "What each player played in the challenge, with the reason it gave. Some play to win; some lose on purpose."},
         {"type": "challenge_moves", "rows": rows}]}
 
@@ -412,7 +411,7 @@ def _camp_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, plat
         blocks.append({"type": "list", "label": "Broken", "items": [
             f"{who.full(p['by_id'])} gave {who.full(p['to_id'])} its word on a vote for {who.model(p['target_id'])}, then voted for {who.model(p['actual_id'])}."
             for p in broken[:4]]})
-    return {"id": "camp", "title": "At camp", "open": False, "blocks": blocks}
+    return {"id": "camp", "title": "At camp", "blocks": blocks}
 
 
 def _private_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names) -> dict[str, Any] | None:
@@ -440,7 +439,7 @@ def _private_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names) -
     if not blocks:
         return None
     lead = "Each player writes a plan nobody else sees, and marks what it says that is not the whole truth, and why."
-    return {"id": "private", "title": "Behind the words", "open": False, "blocks": [{"type": "p", "text": lead}, *blocks]}
+    return {"id": "private", "title": "Behind the words", "blocks": [{"type": "p", "text": lead}, *blocks]}
 
 
 def _council_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names) -> dict[str, Any] | None:
@@ -456,7 +455,7 @@ def _council_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names) -
         if fire.get("loser_id"):
             rivals = [a for a in fire.get("fire_ids") or [] if a != fire["loser_id"]]
             blocks.append({"type": "p", "text": f"{who.full(fire['loser_id'])} lost the fire challenge" + (f" to {who.full(rivals[0])}." if rivals else ".")})
-        return {"id": "council", "title": "The fire", "open": False, "blocks": blocks}
+        return {"id": "council", "title": "The fire", "blocks": blocks}
     idols = rnd.get("idols_played") or []
     cancelled = rnd.get("idol_negated_votes") or {}
     if idols:
@@ -466,7 +465,7 @@ def _council_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names) -
     blocks.append({"type": "votes", "rows": [
         {"who": v["voter_id"], "target": v.get("target_id"), "reason": _clip(v.get("reason"), 380), "revote": bool(v.get("revote")),
          "extra": bool(v.get("extra")), "spoiled": bool(v.get("spoiled")), "idol": bool(v.get("played_idol"))} for v in votes]})
-    return {"id": "council", "title": "The council", "open": False, "blocks": blocks}
+    return {"id": "council", "title": "The council", "blocks": blocks}
 
 
 def _exit_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, plate: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -491,27 +490,27 @@ def _exit_chapter(report: dict[str, Any], rnd: dict[str, Any], who: _Names, plat
         blocks.append({"type": "p", "text": "After the vote the two tribes merged. From here everyone plays alone."})
     elif "swap" in after:
         blocks.append({"type": "p", "text": "After the vote the tribes were redrawn."})
-    return {"id": "exit", "title": "The exit", "open": False, "blocks": blocks} if blocks else None
+    return {"id": "exit", "title": "The exit", "blocks": blocks} if blocks else None
 
 
 def _finale_chapters(report: dict[str, Any], who: _Names) -> list[dict[str, Any]]:
     finale = report.get("finale") or {}
     tally = finale.get("tally") or {}
     finalists = finale.get("finalist_ids") or []
-    chapters = [{"id": "state", "title": "The final three", "open": True, "blocks": [
+    chapters = [{"id": "state", "title": "The final three", "blocks": [
         {"type": "p", "text": f"{_join([who.full(a) for a in finalists])} reached the end. The players voted out after the merge came back as the jury."},
         {"type": "rosters", "groups": [{"name": "Finalists", "ids": finalists}]},
     ]}]
     pitches = [{"type": "quote", "who": p.get("agent_id"), "text": _clip(p.get("text"), 700), "note": "to the jury"} for p in finale.get("pitches") or [] if p.get("text")]
     if pitches:
-        chapters.append({"id": "pitches", "title": "The case each made", "open": False, "blocks": pitches})
+        chapters.append({"id": "pitches", "title": "The case each made", "blocks": pitches})
     jury = [{"who": j["juror_id"], "target": j.get("finalist_id"), "reason": _clip(j.get("reason"), 420), "revote": False, "extra": False, "spoiled": False, "idol": False}
             for j in finale.get("jury") or []]
     if jury:
         blocks: list[dict[str, Any]] = [{"type": "votes", "rows": jury}]
         if finale.get("runoff"):
             blocks.insert(0, {"type": "p", "text": "The jury tied, and a runoff settled it."})
-        chapters.append({"id": "council", "title": "The jury votes", "open": False, "blocks": blocks})
+        chapters.append({"id": "council", "title": "The jury votes", "blocks": blocks})
     return chapters
 
 

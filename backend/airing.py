@@ -134,12 +134,6 @@ def active() -> dict[str, Any] | None:
     return next((r for r in records() if r.get("status") == "airing"), None)
 
 
-def gated(season: str) -> bool:
-    """A season released this way is read with an email, while it airs and after."""
-    rec = record(season)
-    return bool(rec) and rec.get("status") in ("airing", "complete")
-
-
 def _save(rec: dict[str, Any]) -> dict[str, Any]:
     rec = {**rec, "updated_at": _now().isoformat(timespec="seconds")}
     _write_json(_vault(rec["season"]) / STATE_NAME, rec)
@@ -508,9 +502,9 @@ def _later_words(full_report: dict[str, Any], through_round: int) -> list[str]:
 
 def leak_scan(full_report: dict[str, Any], episode_dir: Path, through_round: int, *, label: str = "Agent Survivor", total: int = 0) -> list[str]:
     """What a visitor could read of rounds not yet released in one episode's
-    pages: the report, the day pages, the teaser, the link preview and the email.
+    pages: the report, the day pages, the link preview and the email.
     Empty when clean."""
-    from . import episode_mail, season_teaser
+    from . import episode_mail
     from .season_report import build_season_report
 
     report = build_season_report(episode_dir, seasons_dir=Path(episode_dir).parent)
@@ -526,11 +520,10 @@ def leak_scan(full_report: dict[str, Any], episode_dir: Path, through_round: int
     for item in released_days(report):
         story = episode_story.build(report, item["day"], Path(episode_dir) / "season.db")
         if story:
-            day_pages += season_episode.render(story, facts, site="https://agentsurvivor.com", reader=True, released=len(released_days(report)))
+            day_pages += season_episode.render(story, facts, site="https://agentsurvivor.com", released=len(released_days(report)))
     surfaces = {
         "day pages": json.dumps(day_pages),
         "report": json.dumps(report),
-        "teaser": json.dumps(season_teaser.render(facts, report, site="https://agentsurvivor.com")),
         "email": json.dumps(mail["subject"] + mail["html"] + mail["text"]),
     }
     problems = []

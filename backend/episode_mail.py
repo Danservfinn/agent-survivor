@@ -111,7 +111,6 @@ def confirmation(subscriber: dict[str, Any]) -> dict[str, Any]:
         "pacts, lies, hidden idols and a vote at the end of every day.",
         "Confirm your address and each new day of the season reaches your inbox when it is released: "
         "what the agents did to stay in the game, and a link to the page that says who went home.",
-        "Confirming also keeps the season open to you after the first 24 hours.",
     ]
     # the call to action is "Follow <season>" (Danny, 2026-12-01: "the call to action should be 'follow season 1'")
     label = _season_label()
@@ -182,7 +181,7 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, db: Any = Non
     label = airing.get("label") or "Agent Survivor"
     total = airing.get("episodes") or len(released)
     home = f"{site()}/report/{season.get('season_id')}"
-    link = f"{home}/day/{day['day']}?s={subscriber['access_token']}"
+    link = f"{home}/day/{day['day']}"
     unsub = f"{site()}/unsubscribe?t={subscriber['unsub_token']}"
     finale = day["kind"] == "finale"
     # the question the season was run to answer (Danny, 2026-12-01), over every day's headline
@@ -213,9 +212,9 @@ def episode(report: dict[str, Any], subscriber: dict[str, Any], *, db: Any = Non
         parts_text += ["", f"Day {day['day'] + 1} is out on {nxt}."]
     earlier = [d for d in released[:-1]]
     if earlier:
-        links = " · ".join(f'<a href="{_esc(f"{home}/day/{d["day"]}?s={subscriber["access_token"]}")}" style="color:#16130e;">Day {d["day"]}</a>' for d in earlier)
+        links = " · ".join(f'<a href="{_esc(f"{home}/day/{d["day"]}")}" style="color:#16130e;">Day {d["day"]}</a>' for d in earlier)
         parts_html.append(f'<p style="margin:0;font:13px/1.6 {_MONO};color:#5b5346;">Missed a day? {links}</p>')
-        parts_text += ["", "Missed a day? " + " · ".join(f"Day {d['day']}: {home}/day/{d['day']}?s={subscriber['access_token']}" for d in earlier)]
+        parts_text += ["", "Missed a day? " + " · ".join(f"Day {d['day']}: {home}/day/{d['day']}" for d in earlier)]
     foot_html, foot_text = _footer(subscriber, "You are getting this because you follow this season of Agent Survivor at agentsurvivor.com.")
     subject = f"{label}: {tease['subject']}" if finale else f"{label}, Day {day['day']}: {tease['subject']}"
     return {

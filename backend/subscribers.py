@@ -1,5 +1,5 @@
-"""Subscribers: who asked for each round by email, and the cookie that lets
-them read the reports.
+"""Subscribers: who asked for each round by email. Optional: nothing on the site
+needs it.
 
 Its own SQLite file, outside the public artifacts tree and never through the
 game's database (the same rule as backend/entries_store.py), mode 0600. It
@@ -10,15 +10,13 @@ address (for rate limits; it is not anonymous data). No password, no name.
 Statuses: pending -> confirmed -> unsubscribed
           pending | confirmed -> bounced | complained   (the mail provider said so)
 
-Only a confirmed address gets the daily email. Giving an address opens the
-reports at once for 24 hours; confirming makes that last.
+Only a confirmed address gets the daily email.
 
 Standard library only.
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import os
@@ -32,11 +30,7 @@ from typing import Any, Iterator
 
 STATUSES = ("pending", "confirmed", "unsubscribed", "bounced", "complained")
 MAILABLE = ("confirmed",)
-CONSENT_VERSION = "2026-12-01c: Follow the season: one email a round. Access to the reports comes with it."
-
-COOKIE = "as_access"
-PENDING_ACCESS_S = 24 * 3600
-CONFIRMED_ACCESS_S = 400 * 24 * 3600  # the longest a browser keeps a cookie
+CONSENT_VERSION = "2026-12-12: Follow Agent Survivor by email: one email a round."
 
 CONFIRM_GAP_S = 600          # one confirmation email per address per ten minutes
 CONFIRMS_PER_ADDRESS_DAY = 3
@@ -54,7 +48,7 @@ def key_path() -> Path:
 
 
 def _key() -> bytes:
-    """The signing key for access cookies and address hashes; made on first use, mode 0600."""
+    """The key for address hashes; made on first use, mode 0600."""
     path = key_path()
     try:
         value = path.read_bytes().strip()
@@ -302,45 +296,6 @@ def remove(email: str) -> bool:
         conn.execute("DELETE FROM Sends WHERE subscriber_id = ?", (row["id"],))
         conn.execute("DELETE FROM Subscribers WHERE id = ?", (row["id"],))
         return True
-
-
-# --- the access cookie: "v1.<subscriber id>.<expiry>.<signature>"
-
-def _sign(body: str) -> str:
-    return base64.urlsafe_b64encode(hmac.new(_key(), body.encode(), hashlib.sha256).digest()).decode().rstrip("=")
-
-
-def cookie_for(subscriber: dict[str, Any], now: float | None = None, *, can_confirm: bool = True) -> tuple[str, int]:
-    """The cookie value for a subscriber and how many seconds it lasts: 24 hours
-    until the address is confirmed, then as long as a browser keeps one.
-    `can_confirm` is False while no confirmation email can be sent (mail off):
-    then nobody could confirm, so the access lasts as if confirmed (2026-12-01)."""
-    now = time.time() if now is None else now
-    lasts = PENDING_ACCESS_S if subscriber["status"] == "pending" and can_confirm else CONFIRMED_ACCESS_S
-    body = f"v1.{int(subscriber['id'])}.{int(now + lasts)}"
-    return f"{body}.{_sign(body)}", lasts
-
-
-def read_cookie(value: str | None, now: float | None = None) -> int | None:
-    """The subscriber id in a cookie we signed that has not run out, else None."""
-    if not value or len(value) > 200:
-        return None
-    parts = value.split(".")
-    if len(parts) != 4 or parts[0] != "v1" or not parts[1].isdigit() or not parts[2].isdigit():
-        return None
-    body = ".".join(parts[:3])
-    if not hmac.compare_digest(_sign(body), parts[3]):
-        return None
-    if int(parts[2]) < (time.time() if now is None else now):
-        return None
-    return int(parts[1])
-
-
-def reader(cookie_value: str | None, now: float | None = None) -> dict[str, Any] | None:
-    """The subscriber a cookie belongs to, when it still opens the reports. A
-    removed record opens nothing; an unsubscribed one still reads."""
-    subscriber_id = read_cookie(cookie_value, now)
-    return get(subscriber_id) if subscriber_id is not None else None
 
 
 def main(argv: list[str] | None = None) -> int:

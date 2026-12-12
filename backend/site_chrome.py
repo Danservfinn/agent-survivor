@@ -1,6 +1,6 @@
 """The site's header and footer for the pages the server renders.
 
-The report, the day pages, the stories, the season teaser, the Index and the
+The report, the day pages, the stories, the page before a season starts, the Index and the
 small message pages all carry the same bar and footer as the Next pages
 (frontend/src/app/site-nav.tsx). The CSS is one file, frontend/src/app/chrome.css,
 read here once and inlined, because these pages allow inline styles only.

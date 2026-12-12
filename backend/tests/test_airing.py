@@ -225,7 +225,6 @@ class ReleaseTest(AiringCase):
             self.assertTrue((vault / "episodes" / f"ep-{episode['episode']:02d}" / self.sid / "season.db").exists())
         facts = airing.public_facts(rec)
         self.assertEqual((facts["episode"], facts["through_round"], facts["episodes"]), (0, 0, len(self.episodes)))
-        self.assertTrue(airing.gated(self.sid))
 
     def test_planning_stops_when_a_page_would_show_a_later_round(self) -> None:
         full = build_season_report(self.season_dir)
@@ -237,7 +236,7 @@ class ReleaseTest(AiringCase):
 
         shutil.copy2(self.season_dir / "season.db", out / "season.db")
         self.assertTrue(airing.leak_scan(full, out, self.episodes[0]["round"], total=len(self.episodes)))
-        with patch.object(airing, "leak_scan", return_value=["the teaser names the winner"]):
+        with patch.object(airing, "leak_scan", return_value=["the report names the winner"]):
             with self.assertRaises(airing.AiringError):
                 self.plan()
         self.assertTrue((self.season_dir / "season.db").exists())  # nothing moved
@@ -317,7 +316,6 @@ class ReleaseTest(AiringCase):
         self.assertTrue(report["airing"]["complete"])
         self.assertEqual(airing.record(self.sid)["status"], "complete")
         self.assertIsNone(airing.active())
-        self.assertTrue(airing.gated(self.sid))  # still read with an email after it has aired
         self.assertIsNone(before)
 
     def test_a_changed_original_is_not_released(self) -> None:
@@ -349,7 +347,7 @@ class ReleaseTest(AiringCase):
         self.assertEqual(airing.sha256_file(public / "season.db"), rec["full_sha256"])
         self.assertEqual(season_visibility.ensure(public)["state"], "unlisted")
         self.assertEqual(season_visibility.ensure(public)["token"], token)
-        self.assertFalse(airing.gated(self.sid))
+        self.assertNotEqual((airing.record(self.sid) or {}).get("status"), "airing")
 
     def test_the_key_opens_the_whole_season_and_single_days(self) -> None:
         rec = self.plan()

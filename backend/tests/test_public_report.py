@@ -1,5 +1,6 @@
-"""The email gate: subscribers and their cookie, the teaser and the gated routes,
-sign-up, confirm and unsubscribe, and the emails (no network anywhere)."""
+"""The public report: an aired season read by anyone with no email, cookie or
+key; and the optional sign-up, confirm and unsubscribe, and the emails (no
+network anywhere)."""
 
 from __future__ import annotations
 
@@ -22,14 +23,13 @@ from starlette.requests import Request
 from backend import airing, api, episode_mail, live_season, mailer, season_teaser, season_visibility, subscribers
 from backend.season_report import build_season_report
 from backend.tests.report_fixtures import copy_season
+from backend.tests.test_story_pages import _report as story_report
 
 SITE = "https://agentsurvivor.com"
 
 
-def request(method: str = "GET", *, headers: dict[str, str] | None = None, body: bytes = b"", query: str = "", cookie: str | None = None) -> Request:
+def request(method: str = "GET", *, headers: dict[str, str] | None = None, body: bytes = b"", query: str = "") -> Request:
     pairs = dict(headers or {})
-    if cookie:
-        pairs["cookie"] = f"{subscribers.COOKIE}={cookie}"
     scope = {"type": "http", "method": method, "path": "/", "query_string": query.encode(), "scheme": "https",
              "headers": [(k.lower().encode(), v.encode()) for k, v in pairs.items()], "client": ("203.0.113.9", 4321), "server": ("agentsurvivor.com", 443)}
 
@@ -37,6 +37,29 @@ def request(method: str = "GET", *, headers: dict[str, str] | None = None, body:
         return {"type": "http.request", "body": body, "more_body": False}
 
     return Request(scope, receive)
+
+
+def visit(path: str, query: str = "") -> tuple[int, dict[str, str], bytes]:
+    """A GET through the app itself, as a stranger sends it: no cookie, no key, nothing."""
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "path": path, "raw_path": path.encode(),
+             "root_path": "", "query_string": query.encode(), "scheme": "https", "headers": [(b"host", b"agentsurvivor.com")],
+             "client": ("203.0.113.9", 4321), "server": ("agentsurvivor.com", 443)}
+    sent: list[dict] = []
+    asked = [{"type": "http.request", "body": b"", "more_body": False}]
+
+    async def receive() -> dict:
+        if asked:
+            return asked.pop()
+        await asyncio.sleep(3600)  # a browser that stays on the line
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    asyncio.run(api.app(scope, receive, send))
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return start["status"], {k.decode().lower(): v.decode() for k, v in start["headers"]}, body
 
 
 def form(fields: dict[str, str], **kwargs) -> Request:
@@ -82,25 +105,6 @@ class SubscribersTest(StoreCase):
         self.assertEqual(oct(subscribers.key_path().stat().st_mode & 0o777), "0o600")
         self.assertNotIn("198.51.100.7", one["ip_hash"])
         self.assertNotEqual(one["access_token"], one["unsub_token"])
-
-    def test_the_cookie_is_signed_and_runs_out(self) -> None:
-        sub = subscribers.subscribe("reader@example.com")
-        value, lasts = subscribers.cookie_for(sub, now=1000.0)
-        self.assertEqual(lasts, 24 * 3600)
-        self.assertEqual(subscribers.read_cookie(value, now=1000.0 + 3600), sub["id"])
-        self.assertIsNone(subscribers.read_cookie(value, now=1000.0 + 25 * 3600))
-        other = value.split(".")
-        other[1] = str(sub["id"] + 1)
-        self.assertIsNone(subscribers.read_cookie(".".join(other), now=1001.0))
-        later = value.split(".")
-        later[2] = str(int(later[2]) + 10**6)  # a longer life than we signed
-        self.assertIsNone(subscribers.read_cookie(".".join(later), now=1001.0))
-        for junk in (None, "", "v1.1.2", "v2.1.99999999999.x", "a" * 500):
-            self.assertIsNone(subscribers.read_cookie(junk))
-        # while no confirmation email can be sent, nobody could confirm: the access lasts as if confirmed
-        self.assertEqual(subscribers.cookie_for(sub, can_confirm=False)[1], 400 * 24 * 3600)
-        subscribers.confirm(sub["id"])
-        self.assertEqual(subscribers.cookie_for(subscribers.get(sub["id"]))[1], 400 * 24 * 3600)
 
     def test_statuses(self) -> None:
         sub = subscribers.subscribe("reader@example.com")
@@ -183,7 +187,7 @@ class MailerTest(StoreCase):
             asyncio.run(api.api_mail_webhook(request("POST", headers={**good, "svix-signature": "v1,AAAA"}, body=raw)))
 
 
-class GateCase(StoreCase):
+class AiringCase(StoreCase):
     def setUp(self) -> None:
         super().setUp()
         self.season_dir = copy_season(self.root)
@@ -197,18 +201,99 @@ class GateCase(StoreCase):
         self.full = build_season_report(self.season_dir)
         self.rec = airing.plan(self.sid, start_date="2026-12-02", label="Season 1", cards=False)
 
-    def reader_cookie(self, confirmed: bool = False) -> str:
-        sub = subscribers.subscribe("reader@example.com")
-        if confirmed:
-            subscribers.confirm(sub["id"])
-        return subscribers.cookie_for(subscribers.get(sub["id"]))[0]
+    def release_all(self) -> None:
+        for episode in self.rec["episodes"]:
+            airing.release(self.sid, episode["episode"], purge=False)
 
 
-class GateTest(GateCase):
+class CompleteSeasonTest(AiringCase):
+    """A season whose airing is complete: all of it, for anyone."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.release_all()
+        self.assertEqual(airing.record(self.sid)["status"], "complete")
+        intro = [{"type": "p", "spans": [{"text": "It kept its word.", "bold": True}]}]
+        sections = [{"title": "The game it played", "blocks": [{"type": "p", "spans": [{"text": "It waited."}]}]}]
+        story = {"writer": "anthropic/Writer One", "intro": intro, "sections": sections}
+        self.winner = next(m for m in self.full["models"] if m["is_winner"])
+        p = patch("backend.agent_stories.for_report", return_value={self.winner["agent_id"]: story})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def page(self, path: str) -> str:
+        status, headers, body = visit(path)
+        self.assertEqual(status, 200, path)
+        self.assertEqual(headers["cache-control"], "no-cache", path)
+        self.assertNotIn("vary", headers, path)
+        self.assertNotIn("set-cookie", headers, path)
+        self.assertIn("default-src 'none'", headers["content-security-policy"], path)
+        html = body.decode()
+        for words in ("Give your email", "free with your email", "read with an email", "need a password", 'type="password"'):
+            self.assertNotIn(words, html, path)
+        return html
+
+    def test_the_report_page_is_the_whole_report(self) -> None:
+        for path in (f"/report/{self.sid}", "/report"):
+            html = self.page(path)
+            self.assertIn('id="report-data"', html, path)
+            data = json.loads(html.split('<script id="report-data" type="application/json">', 1)[1].split("</script>", 1)[0])
+            self.assertEqual(data["season"]["winner"], self.full["season"]["winner"])
+            self.assertEqual(len(data["rounds"]), len(self.full["rounds"]))
+
+    def test_every_day_page_has_every_chapter(self) -> None:
+        from backend import episode_story
+        from backend.episode_text import days
+
+        report = build_season_report(self.seasons / self.sid)
+        released = days(report)
+        self.assertEqual(len(released), len(self.rec["episodes"]))
+        for item in released:
+            story = episode_story.build(report, item["day"], self.seasons / self.sid / "season.db")
+            for path in (f"/report/{self.sid}/day/{item['day']}", f"/report/{self.sid}/narrative/day/{item['day']}"):
+                html = self.page(path)
+                for chapter in story["chapters"]:
+                    self.assertIn(f'id="{chapter["id"]}"', html, (path, chapter["id"]))
+                # the sign-up is offered under the day, and nothing waits behind it
+                self.assertEqual(html.count('action="/api/subscribe"'), 1, path)
+                self.assertIn("Hear when the next season starts.", html, path)
+                self.assertGreater(html.index('action="/api/subscribe"'), html.rindex('class="ch"'), path)
+
+    def test_the_narrative_results_and_story_pages_are_open(self) -> None:
+        self.assertIn(f'href="/report/{self.sid}/narrative/day/1"', self.page(f"/report/{self.sid}/narrative"))
+        self.assertIn(f'href="/report/{self.sid}/narrative/day/1"', self.page("/results"))
+        self.assertIn("It kept its word.", self.page(f"/report/{self.sid}/narrative/agents"))
+        self.assertIn("It kept its word.", self.page(f"/report/{self.sid}/stories"))
+        # one agent's own page, which takes a season's numbered agent ids (the test season names its agents)
+        with patch("backend.season_report.cached_season_report", return_value=story_report()):
+            self.assertIn("It kept its word.", self.page(f"/report/{self.sid}/stories/agent-02"))
+
+    def test_the_data_the_pages_fetch_is_open(self) -> None:
+        for path in ("/api/live-season/report", f"/api/live-season/report/{self.sid}"):
+            status, _, body = visit(path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(json.loads(body)["season"]["winner"], self.full["season"]["winner"])
+        status, _, body = visit(f"/api/live-season/narrative/{self.sid}")
+        self.assertEqual((status, json.loads(body)["ok"]), (200, True))
+        status, _, body = visit("/api/live-season/feed", f"season={self.sid}")
+        self.assertTrue(json.loads(body)["events"])
+        status, headers, body = visit("/api/airing")
+        self.assertEqual((status, headers["cache-control"], json.loads(body)["airing"]["complete"]), (200, "no-cache", True))
+        self.assertNotIn("vary", headers)
+        for name in ("report.json", "season.db"):
+            if (self.seasons / self.sid / name).is_file():
+                status, _, body = visit(f"/report/{self.sid}/data/{name}")
+                self.assertEqual(status, 200, name)
+                self.assertTrue(body)
+
+
+class SeasonOnAirTest(AiringCase):
     def test_before_the_first_release_the_page_is_the_premiere(self) -> None:
         for page in (api.season_report_page(self.sid, request=request()), api.season_report_latest_page(request())):
             html = page.body.decode()
             self.assertEqual(page.status_code, 200)
+            self.assertEqual(page.headers["cache-control"], "no-cache")
+            self.assertEqual(page.headers["content-security-policy"], season_teaser.TEASER_CSP)
             self.assertIn("Season 1 starts Wednesday 2 December at 12:00 ET", html)
             self.assertIn('action="/api/subscribe"', html)
             self.assertNotIn("<script", html)
@@ -224,45 +309,23 @@ class GateTest(GateCase):
             self.assertNotIn("voted out", html)
             self.assertNotIn("out on day", html)
         with self.assertRaises(HTTPException):
-            api.api_live_season_report(self.sid, None, request())
+            api.api_live_season_report(self.sid, None)
 
-    def test_without_the_cookie_the_page_is_the_teaser(self) -> None:
+    def test_the_released_rounds_are_open_and_the_rest_are_not_there(self) -> None:
         airing.release(self.sid, 2, purge=False)
-        page = api.season_report_page(self.sid, request=request())
-        html = page.body.decode()
-        self.assertEqual(page.headers["content-security-policy"], season_teaser.TEASER_CSP)
-        self.assertEqual(page.headers["cache-control"], "private, no-store")
-        self.assertEqual(page.headers["vary"], "Cookie")
-        self.assertNotIn("<script", html)
-        self.assertNotIn("report-data", html)
-        self.assertIn("Day 2 of", html)
-        self.assertIn('name="email"', html)
-        out_first = self.full["names"][self.full["rounds"][0]["eliminated_id"]]
-        self.assertIn(out_first, html)
-        # the players who leave later are still in the cast, with nothing said of their end
-        self.assertEqual(html.count("out on day"), 2)
-        self.assertNotIn(str(self.full["season"]["winner"]) + " wins", html)
-        gate = api.api_live_season_report(self.sid, None, request())
-        self.assertEqual(gate.status_code, 401)
-        self.assertTrue(json.loads(gate.body)["gate"])
-        self.assertEqual(api.api_live_season_feed(season=self.sid, request=request()).status_code, 401)
-        self.assertEqual(api.api_live_season_narrative(self.sid, None, request()).status_code, 401)
-
-    def test_with_the_cookie_the_page_is_the_report_of_the_released_rounds(self) -> None:
-        airing.release(self.sid, 2, purge=False)
-        cookie = self.reader_cookie()
-        page = api.season_report_page(self.sid, request=request(cookie=cookie))
-        html = page.body.decode()
-        self.assertIn('id="report-data"', html)
-        self.assertEqual(page.headers["cache-control"], "private, no-store")
-        self.assertIn("form-action 'none'", page.headers["content-security-policy"])  # the report's own policy is not loosened
-        data = api.api_live_season_report(self.sid, None, request(cookie=cookie))
+        status, headers, body = visit(f"/report/{self.sid}")
+        self.assertEqual((status, headers["cache-control"]), (200, "no-cache"))
+        self.assertIn('id="report-data"', body.decode())
+        self.assertIn("form-action 'none'", headers["content-security-policy"])  # the report's own policy is not loosened
+        data = json.loads(visit(f"/api/live-season/report/{self.sid}")[2])
         self.assertEqual(data["airing"]["episode"], 2)
         self.assertEqual(len([r for r in data["rounds"] if r["eliminated_id"]]), 2)
         self.assertIsNone(data["season"]["winner"])
-        self.assertTrue(api.api_live_season_feed(season=self.sid, request=request(cookie=cookie))["ok"])
-        # a cookie that has run out, or one we did not sign, opens nothing
-        self.assertNotIn("report-data", api.season_report_page(self.sid, request=request(cookie=cookie[:-3] + "abc")).body.decode())
+        self.assertTrue(json.loads(visit("/api/live-season/feed", f"season={self.sid}")[2])["ok"])
+        self.assertEqual(visit(f"/api/live-season/narrative/{self.sid}")[0], 200)
+        # what tells the ending stays shut until the finale: the whole-season pages and the stories
+        for path in (f"/report/{self.sid}/narrative", f"/report/{self.sid}/narrative/day/3", f"/report/{self.sid}/stories"):
+            self.assertEqual(visit(path)[0], 404, path)
 
     def test_each_released_day_has_its_own_page(self) -> None:
         airing.release(self.sid, 2, purge=False)
@@ -273,40 +336,39 @@ class GateTest(GateCase):
         self.assertIn(self.full["names"][first["eliminated_id"]], day1)
         self.assertIn(f'href="{SITE}/report/{self.sid}/day/1"', day1)
         self.assertNotIn("<script", day1)
-        self.assertEqual(public.headers["cache-control"], "private, no-store")
-        # anyone: the result and the open chapters; the words wait behind the form
+        self.assertEqual(public.headers["cache-control"], "no-cache")
+        self.assertNotIn("vary", public.headers)
+        again = api.season_report_day_page(self.sid, 1, request=request(headers={"if-none-match": public.headers["etag"]}))
+        self.assertEqual(again.status_code, 304)
+        # every chapter, the votes and their reasons; then the optional box
         self.assertIn('id="state"', day1)
-        self.assertIn('action="/api/subscribe"', day1)
-        self.assertNotIn('class="ballots"', day1)
-        self.assertNotIn('class="talk"', day1)
+        self.assertIn('class="ballots"', day1)
         reasons = [v["reason"] for v in first["votes"] if len(v.get("reason") or "") > 30]
-        for reason in reasons:
-            self.assertNotIn(reason[:60], day1)
-        # the reader: every chapter, and no form
-        full_day = api.season_report_day_page(self.sid, 1, request=request(cookie=self.reader_cookie())).body.decode()
-        self.assertIn('class="ballots"', full_day)
-        self.assertNotIn('action="/api/subscribe"', full_day)
         if reasons:
-            self.assertIn(reasons[0][:40].replace("'", "&#x27;").replace('"', "&quot;"), full_day)
+            self.assertIn(reasons[0][:40].replace("'", "&#x27;").replace('"', "&quot;"), day1)
+        self.assertIn("Get each day by email.", day1)
+        self.assertEqual(day1.count('action="/api/subscribe"'), 1)
         # the operator's key opens a day not yet released; nobody else can
-        ahead_private = api.season_report_day_page(self.sid, 3, self.rec["key"], request()).body.decode()
-        self.assertIn(f"Day 3 of {len(self.rec['episodes'])}", ahead_private)
+        private = api.season_report_day_page(self.sid, 3, self.rec["key"], request())
+        self.assertIn(f"Day 3 of {len(self.rec['episodes'])}", private.body.decode())
+        self.assertEqual(private.headers["cache-control"], "private, no-store")
         ahead = api.season_report_day_page(self.sid, 3, request=request())
         self.assertEqual((ahead.status_code, ahead.headers["location"]), (303, f"/report/{self.sid}"))
         self.assertEqual(api.season_report_day_page("20990101-000000-none", 1, request=request()).status_code, 404)
 
-    def test_the_key_opens_everything_for_the_operator_only(self) -> None:
+    def test_the_key_opens_the_rounds_not_yet_released(self) -> None:
         airing.release(self.sid, 1, purge=False)
         key = self.rec["key"]
-        whole = api.api_live_season_report(self.sid, key, request())
+        whole = api.api_live_season_report(self.sid, key)
         self.assertTrue(whole["season"]["winner"])
-        day2 = api.api_live_season_report(self.sid, key + "-ep02", request())
+        day2 = api.api_live_season_report(self.sid, key + "-ep02")
         self.assertIsNone(day2["season"]["winner"])
         self.assertEqual(day2["airing"]["episode"], 2)
         page = api.season_report_page(self.sid, key, request=request())
         self.assertIn("report-data", page.body.decode())
         self.assertEqual(page.headers.get("x-robots-tag"), "noindex")
-        self.assertEqual(api.api_live_season_report(self.sid, "not-the-key-at-all", request()).status_code, 401)
+        # a key that is not ours is as good as none
+        self.assertIsNone(api.api_live_season_report(self.sid, "not-the-key-at-all")["season"]["winner"])
 
     def test_the_status_route_gives_no_hidden_result(self) -> None:
         import shutil
@@ -347,12 +409,12 @@ class GateTest(GateCase):
         self.assertFalse(season_visibility.listed(folder))
 
     def test_the_airing_facts_for_the_home_page(self) -> None:
-        body = json.loads(api.api_airing(request()).body)
-        self.assertEqual((body["airing"]["episode"], body["days"], body["reader"]), (0, [], False))
+        body = json.loads(api.api_airing().body)
+        self.assertEqual((body["airing"]["episode"], body["days"]), (0, []))
         self.assertNotIn("agent_id", json.dumps(body))
         airing.release(self.sid, 1, purge=False)
-        body = json.loads(api.api_airing(request(cookie=self.reader_cookie())).body)
-        self.assertEqual((body["airing"]["episode"], len(body["days"]), body["reader"]), (1, 1, True))
+        body = json.loads(api.api_airing().body)
+        self.assertEqual((body["airing"]["episode"], len(body["days"])), (1, 1))
         self.assertEqual(body["days"][0]["url"], f"/report/{self.sid}/day/1")
         self.assertEqual(len(body["airing"]["schedule"]), len(self.rec["episodes"]))
         gone = [c for c in body["airing"]["cast"] if c["out_day"]]
@@ -360,7 +422,7 @@ class GateTest(GateCase):
         self.assertTrue(all(c["tie"].startswith("#") for c in body["airing"]["cast"]))
         self.assertNotIn(str(self.full["season"]["winner"]) + " wins", json.dumps(body))
 
-    def test_a_season_never_planned_is_not_gated(self) -> None:
+    def test_a_season_never_planned_is_open_too(self) -> None:
         other = self.root / "seasons" / "20261125-000000-cheap_recent_openrouter"
         import shutil
 
@@ -371,7 +433,9 @@ class GateTest(GateCase):
         self.assertEqual(page.headers["cache-control"], "no-cache")
 
 
-class SignUpTest(GateCase):
+class SignUpTest(AiringCase):
+    """The optional sign-up: it gets each round by email and opens nothing."""
+
     def setUp(self) -> None:
         super().setUp()
         self.mail_on()  # the sign-up as it works once mail is on; the mail-off case turns it off itself
@@ -379,74 +443,65 @@ class SignUpTest(GateCase):
     def post(self, fields: dict[str, str], **kwargs):
         return asyncio.run(api.api_subscribe(form(fields, **kwargs)))
 
-    def test_with_mail_off_a_sign_up_keeps_its_access_and_is_promised_no_email(self) -> None:
+    def test_with_mail_off_a_sign_up_is_promised_no_email(self) -> None:
         self.mail_env.write_text("MAIL_ON=0\n")
         answer = self.post({"email": "early@example.com", "next": f"/report/{self.sid}", "website": ""})
         self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"/report/{self.sid}?welcome=2"))
-        self.assertIn(f"Max-Age={400 * 24 * 3600}", answer.headers["set-cookie"])
-        cookie = answer.headers["set-cookie"].split(";")[0].split("=", 1)[1]
-        # before the first release: the season page greets the reader and does not ask again
-        html = api.season_report_page(self.sid, request=request(query="welcome=2", cookie=cookie)).body.decode()
-        self.assertIn("<h2>You are in.</h2>", html)
-        self.assertIn("starting Wednesday 2 December at 12:00 ET", html)
+        self.assertNotIn("set-cookie", answer.headers)
+        html = api.season_report_page(self.sid, request=request(query="welcome=2")).body.decode()
+        self.assertIn("<h2>You are on the list.</h2>", html)
         self.assertNotIn('name="email"', html)
         self.assertNotIn("inbox", html)
         # a visitor who has not signed up still gets the form
         self.assertIn('name="email"', api.season_report_page(self.sid, request=request()).body.decode())
 
     def test_with_mail_on_the_page_says_to_confirm(self) -> None:
-        answer = self.post({"email": "later@example.com", "next": f"/report/{self.sid}", "website": ""})
-        cookie = answer.headers["set-cookie"].split(";")[0].split("=", 1)[1]
-        html = api.season_report_page(self.sid, request=request(query="welcome=1", cookie=cookie)).body.decode()
-        self.assertIn("<h2>You are in.</h2>", html)
-        self.assertIn("Check your inbox to confirm your email", html)
+        self.post({"email": "later@example.com", "next": f"/report/{self.sid}", "website": ""})
+        html = api.season_report_page(self.sid, request=request(query="welcome=1")).body.decode()
+        self.assertIn("<h2>You are on the list.</h2>", html)
+        self.assertIn("Check your inbox to confirm your address", html)
 
-    def test_an_email_opens_the_report_at_once(self) -> None:
-        airing.release(self.sid, 1, purge=False)
+    def test_a_sign_up_is_stored_and_sets_no_cookie(self) -> None:
         answer = self.post({"email": "New.Reader@Example.com", "next": f"/report/{self.sid}", "website": ""})
         self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"/report/{self.sid}?welcome=1"))
-        cookie = answer.headers["set-cookie"]
-        for part in ("HttpOnly", "Secure", "SameSite=lax", "Max-Age=86400", "Path=/"):
-            self.assertIn(part, cookie)
-        value = cookie.split(";", 1)[0].split("=", 1)[1]
-        self.assertIn("report-data", api.season_report_page(self.sid, request=request(cookie=value)).body.decode())
+        self.assertNotIn("set-cookie", answer.headers)
         sub = subscribers.by_email("new.reader@example.com")
         self.assertEqual((sub["status"], sub["source"]), ("pending", f"/report/{self.sid}"))
-        self.assertIn("Follow the season: one email a round", sub["consent"])
+        self.assertEqual(sub["consent"], subscribers.CONSENT_VERSION)
 
-    def test_a_sign_up_on_a_day_page_comes_back_to_that_day_open(self) -> None:
+    def test_a_sign_up_on_a_day_page_comes_back_to_its_box(self) -> None:
         airing.release(self.sid, 1, purge=False)
         day = f"/report/{self.sid}/day/1"
-        gate = api.season_report_day_page(self.sid, 1, request=request()).body.decode()
-        self.assertIn(f'name="next" value="{day}"', gate)
+        page = api.season_report_day_page(self.sid, 1, request=request()).body.decode()
+        self.assertIn(f'name="next" value="{day}"', page)
         answer = self.post({"email": "day.reader@example.com", "next": day, "website": ""})
-        self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"{day}?welcome=1#rest"))
-        cookie = answer.headers["set-cookie"].split(";")[0].split("=", 1)[1]
-        html = api.season_report_day_page(self.sid, 1, request=request(query="welcome=1", cookie=cookie)).body.decode()
-        self.assertIn('<section class="joined" id="rest"', html)
-        self.assertIn("Check your inbox to confirm your email", html)
+        self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"{day}?welcome=1#follow"))
+        html = api.season_report_day_page(self.sid, 1, request=request(query="welcome=1")).body.decode()
+        self.assertIn('<section class="panel" id="follow" role="status">', html)
+        self.assertIn("Check your inbox to confirm your address", html)
         self.assertNotIn('name="email"', html)
-        # without the welcome a reader sees no banner; a refused address goes back to the form
-        self.assertNotIn('class="joined"', api.season_report_day_page(self.sid, 1, request=request(cookie=cookie)).body.decode())
-        self.assertEqual(self.post({"email": "nope", "next": day}).headers["location"],
-                         f"{day}?e=email#rest")
+        # a refused address goes back to the form, which says why
+        self.assertEqual(self.post({"email": "nope", "next": day}).headers["location"], f"{day}?e=email#follow")
+        self.assertIn("does not look like an email", api.season_report_day_page(self.sid, 1, request=request(query="e=email")).body.decode())
         # the confirmation's button names the season on air
         mail = episode_mail.confirmation(subscribers.by_email("day.reader@example.com"))
         self.assertIn(f"Follow {airing.record(self.sid)['label']}", mail["html"])
 
+    def test_the_box_of_a_finished_season_comes_back_to_the_page_it_was_on(self) -> None:
+        for path in ("/results", f"/report/{self.sid}/narrative", f"/report/{self.sid}/narrative/day/3"):
+            api._signup_hits.clear()
+            self.assertEqual(self.post({"email": "w@example.com", "next": path}).headers["location"], f"{path}?welcome=1#follow")
+
     def test_what_is_refused(self) -> None:
         bad = self.post({"email": "not-an-address", "next": f"/report/{self.sid}"})
         self.assertEqual(bad.headers["location"], f"/report/{self.sid}?e=email")
-        self.assertNotIn("set-cookie", bad.headers)
         self.assertIn("does not look like an email", api.season_report_page(self.sid, request=request(query="e=email")).body.decode())
         # a program that fills the hidden field is told nothing and stored nowhere
         bot = self.post({"email": "bot@example.com", "website": "http://spam.example"})
         self.assertEqual(bot.status_code, 303)
-        self.assertNotIn("set-cookie", bot.headers)
         self.assertIsNone(subscribers.by_email("bot@example.com"))
         # a form posted from another site
-        foreign = self.post({"email": "x@example.com"}, headers={"origin": "https://evil.example"})
-        self.assertNotIn("set-cookie", foreign.headers)
+        self.post({"email": "x@example.com"}, headers={"origin": "https://evil.example"})
         self.assertIsNone(subscribers.by_email("x@example.com"))
         # the way back is one of ours, whatever was asked for
         for target in ("https://evil.example/", "//evil.example", "/report/../../etc", "/api/entries"):
@@ -457,7 +512,6 @@ class SignUpTest(GateCase):
         req = request("POST", headers={"content-type": "application/json", "origin": SITE}, body=json.dumps({"email": "j@example.com"}).encode())
         answer = asyncio.run(api.api_subscribe(req))
         self.assertEqual((answer.status_code, json.loads(answer.body)), (200, {"ok": True}))
-        self.assertIn("set-cookie", answer.headers)
         for _ in range(api.SIGNUPS_PER_10_MIN):
             last = self.post({"email": "again@example.com"})
         self.assertTrue(last.headers["location"].endswith("?e=busy"))
@@ -470,10 +524,9 @@ class SignUpTest(GateCase):
         self.assertEqual(subscribers.get(sub["id"])["status"], "pending")  # opening the link confirms nothing
         done = asyncio.run(api.subscribe_confirm(form({"t": sub["access_token"]})))
         self.assertEqual(done.status_code, 303)
-        self.assertIn(f"Max-Age={400 * 24 * 3600}", done.headers["set-cookie"])
         self.assertEqual(subscribers.get(sub["id"])["status"], "confirmed")
         self.assertEqual(api.subscribe_confirm_page("no-such-token-no-such-token").status_code, 404)
-        # the sign-in token does not unsubscribe, and opening the link does not either
+        # the confirmation token does not unsubscribe, and opening the link does not either
         self.assertEqual(api.unsubscribe_page(sub["access_token"]).status_code, 404)
         self.assertIn("Stop the emails?", api.unsubscribe_page(sub["unsub_token"]).body.decode())
         self.assertEqual(subscribers.get(sub["id"])["status"], "confirmed")
@@ -483,19 +536,16 @@ class SignUpTest(GateCase):
         self.assertIn("You are unsubscribed", gone.body.decode())
         self.assertEqual(subscribers.get(sub["id"])["status"], "unsubscribed")
 
-    def test_a_link_from_an_email_signs_the_reader_in(self) -> None:
+    def test_a_link_in_an_email_already_sent_drops_its_token(self) -> None:
         airing.release(self.sid, 1, purge=False)
-        sub = subscribers.subscribe("reader@example.com")
-        subscribers.confirm(sub["id"])
-        hop = api.season_report_page(self.sid, None, sub["access_token"], request())
-        self.assertEqual((hop.status_code, hop.headers["location"]), (303, f"/report/{self.sid}"))
-        self.assertIn(subscribers.COOKIE, hop.headers["set-cookie"])
-        wrong = api.season_report_page(self.sid, None, "x" * 32, request())
-        self.assertEqual(wrong.status_code, 303)
-        self.assertNotIn("set-cookie", wrong.headers)
+        token = subscribers.subscribe("reader@example.com")["access_token"]
+        for hop, to in ((api.season_report_page(self.sid, None, token, request()), f"/report/{self.sid}"),
+                        (api.season_report_day_page(self.sid, 1, s=token, request=request()), f"/report/{self.sid}/day/1")):
+            self.assertEqual((hop.status_code, hop.headers["location"]), (303, to))
+            self.assertNotIn("set-cookie", hop.headers)
 
 
-class EpisodeMailTest(GateCase):
+class EpisodeMailTest(AiringCase):
     def test_the_daily_email_teases_the_released_round_and_does_not_say_who_left(self) -> None:
         self.mail_on()
         airing.release(self.sid, 1, purge=False)
@@ -511,9 +561,10 @@ class EpisodeMailTest(GateCase):
             self.assertNotIn(self.full["rounds"][0].get("tally_text") or "no tally text", part)
         self.assertIn("Who goes home?", mail["text"])
         self.assertIn("See who goes home", mail["text"])
-        # the button opens that day's page and signs the reader in
-        self.assertIn(f"{SITE}/report/{self.sid}/day/1?s={sub['access_token']}", mail["text"])
-        self.assertIn(f'href="{SITE}/report/{self.sid}/day/1?s={sub["access_token"]}"', mail["html"])
+        # the button opens that day's page, and carries nothing about who got the email
+        self.assertIn(f"{SITE}/report/{self.sid}/day/1\n", mail["text"])
+        self.assertIn(f'href="{SITE}/report/{self.sid}/day/1"', mail["html"])
+        self.assertNotIn(sub["access_token"], mail["text"] + mail["html"])
         self.assertNotIn("<img", mail["html"])  # a round's picture shows who left
         self.assertIn(f"{SITE}/unsubscribe?t={sub['unsub_token']}", mail["text"])
         self.assertIn("PO Box 1, Raleigh NC", mail["text"])
@@ -527,17 +578,7 @@ class EpisodeMailTest(GateCase):
         airing.release(self.sid, 2, purge=False)
         second = episode_mail.episode(build_season_report(folder), sub, db=folder / "season.db")
         self.assertTrue(second["subject"].startswith("Season 1, Day 2: "))
-        self.assertIn(f"Missed a day? Day 1: {SITE}/report/{self.sid}/day/1?s={sub['access_token']}", second["text"])
-
-    def test_the_link_in_the_email_signs_the_reader_in_on_the_day_page(self) -> None:
-        airing.release(self.sid, 1, purge=False)
-        sub = subscribers.subscribe("reader@example.com")
-        answer = api.season_report_day_page(self.sid, 1, s=sub["access_token"], request=request())
-        self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"/report/{self.sid}/day/1"))
-        self.assertIn(subscribers.COOKIE + "=", answer.headers["set-cookie"])
-        wrong = api.season_report_day_page(self.sid, 1, s="no-such-token-no-such-token", request=request())
-        self.assertEqual(wrong.status_code, 303)
-        self.assertNotIn("set-cookie", wrong.headers)
+        self.assertIn(f"Missed a day? Day 1: {SITE}/report/{self.sid}/day/1\n", second["text"])
 
     def test_text_a_model_wrote_is_escaped(self) -> None:
         self.mail_on()

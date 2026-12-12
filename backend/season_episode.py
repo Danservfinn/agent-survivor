@@ -10,8 +10,8 @@ comic-panel plates with a narration-box caption, to sit with the graphic-novel
 pictures. The fonts (Zilla Slab, Source Serif 4; SIL Open Font License) are served
 from this site, the same as the home page's.
 
-A visitor without the reader's cookie gets the open chapters, the result and
-the lead picture, then the sign-up form in place of the rest.
+Every chapter is shown to every visitor. Under them is an optional box to get
+the days by email.
 """
 
 from __future__ import annotations
@@ -134,21 +134,17 @@ font:700 10px/1.5 var(--mono);letter-spacing:.14em;text-transform:uppercase;tran
 .marks li{position:relative;padding-left:22px;max-width:64ch}.marks li::before{content:"";position:absolute;left:0;top:.62em;width:11px;height:4px;background:var(--torch)}
 .lbl{margin:0 0 8px;font:700 11.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
 
-.locked{margin:10px 0 54px;background:var(--ink);color:var(--paper);padding:44px 26px 30px;position:relative;
+.panel{scroll-margin-top:16px;margin:10px 0 54px;background:var(--ink);color:var(--paper);padding:44px 26px 30px;position:relative;
 clip-path:polygon(0 14px,3% 0,6% 14px,9% 0,12% 14px,15% 0,18% 14px,21% 0,24% 14px,27% 0,30% 14px,33% 0,36% 14px,39% 0,42% 14px,45% 0,48% 14px,51% 0,54% 14px,57% 0,60% 14px,63% 0,66% 14px,69% 0,72% 14px,75% 0,78% 14px,81% 0,84% 14px,87% 0,90% 14px,93% 0,96% 14px,100% 0,100% 100%,0 100%)}
-.locked h2{margin:0 0 6px;font:900 clamp(26px,3.4vw,38px)/1.08 var(--slab);color:var(--sun)}
-.locked>p{margin:0 0 18px;max-width:56ch;color:#e9dfc8}
-.locked ol{list-style:none;margin:0 0 24px;padding:0;display:grid;gap:8px}
-.locked ol li{display:flex;gap:12px;align-items:baseline;font:800 19px/1.2 var(--slab)}
-.locked ol b{font:700 12px/1 var(--mono);color:var(--sun);letter-spacing:.1em}
-.locked ol span{font:400 13px/1.3 var(--mono);color:#b9ad93}
-.locked form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:0 0 10px}
-.locked label.f{flex:1 1 260px;display:grid;gap:5px;font:700 10.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--sun)}
-.locked input[type=email]{width:100%;padding:12px 13px;border:3px solid var(--paper);background:var(--paper);color:var(--ink);font:17px/1.3 var(--text);border-radius:0}
-.locked input[type=email]:focus{outline:3px solid var(--torch);outline-offset:2px}
-.locked button{padding:13px 20px 12px;border:3px solid var(--sun);background:var(--sun);color:var(--ink);font:800 15px/1.2 var(--slab);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;box-shadow:5px 5px 0 var(--torch)}
-.locked button:hover{transform:translate(2px,2px);box-shadow:3px 3px 0 var(--torch)}
-.locked .fine{margin:0;font:12px/1.5 var(--mono);color:#b9ad93}.locked .fine a{color:var(--paper)}
+.panel h2{margin:0 0 6px;font:900 clamp(26px,3.4vw,38px)/1.08 var(--slab);color:var(--sun)}
+.panel>p{margin:0 0 18px;max-width:56ch;color:#e9dfc8}
+.panel form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:0 0 10px}
+.panel label.f{flex:1 1 260px;display:grid;gap:5px;font:700 10.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--sun)}
+.panel input[type=email]{width:100%;padding:12px 13px;border:3px solid var(--paper);background:var(--paper);color:var(--ink);font:17px/1.3 var(--text);border-radius:0}
+.panel input[type=email]:focus{outline:3px solid var(--torch);outline-offset:2px}
+.panel button{padding:13px 20px 12px;border:3px solid var(--sun);background:var(--sun);color:var(--ink);font:800 15px/1.2 var(--slab);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;box-shadow:5px 5px 0 var(--torch)}
+.panel button:hover{transform:translate(2px,2px);box-shadow:3px 3px 0 var(--torch)}
+.panel .fine{margin:0;font:12px/1.5 var(--mono);color:#b9ad93}.panel .fine a{color:var(--paper)}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .notice{margin:0 0 14px;padding:8px 12px;background:var(--torch);color:#fff;font:700 13px/1.4 var(--mono)}
 
@@ -197,8 +193,6 @@ details.fold .inner{padding:0 14px 14px}
 .cmoves tr.grp th{background:var(--band);color:#fff;font:700 11px/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;padding:6px 12px}
 .talk details.fold.rest{margin:6px 0 0;border-width:2px;background:transparent}.talk details.fold.rest summary{font-size:12.5px;padding:7px 10px}
 .talk details.fold.rest .inner{padding:4px 10px 6px}
-.joined{margin:10px 0 40px;padding:22px 24px;background:var(--card);border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink)}
-.joined h2{margin:0 0 6px;font:900 26px/1.1 var(--slab);color:var(--jungle)}.joined p{margin:0;max-width:60ch}
 .bars{list-style:none;margin:0;padding:0;display:grid;gap:9px}
 .bars li{display:grid;gap:4px}.bars .who{font:700 14.5px/1.2 var(--slab)}
 .bars .bar{display:flex;gap:2px;height:14px}
@@ -214,7 +208,7 @@ details.fold .inner{padding:0 14px 14px}
 .dayno b{font-size:clamp(96px,30vw,150px);-webkit-text-stroke:3px var(--ink);text-shadow:5px 5px 0 var(--ink)}
 .said{grid-template-columns:1fr}.plate figcaption{max-width:92%;margin-left:10px}.plate .frame{box-shadow:6px 6px 0 var(--ink)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media print{body{background:#fff}.locked,.next nav{display:none}}
+@media print{body{background:#fff}.panel,.next nav{display:none}}
 """
 
 
@@ -447,37 +441,38 @@ def with_quote(story: dict[str, Any], tease: dict[str, Any] | None) -> dict[str,
     return {**story, "chapters": chapters}
 
 
-def _joined(day: int, mail: bool) -> str:
-    """Shown where the sign-up form was, to a reader who has just given an email."""
-    inbox = " Check your inbox to confirm your email: that keeps this access and sends you each new round." if mail else ""
-    return (f'<section class="joined" id="rest" role="status"><h2>You are in.</h2>'
-            f"<p>The rest of day {day} is open below, on this device.{esc(inbox)}</p></section>")
-
-
-def _locked(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, notice: str | None, label: str = "the season") -> str:
-    items = "".join(f"<li><b>{first + i:02d}</b>{esc(c['title'])}</li>" for i, c in enumerate(closed))
-    back = f"/report/{season}/day/{int(story['day'])}"  # a reader who signs up comes back to this day, now open
+def follow_box(season: str, *, next_path: str, source: str, label: str, complete: bool, notice: str | None = None,
+               joined: bool = False, mail: bool = True) -> str:
+    """The optional sign-up under a page's content; nothing above it depends on it.
+    `joined`: the form was just sent from this page, so say so where the form was."""
+    if joined:
+        inbox = " Check your inbox to confirm your address." if mail else ""
+        return (f'<section class="panel" id="follow" role="status"><h2>You are on the list.</h2>'
+                f"<p>Each new day comes to you as it is released.{esc(inbox)}</p></section>")
     warn = f'<p class="notice" role="alert">{esc(notice)}</p>' if notice else ""
+    if complete:
+        heading, button = "Hear when the next season starts.", "Follow Agent Survivor"
+        text = "This season is all here to read. Leave your email, if you like, and each day of the next one comes to you as it is released."
+    else:
+        heading, button = "Get each day by email.", f"Follow {label}"
+        text = "Every day is here to read as it is released. Leave your email, if you like, and each new one comes to you."
     return (
-        '<section class="locked" id="rest">'
-        f'<h2>The rest of day {story["day"]} is on the report.</h2>'
-        "<p>Every private talk, each player's playbook, every half-truth and lie beside the reason it gave, who spied on whom, and each vote with its reason. It is free: give your email and it opens at once, and each new round comes to you.</p>"
-        f"<ol>{items}</ol>{warn}"
+        f'<section class="panel" id="follow"><h2>{esc(heading)}</h2><p>{esc(text)}</p>{warn}'
         '<form method="post" action="/api/subscribe">'
         '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
+        # a field people never see; a program that fills every field gives itself away
         '<div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
-        f'<input type="hidden" name="next" value="{esc(back)}"><input type="hidden" name="source" value="{esc(f"day/{season}/{story["day"]}")}">'
-        f'<button type="submit">Follow {esc(label)}</button></form>'
+        f'<input type="hidden" name="next" value="{esc(next_path)}"><input type="hidden" name="source" value="{esc(source)}">'
+        f'<button type="submit">{esc(button)}</button></form>'
         '<p class="fine">One email for each round. Unsubscribe with one click. <a href="/privacy">What we keep</a>.</p>'
         "</section>"
     )
 
 
-def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: bool, released: int, card_days: set[int] | None = None,
+def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, released: int, card_days: set[int] | None = None,
            notice: str | None = None, share_query: str = "", link_query: str = "", tease: dict[str, Any] | None = None,
            joined: bool = False, mail: bool = True) -> str:
-    """The page for one day. `reader` shows every chapter; without it the closed
-    chapters give way to the sign-up form. `released` is how many days are out.
+    """The page for one day, every chapter of it. `released` is how many days are out.
     The link preview teases: it carries `tease` (the day's email subject and preview,
     backend/day_teaser.py) and the season's teaser picture (season_teaser.tease_card), never the result, so a
     post that links the day does not give away who went home."""
@@ -504,14 +499,9 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
     if image:
         head.append(f'<meta property="og:image" content="{esc(image)}">')
     q = f"?{link_query}" if link_query else ""
-    open_chapters = [c for c in story["chapters"] if c.get("open") or reader]
-    closed = [c for c in story["chapters"] if not (c.get("open") or reader)]
-    # `joined`: the reader has just signed up from this page's form; say so where the form was
-    gate = next((i for i, c in enumerate(open_chapters) if not c.get("open")), None) if reader and joined else None
-    chapters = _figures(story) + "".join((_joined(day, mail) if i - 1 == gate else "") + page.chapter(c, i)
-                                         for i, c in enumerate(open_chapters, start=1))
-    if closed:
-        chapters += _locked(story, closed, season, len(open_chapters) + 1, notice, label)
+    chapters = _figures(story) + "".join(page.chapter(c, i) for i, c in enumerate(story["chapters"], start=1))
+    chapters += follow_box(season, next_path=f"/report/{season}/day/{day}", source=f"day/{season}/{day}", label=label,
+                           complete=bool(facts.get("complete")), notice=notice, joined=joined, mail=mail)
     kicker = f"{name} · {'the finale' if story['kind'] == 'finale' else 'round ' + str(story['round'])}"
     if story["kind"] == "finale":
         closing = "That was the season."
@@ -526,7 +516,7 @@ def render(story: dict[str, Any], facts: dict[str, Any], *, site: str, reader: b
         nav.append(f'<a class="btn" href="/report/{esc(season)}/day/{day - 1}{q}">← Day {day - 1}</a>')
     if day < released:
         nav.append(f'<a class="btn" href="/report/{esc(season)}/day/{day + 1}{q}">Day {day + 1} →</a>')
-    nav.append(f'<a class="btn" href="/report/{esc(season)}{q}">{"The full report" if reader else "The season"}</a>')
+    nav.append(f'<a class="btn" href="/report/{esc(season)}{q}">The full report</a>')
     body = (
         site_chrome.strip(f"/report/{season}", (f"/report/{season}{q}", label)) +
         '<header class="mast"><div class="wrap">'

@@ -441,8 +441,6 @@ def api_live_season_feed(after: int = 0, season: str | None = None, k: str | Non
         season_dir = next((p for p in dirs if season_visibility.listed(p)), None)
     if season_dir is None or not (season_dir / "season.db").exists():
         return {"ok": True, "season_id": None, "running": False, "events": []}
-    if _needs_email(season_dir.name, request):
-        return _gate_answer(season_dir.name)
     db = season_dir / "season.db"
     events = []
     state = {}
@@ -575,7 +573,7 @@ def api_live_season_history() -> dict:
 
 
 @app.get("/api/live-season/narrative/{season_id}")
-def api_live_season_narrative(season_id: str, k: str | None = None, request: Request = None):  # type: ignore[assignment]
+def api_live_season_narrative(season_id: str, k: str | None = None):
     """Public: per-round written narrative for one season, from recorded events."""
     from . import live_season, season_visibility
     from .season_narrative import season_narrative
@@ -585,8 +583,6 @@ def api_live_season_narrative(season_id: str, k: str | None = None, request: Req
     season_dir = Path(live_season.SEASONS_DIR) / season_id
     if season_dir.exists() and not season_visibility.can_view(season_dir, _link_key(k)):
         return {"ok": False, "error": "season not found"}
-    if season_dir.exists() and _needs_email(season_id, request):
-        return _gate_answer(season_id)
     try:
         return season_narrative(season_id)
     except FileNotFoundError:
@@ -1224,63 +1220,27 @@ main{max-width:560px;margin:18vh auto;padding:0 20px}h1{font-size:28px;margin:0 
 <p><a href="/results">Results</a> · <a href="/">Agent Survivor</a></p></main></body></html>"""
 
 
-# ---------------------------------------------------------- the email gate
-# A season released one round a day (backend/airing.py) is read with an email:
-# without the cookie a visitor gets the public teaser, and the data routes
-# answer 401 {"gate": true}. A private ?k= link is never gated.
-GATED_CACHE_CONTROL = "private, no-store"
-
-
-def _reader(request: Request | None) -> dict | None:
-    """The subscriber whose cookie came with this request, if it still opens the reports."""
-    if request is None:
-        return None
-    from . import subscribers
-
-    try:
-        return subscribers.reader(request.cookies.get(subscribers.COOKIE))
-    except Exception:  # noqa: BLE001 - a broken cookie or store reads as "no access", never as an error page
-        return None
-
-
-def _needs_email(season_id: str | None, request: Request | None) -> bool:
-    from . import airing
-
-    return bool(season_id) and airing.gated(season_id) and _reader(request) is None
-
-
-def _gate_answer(season_id: str) -> JSONResponse:
-    return JSONResponse(status_code=401, content={"ok": False, "gate": True, "season_id": season_id, "report_url": f"/report/{season_id}"},
-                        headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie"})
-
-
-def _private_key(season_id: str | None, key: str | None) -> bool:
-    from . import airing
-
-    return bool(season_id) and airing.private_dir(season_id, _link_key(key)) is not None
+# What has been released is open to anyone, with no email, cookie or key
+# (Danny, 2026-12-12). A season on air holds back only what is not released yet
+# (backend/airing.py). A view opened by a private ?k= link is never shared.
+PRIVATE_CACHE_CONTROL = "private, no-store"
 
 
 @app.get("/api/live-season/report")
-def api_live_season_report_latest(request: Request = None):  # type: ignore[assignment]
+def api_live_season_report_latest():
     """Public: full report data for the newest finished season."""
     from .season_report import cached_season_report
 
-    season_dir = _report_season_dir(None)
-    if _needs_email(season_dir.name, request):
-        return _gate_answer(season_dir.name)
-    return cached_season_report(season_dir)
+    return cached_season_report(_report_season_dir(None))
 
 
 @app.get("/api/live-season/report/{season_id}")
-def api_live_season_report(season_id: str, k: str | None = None, request: Request = None):  # type: ignore[assignment]
+def api_live_season_report(season_id: str, k: str | None = None):
     """Public: full report data for one season (scores, votes, challenges, jury).
-    An unlisted season needs its link key `k`; a season on air needs the reader's email."""
+    An unlisted season needs its link key `k`."""
     from .season_report import cached_season_report
 
-    season_dir = _report_season_dir(season_id, k)
-    if not _private_key(season_id, k) and _needs_email(season_id, request):
-        return _gate_answer(season_id)
-    return cached_season_report(season_dir)
+    return cached_season_report(_report_season_dir(season_id, k))
 
 
 def _not_found_page() -> Response:
@@ -1288,7 +1248,7 @@ def _not_found_page() -> Response:
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": NOT_FOUND_CSP})
 
 
-_TEASER_NOTICES = {
+_SIGNUP_NOTICES = {
     "email": "That does not look like an email address. Try again.",
     "busy": "Too many tries from here. Try again in a few minutes.",
 }
@@ -1308,50 +1268,27 @@ def _day_tease(report: dict[str, Any], story: dict[str, Any] | None) -> dict[str
         return None
 
 
-def _shown_tease(report: dict[str, Any] | None, season_dir: Path | None, day: int | None) -> dict[str, Any] | None:
-    """The tease of the day the season page shows: `day` if it is out, else the newest."""
-    if not report or season_dir is None:
-        return None
-    try:
-        from . import episode_story
-        from .episode_text import days
-
-        released = [d["day"] for d in days(report)]
-        shown = day if day in released else (released[-1] if released else None)
-        return _day_tease(report, episode_story.build(report, shown, season_dir / "season.db")) if shown else None
-    except Exception:  # noqa: BLE001
-        return None
+def _signed_up(request: Request | None) -> tuple[str | None, bool]:
+    """What the sign-up box says after its form was posted: (what went wrong, or None; did it work)."""
+    if request is None:
+        return None, False
+    notice = _SIGNUP_NOTICES.get(request.query_params.get("e") or "")
+    return notice, request.query_params.get("welcome") in ("1", "2") and not notice
 
 
-def _teaser_page(season_id: str, season_dir: Path | None, request: Request | None, day: int | None = None) -> Response | None:
-    """The public page of a season read with an email (backend/season_teaser.py), or
-    None when the season has no airing record. `season_dir` is None before its first release."""
+def _coming_page(rec: dict, request: Request | None) -> Response:
+    """The page of a season on air before its first release (backend/season_teaser.py):
+    when it starts and who plays, with the optional sign-up."""
     from . import airing, season_teaser
-    from .season_report import cached_season_report
 
-    rec = airing.record(season_id)
-    if not rec or rec.get("status") not in ("airing", "complete"):
-        return None
-    report = cached_season_report(season_dir) if season_dir is not None else None
-    cards: set[int] = set()
-    if season_dir is not None and (season_dir / "share").is_dir():
-        cards = {int(f.stem[4:]) for f in (season_dir / "share").glob("day-*.png") if f.stem[4:].isdigit()}
-    facts = airing.public_facts(rec)
-    notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
-    welcome = request is not None and request.query_params.get("welcome") in ("1", "2")
-    html = season_teaser.render(
-        facts, report, site=_site(), day=day, card_days=cards, notice=notice,
-        joined=(welcome or _reader(request) is not None) and not notice, mail=_mail_on(),
-        share_version=f"?v=e{facts['episode']}" if facts.get("episode") else "",
-        tease=_shown_tease(report, season_dir, day),
-    )
-    headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_teaser.TEASER_CSP,
-               "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
-    return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
+    notice, joined = _signed_up(request)
+    html = season_teaser.render(airing.public_facts(rec), site=_site(), notice=notice, joined=joined, mail=_mail_on())
+    return _etagged(html, "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request,
+                    {"Content-Security-Policy": season_teaser.TEASER_CSP, "Referrer-Policy": "strict-origin-when-cross-origin"})
 
 
 def _report_page(season_id: str | None, key: str | None = None, request_etag: str | None = None,
-                 request: Request | None = None, day: int | None = None) -> Response:
+                 request: Request | None = None) -> Response:
     from . import airing, season_visibility
     from .season_report import cached_season_report, render_report_html, report_csp
 
@@ -1360,15 +1297,11 @@ def _report_page(season_id: str | None, key: str | None = None, request_etag: st
     try:
         season_dir = private or _report_season_dir(season_id, key)
     except HTTPException:
-        # a season on air before its first release has no folder yet: its page is the teaser
+        # a season on air before its first release has no folder yet
         rec = airing.record(season_id) if season_id else airing.active()
-        teaser = _teaser_page(rec["season"], None, request) if rec and rec.get("status") == "airing" and not rec.get("released") else None
-        return teaser or _not_found_page()
-    gated = private is None and airing.gated(season_dir.name)
-    if gated and (day is not None or _reader(request) is None):
-        teaser = _teaser_page(season_dir.name, season_dir, request, day)
-        if teaser is not None:
-            return teaser
+        if rec and rec.get("status") == "airing" and not rec.get("released"):
+            return _coming_page(rec, request)
+        return _not_found_page()
     has_cards = (season_dir / "share" / "season.png").is_file()
     has_video = (season_dir / "share" / "season.mp4").is_file()
     link_key = key if private is not None else season_visibility.link_key(season_dir)
@@ -1384,10 +1317,6 @@ def _report_page(season_id: str | None, key: str | None = None, request_etag: st
     etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:32] + '"'
     # the policy is built from the template being served, so a template change needs no restart
     headers = {"Cache-Control": PAGE_CACHE_CONTROL, "Content-Security-Policy": report_csp(header=True), "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "ETag": etag}
-    if gated:
-        # the same address answers with the teaser or the report, by cookie: nothing in between may keep a copy
-        headers["Cache-Control"] = GATED_CACHE_CONTROL
-        headers["Vary"] = "Cookie"
     if request_etag and etag in [t.strip() for t in request_etag.split(",")]:
         return Response(status_code=304, headers=headers)
     if link_key:
@@ -1395,18 +1324,13 @@ def _report_page(season_id: str | None, key: str | None = None, request_etag: st
     return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
 
 
-def _sign_in(request: Request | None, token: str | None, to: str) -> Response | None:
-    """A link from one of our emails (?s=<token>): set the reader's cookie and send
-    them to the clean address, so the token is not left in the address bar."""
-    if request is None or not token:
+def _without_token(token: str | None, to: str) -> Response | None:
+    """Emails already sent link with ?s=<token>, which used to sign the reader in.
+    Nothing needs signing in now: send them to the clean address, so the token is
+    not left in the address bar."""
+    if not token:
         return None
-    from . import subscribers
-
-    subscriber = subscribers.by_access_token(token)
-    response = Response(status_code=303, headers={"Location": to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
-    if subscriber is not None:
-        _set_access_cookie(response, subscriber)
-    return response
+    return Response(status_code=303, headers={"Location": to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 def _mail_on() -> bool:
@@ -1419,13 +1343,6 @@ def _mail_on() -> bool:
         return False
 
 
-def _set_access_cookie(response: Response, subscriber: dict) -> None:
-    from . import subscribers
-
-    value, lasts = subscribers.cookie_for(subscriber, can_confirm=_mail_on())
-    response.set_cookie(subscribers.COOKIE, value, max_age=lasts, httponly=True, secure=True, samesite="lax", path="/")
-
-
 @app.api_route("/report", methods=["GET", "HEAD"], include_in_schema=False)
 def season_report_latest_page(request: Request = None) -> Response:  # type: ignore[assignment]
     return _report_page(None, None, request.headers.get("if-none-match") if request is not None else None, request)
@@ -1434,25 +1351,24 @@ def season_report_latest_page(request: Request = None) -> Response:  # type: ign
 @app.api_route("/report/{season_id}", methods=["GET", "HEAD"], include_in_schema=False)
 def season_report_page(season_id: str, k: str | None = None, s: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
     if isinstance(s, str) and _SEASON_ID.fullmatch(season_id):
-        signed_in = _sign_in(request, s, f"/report/{season_id}")
-        if signed_in is not None:
-            return signed_in
+        clean = _without_token(s, f"/report/{season_id}")
+        if clean is not None:
+            return clean
     return _report_page(season_id, k, request.headers.get("if-none-match") if request is not None else None, request)
 
 
 @app.api_route("/report/{season_id}/day/{day}", methods=["GET", "HEAD"], include_in_schema=False)
 def season_report_day_page(season_id: str, day: int, k: str | None = None, s: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
     """One released day of a season on air, told in chapters with its pictures
-    (backend/season_episode.py). Anyone gets the result, the lead picture and the
-    open chapters; the reader's cookie opens the rest. Each day has its own address,
-    so a post about day 5 keeps day 5's link preview."""
+    (backend/season_episode.py), open to anyone. Each day has its own address, so
+    a post about day 5 keeps day 5's link preview."""
     from . import airing, episode_story, live_season, season_episode
     from .season_report import cached_season_report
 
-    if isinstance(s, str) and _SEASON_ID.fullmatch(season_id):  # the link in the day's email signs the reader in
-        signed_in = _sign_in(request, s, f"/report/{season_id}/day/{int(day)}")
-        if signed_in is not None:
-            return signed_in
+    if isinstance(s, str) and _SEASON_ID.fullmatch(season_id):
+        clean = _without_token(s, f"/report/{season_id}/day/{int(day)}")
+        if clean is not None:
+            return clean
     rec = airing.record(season_id) if _SEASON_ID.fullmatch(season_id) else None
     if not rec or rec.get("status") not in ("airing", "complete"):
         return _not_found_page()
@@ -1469,18 +1385,17 @@ def season_report_day_page(season_id: str, day: int, k: str | None = None, s: st
     from .episode_text import days as released_days
 
     cards = {int(f.stem[4:]) for f in (season_dir / "share").glob("day-*.png") if f.stem[4:].isdigit()} if (season_dir / "share").is_dir() else set()
-    notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
+    notice, joined = _signed_up(request)
     query = f"k={key}" if private is not None else ""
     html = season_episode.render(
-        story, facts, site=_site(), reader=private is not None or _reader(request) is not None, released=len(released_days(report)),
-        card_days=cards, notice=notice, share_query=query, link_query=query, tease=_day_tease(report, story),
-        joined=request is not None and request.query_params.get("welcome") in ("1", "2") and not notice, mail=_mail_on(),
+        story, facts, site=_site(), released=len(released_days(report)), card_days=cards, notice=notice,
+        share_query=query, link_query=query, tease=_day_tease(report, story), joined=joined, mail=_mail_on(),
     )
-    headers = {"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": season_episode.EPISODE_CSP,
-               "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
+    headers = {"Content-Security-Policy": season_episode.EPISODE_CSP, "Referrer-Policy": "strict-origin-when-cross-origin"}
     if private is not None:
-        headers["X-Robots-Tag"] = "noindex"
-    return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
+        return Response(content=html, media_type="text/html; charset=utf-8",
+                        headers={**headers, "Cache-Control": PRIVATE_CACHE_CONTROL, "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex"})
+    return _etagged(html, "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request, headers)
 
 
 def _stories_season_dir(season_id: str, key: str | None) -> Path | None:
@@ -1519,7 +1434,8 @@ def _stories_page(season_id: str, k: str | None, agent_id: str | None) -> Respon
             else story_pages.render_story(report, agent_id, label=label, key_query=query))
     if html is None:
         return _not_found_page()
-    headers = {"Cache-Control": GATED_CACHE_CONTROL, "Content-Security-Policy": story_pages.STORY_CSP,
+    # a key opens what is not public (a season on air, an unlisted one): nothing may keep a copy of that
+    headers = {"Cache-Control": PRIVATE_CACHE_CONTROL if key else PAGE_CACHE_CONTROL, "Content-Security-Policy": story_pages.STORY_CSP,
                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Robots-Tag": "noindex"}
     return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
 
@@ -1588,7 +1504,7 @@ def _narrative_response(html: str, status_code: int = 200) -> Response:
     from . import narrative_page
 
     return Response(content=html, status_code=status_code, media_type="text/html; charset=utf-8",
-                    headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": narrative_page.NARRATIVE_CSP,
+                    headers={"Cache-Control": PRIVATE_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": narrative_page.NARRATIVE_CSP,
                              "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow"})
 
 
@@ -1611,16 +1527,15 @@ def _narrative_part(report: dict, season_dir: Path, part: str | int, **kwargs: A
     from . import narrative_page
 
     if part == "cover":
-        return narrative_page.render_cover(report, **{k: v for k, v in kwargs.items() if k in ("label", "on_air", "private", "site", "path", "current")})
+        return narrative_page.render_cover(report, **{k: v for k, v in kwargs.items() if k in ("label", "on_air", "private", "site", "path", "current", "notice", "joined", "mail")})
     if part == "agents":
         return narrative_page.render_agents(report, **{k: v for k, v in kwargs.items() if k in ("label", "private", "site")})
-    return narrative_page.render_day(report, season_dir / "season.db", int(part), **{k: v for k, v in kwargs.items() if k in ("label", "private", "reader", "site", "notice")})
+    return narrative_page.render_day(report, season_dir / "season.db", int(part), **{k: v for k, v in kwargs.items() if k in ("label", "private", "site", "notice", "joined", "mail")})
 
 
 def _narrative_public(season_id: str, request: Request | None, part: str | int = "cover", *, path: str | None = None, current: str | None = None) -> Response | None:
-    """A page of a season that is over, for anyone: the open chapters of a day, and
-    the rest for a reader who gave an email (as on a daily page). None when the
-    season has no public folder or no such page."""
+    """A page of a season that is over, open to anyone. None when the season has no
+    public folder or no such page."""
     from . import narrative_page
     from .season_report import cached_season_report
 
@@ -1629,14 +1544,13 @@ def _narrative_public(season_id: str, request: Request | None, part: str | int =
     except HTTPException:
         return None
     label, _ = _narrative_label(season_id)
-    notice = _TEASER_NOTICES.get(request.query_params.get("e") or "") if request is not None else None
-    html = _narrative_part(cached_season_report(season_dir), season_dir, part, label=label, private=False, reader=_reader(request) is not None,
-                           site=f"https://{PUBLIC_HOST}", path=path, current=current, notice=notice)
+    notice, joined = _signed_up(request)
+    html = _narrative_part(cached_season_report(season_dir), season_dir, part, label=label, private=False,
+                           site=f"https://{PUBLIC_HOST}", path=path, current=current, notice=notice, joined=joined, mail=_mail_on())
     if html is None:
         return None
-    return Response(content=html, media_type="text/html; charset=utf-8",
-                    headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie", "Content-Security-Policy": narrative_page.NARRATIVE_CSP,
-                             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"})
+    return _etagged(html, "text/html; charset=utf-8", PAGE_CACHE_CONTROL, request,
+                    {"Content-Security-Policy": narrative_page.NARRATIVE_CSP, "Referrer-Policy": "strict-origin-when-cross-origin"})
 
 
 def _narrative_page(season_id: str, request: Request | None, part: str | int) -> Response:
@@ -1685,7 +1599,7 @@ def _mail_preview(season_id: str, day: int, *, plain: bool = False) -> dict | No
     folder = airing.day_dir(season_id, day)
     if folder is None:
         return None
-    sample = {"id": 0, "email": "preview@example.com", "access_token": "preview-link-does-not-sign-in", "unsub_token": "preview-link-does-not-unsubscribe",
+    sample = {"id": 0, "email": "preview@example.com", "access_token": "preview-link-confirms-nothing", "unsub_token": "preview-link-does-not-unsubscribe",
               "status": "confirmed"}
     report = cached_season_report(folder)
     rec = airing.record(season_id) or {}
@@ -1814,7 +1728,7 @@ def _safe_to_publish(path: Path) -> bool:
 
 
 @app.api_route("/report/{season_id}/data/{name}", methods=["GET", "HEAD"], include_in_schema=False)
-def season_report_data(season_id: str, name: str, k: str | None = None, request: Request = None) -> Response:  # type: ignore[assignment]
+def season_report_data(season_id: str, name: str, k: str | None = None) -> Response:
     """Public: one data file of a finished season (report.json, prompts.jsonl.gz, season.db).
     The database is served with puzzle answers blanked (season.public.db)."""
     from .season_report import entry_calls_file, public_season_db
@@ -1822,8 +1736,6 @@ def season_report_data(season_id: str, name: str, k: str | None = None, request:
     if name not in SEASON_DATA_FILES:
         raise HTTPException(status_code=404, detail="Not Found")
     season_dir = _report_season_dir(season_id, k)
-    if not _private_key(season_id, k) and _needs_email(season_id, request):
-        return _gate_answer(season_id)
     try:
         finished = bool(json.loads((season_dir / "scorecard.json").read_text()).get("finished"))
     except (FileNotFoundError, ValueError):
@@ -1848,14 +1760,15 @@ def season_report_data(season_id: str, name: str, k: str | None = None, request:
 
 
 # ---------------------------------------------------------- sign-up (backend/subscribers.py)
-# One field: an email address. Giving it opens the reports at once for 24 hours
-# and sends a confirmation; confirming keeps the access and turns on the email
-# for each round. Links in email open a page with one button, and only the POST
-# acts, so a mail scanner that follows links can neither confirm nor unsubscribe.
+# Optional: nothing on the site needs it. One field, an email address; giving it
+# sends a confirmation, and confirming turns on the email for each round. Links
+# in email open a page with one button, and only the POST acts, so a mail
+# scanner that follows links can neither confirm nor unsubscribe.
 _signup_hits: dict[str, list[float]] = {}
 SIGNUPS_PER_10_MIN = 8
 _RETURN_PATH = re.compile(r"^/(?:report/[A-Za-z0-9_-]{1,80}(?:/narrative(?:/day/[1-9]\d?)?|/day/[1-9]\d?)?|results|watch|history)?$")
-_DAY_PATH = re.compile(r"^/report/[A-Za-z0-9_-]{1,80}/day/[1-9]\d?$")
+# the pages whose sign-up box sits under the content: a form post comes back to the box
+_BOX_PATH = re.compile(r"^/(?:results|report/[A-Za-z0-9_-]{1,80}(?:/narrative(?:/day/[1-9]\d?)?|/day/[1-9]\d?))$")
 
 
 def _signup_limited(ip: str) -> bool:
@@ -1915,18 +1828,16 @@ async def api_subscribe(request: Request) -> Response:
     back = fields.get("next") or ""
     back = back if _RETURN_PATH.fullmatch(back) and back else _default_report_path()
 
-    def answer(code: str | None, subscriber: dict | None = None) -> Response:
+    def answer(code: str | None) -> Response:
         if as_json:
             status = {None: 200, "email": 400, "busy": 429, "origin": 403}[code]
-            response: Response = JSONResponse(status_code=status, content={"ok": code is None, **({"error": _TEASER_NOTICES.get(code, "not allowed")} if code else {})},
+            response: Response = JSONResponse(status_code=status, content={"ok": code is None, **({"error": _SIGNUP_NOTICES.get(code, "not allowed")} if code else {})},
                                               headers={"Cache-Control": "no-store"})
         else:
             where = f"{back}?e={code}" if code else f"{back}?welcome={1 if _mail_on() else 2}"
-            if _DAY_PATH.fullmatch(back):
-                where += "#rest"  # back where the form was: the day's rest, now open, or the form with what went wrong
+            if _BOX_PATH.fullmatch(back):
+                where += "#follow"  # back where the form was, to what it now says
             response = Response(status_code=303, headers={"Location": where, "Cache-Control": "no-store"})
-        if subscriber is not None:
-            _set_access_cookie(response, subscriber)
         return response
 
     if not _same_site(request):
@@ -1944,7 +1855,7 @@ async def api_subscribe(request: Request) -> Response:
             episode_mail.send_confirmation(subscriber)
         except Exception as exc:  # noqa: BLE001 - the sign-up stands; the confirmation is sent on a later pass
             print(f"subscribe: confirmation not sent: {type(exc).__name__}: {exc}")
-    return answer(None, subscriber)
+    return answer(None)
 
 
 def _message(title: str, text: str, status_code: int = 200, **kwargs: Any) -> Response:
@@ -1964,7 +1875,7 @@ def subscribe_confirm_page(t: str | None = None) -> Response:
         return _message("This link does not work", "It may have been cut short when it was copied. Enter your email again on the season page and we will send a new one.", 404,
                         link=(_default_report_path(), "Go to the season page"))
     if subscriber["status"] == "confirmed":
-        return _message("You're in", "Each new round reaches your inbox the moment it airs, and the reports are open to you.", link=(_default_report_path(), "Read the report"))
+        return _message("You're in", "Each new round reaches your inbox the moment it airs.", link=(_default_report_path(), "Read the report"))
     return _message("Confirm your email", f"Press the button to confirm {subscriber['email']} and follow the season, one email a round.",
                     action="/subscribe/confirm", token=t, button="Confirm my email")
 
@@ -1981,9 +1892,7 @@ async def subscribe_confirm(request: Request) -> Response:
     if not subscribers.confirm(subscriber["id"]):
         return _message("This address cannot be confirmed", "It was unsubscribed or could not receive mail. Enter your email again on the season page to start over.",
                         409, link=(_default_report_path(), "Go to the season page"))
-    response = Response(status_code=303, headers={"Location": _default_report_path(), "Cache-Control": "no-store"})
-    _set_access_cookie(response, subscribers.get(subscriber["id"]) or subscriber)
-    return response
+    return Response(status_code=303, headers={"Location": _default_report_path(), "Cache-Control": "no-store"})
 
 
 @app.get("/unsubscribe", include_in_schema=False)
@@ -2012,7 +1921,7 @@ async def unsubscribe(request: Request) -> Response:
     return _message("You are unsubscribed", "We will not email this address again. You can still read the reports.")
 
 
-def _airing_state(request: Request | None = None) -> dict[str, Any]:
+def _airing_state() -> dict[str, Any]:
     """The season on air (or the last one aired): its name, which day it is, when
     each round comes, the released days (headline, opening line, page, lead picture),
     the newest day's figures and the cast with its tie colours and who is out on
@@ -2023,7 +1932,7 @@ def _airing_state(request: Request | None = None) -> dict[str, Any]:
     from .season_report import _org, cached_season_report
 
     rec = airing.active() or next((r for r in reversed(airing.records()) if r.get("status") == "complete"), None)
-    body: dict[str, Any] = {"ok": True, "airing": None, "days": [], "numbers": [], "reader": _reader(request) is not None}
+    body: dict[str, Any] = {"ok": True, "airing": None, "days": [], "numbers": []}
     if rec:
         facts = airing.public_facts(rec)
         sid = rec["season"]
@@ -2063,21 +1972,20 @@ def _airing_state(request: Request | None = None) -> dict[str, Any]:
 
 
 @app.get("/api/airing")
-def api_airing(request: Request = None) -> Response:  # type: ignore[assignment]
+def api_airing() -> Response:
     """Public: the season on air, or the last one aired (see _airing_state)."""
-    return JSONResponse(content=_airing_state(request), headers={"Cache-Control": GATED_CACHE_CONTROL, "Vary": "Cookie"})
+    return JSONResponse(content=_airing_state(), headers={"Cache-Control": PAGE_CACHE_CONTROL})
 
 
 @app.api_route("/results", methods=["GET", "HEAD"], include_in_schema=False)
 def results_page(request: Request) -> Response:
     """The season on air, day by day: every released day with its picture, headline
-    and opening line, linked to its day page, then the days still to come. The same
-    for every visitor (the day pages themselves decide what a reader sees).
+    and opening line, linked to its day page, then the days still to come.
     Once the season is over, the cover of the whole season instead, which leads to a
     page for each day (Danny, 2026-12-01)."""
     from . import results_page as page, season_teaser
 
-    state = _airing_state(None)
+    state = _airing_state()
     facts = state.get("airing") or {}
     if facts.get("complete"):  # _airing_state names a finished season only when none is on air
         # the season is over: Results is the cover of the whole season, a page for each day (backend/narrative_page.py)

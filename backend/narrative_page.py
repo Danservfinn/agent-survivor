@@ -4,8 +4,7 @@ and a page of the agents' stories. A bar at the top of every page leads to each 
 While a season is on air the pages are private: they are read with a password
 (backend/page_password.py) and tell days that are not out yet. Once the season
 is over they are the season's pages under Results (Danny, 2026-12-01), open to
-anyone, with the daily pages' own rule: the open chapters for every visitor, the
-rest for a reader who gave an email.
+anyone, whole.
 
 Nothing new is written here. A day is the daily page's own chapters
 (backend/episode_story.py, drawn by backend/season_episode.py) and the agents'
@@ -24,7 +23,7 @@ from typing import Any
 
 from . import episode_story, site_chrome, story_pages
 from .episode_text import days
-from .season_episode import _STYLE, _Page, _cast_key, _count, _deceit, _figures, _headline, esc
+from .season_episode import _STYLE, _Page, _cast_key, _count, _deceit, _figures, _headline, esc, follow_box
 from .season_teaser import TEASER_CSP, TEASER_CSP_META
 
 NARRATIVE_CSP = TEASER_CSP
@@ -88,8 +87,8 @@ box-shadow:4px 4px 0 var(--ink);text-decoration:none;font:800 16.5px/1.25 var(--
 .mailrow .st{font:700 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--jungle)}
 .mailrow nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 .gate{max-width:640px;margin-top:34px}
-.locked input[type=password]{width:100%;padding:12px 13px;border:3px solid var(--paper);background:var(--paper);color:var(--ink);font:17px/1.3 var(--mono);border-radius:0}
-.locked input[type=password]:focus{outline:3px solid var(--torch);outline-offset:2px}
+.panel input[type=password]{width:100%;padding:12px 13px;border:3px solid var(--paper);background:var(--paper);color:var(--ink);font:17px/1.3 var(--mono);border-radius:0}
+.panel input[type=password]:focus{outline:3px solid var(--torch);outline-offset:2px}
 @media (max-width:900px){.daynav .wrap{flex-wrap:wrap;gap:0;overflow:visible;padding:3px 10px 5px}.daynav .l,.daynav .sp{display:none}
 .daynav a{flex:1 1 0;min-width:0;padding:10px 0 8px;font-size:17px}
 .daynav a.w{flex:1 0 50%;order:-1;padding:8px 0 6px;font-size:10.5px}
@@ -165,28 +164,9 @@ _FOOT = ("Every sentence here is built from the season's record, and every quota
          "The captions state the facts; the pictures do not.")
 
 
-def _join(story: dict[str, Any], closed: list[dict[str, Any]], season: str, first: int, back: str, notice: str | None, label: str) -> str:
-    """In place of a day's closed chapters, for a visitor who has given no email: what they hold, and the form."""
-    items = "".join(f"<li><b>{first + i:02d}</b>{esc(c['title'])}</li>" for i, c in enumerate(closed))
-    warn = f'<p class="notice" role="alert">{esc(notice)}</p>' if notice else ""
-    return (
-        '<section class="locked" id="rest">'
-        f'<h2>The rest of day {int(story["day"])} is free with your email.</h2>'
-        "<p>Every private talk, each player's playbook, every half-truth and lie beside the reason it gave, who spied on whom, "
-        "and each vote with its reason. Give your email and every day opens at once.</p>"
-        f"<ol>{items}</ol>{warn}"
-        '<form method="post" action="/api/subscribe">'
-        '<label class="f">Your email<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label>'
-        '<div class="hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
-        f'<input type="hidden" name="next" value="{esc(back)}"><input type="hidden" name="source" value="{esc(f"season/{season}/{story["day"]}")}">'
-        f'<button type="submit">Follow {esc(label)}</button></form>'
-        '<p class="fine">One email for each round. Unsubscribe with one click. <a href="/privacy">What we keep</a>.</p>'
-        "</section>"
-    )
-
-
 def render_cover(report: dict[str, Any], *, label: str, on_air: bool = False, private: bool = True, site: str = "",
-                 path: str | None = None, current: str | None = None) -> str | None:
+                 path: str | None = None, current: str | None = None, notice: str | None = None, joined: bool = False,
+                 mail: bool = True) -> str | None:
     """The season's first page: its picture and a card for each day. None when the report has no day to tell.
 
     `private` is the password pages' cover. Otherwise it is the public cover of a season
@@ -224,32 +204,30 @@ def render_cover(report: dict[str, Any], *, label: str, on_air: bool = False, pr
         f'{page.plate(roster, "lead") if roster else ""}'
         "</div></header>"
         f'<nav class="wrap toc" aria-label="The days"><h2>The days</h2><ol>{cards}</ol></nav>'
+        + ("" if private else '<div class="wrap">' + follow_box(season, next_path=path or home, source=f"season/{season}", label=label,
+                                                              complete=True, notice=notice, joined=joined, mail=mail) + "</div>")
         + site_chrome.foot(_FOOT)
     )
     return _document(title, body, public)
 
 
-def render_day(report: dict[str, Any], db: Any, day: int, *, label: str, private: bool = True, reader: bool = True,
-               site: str = "", notice: str | None = None) -> str | None:
+def render_day(report: dict[str, Any], db: Any, day: int, *, label: str, private: bool = True, site: str = "",
+               notice: str | None = None, joined: bool = False, mail: bool = True) -> str | None:
     """One day's page, from the complete season's report. `db` is that season's season.db
-    (the round's schemes are read from it). None when the season has no such day.
-
-    On the public page `reader` (an email was given) opens the closed chapters, as on a daily page."""
+    (the round's schemes are read from it). None when the season has no such day."""
     season = str((report.get("season") or {}).get("season_id") or "")
     story = episode_story.build(report, day, db)
     if story is None:
         return None
-    reader = reader or private
     name = _name(label)
     home = base(season)
     last = len(days(report))
     total = int(story.get("of") or last)
     page = _Page(story, season, "", share_base(season) if private else None)
-    shown = [c for c in story["chapters"] if c.get("open") or reader]
-    closed = [c for c in story["chapters"] if not (c.get("open") or reader)]
-    chapters = _figures(story) + "".join(page.chapter(c, i) for i, c in enumerate(shown, start=1))
-    if closed:
-        chapters += _join(story, closed, season, len(shown) + 1, f"{home}/day/{day}", notice, label)
+    chapters = _figures(story) + "".join(page.chapter(c, i) for i, c in enumerate(story["chapters"], start=1))
+    if not private:
+        chapters += follow_box(season, next_path=f"{home}/day/{day}", source=f"season/{season}/{day}", label=label,
+                               complete=True, notice=notice, joined=joined, mail=mail)
     lead = (story.get("plates") or {}).get("lead")
     kicker = f"{name} · {'the finale' if story['kind'] == 'finale' else 'round ' + str(story['round'])}"
     if story["kind"] == "finale":
@@ -378,7 +356,7 @@ def render_gate(season: str, *, label: str, notice: str | None = None, next_path
         "<h1>These pages need a password.</h1>"
         '<p class="stand">They tell the whole season, one page for each day, the ending included.</p>'
         "</div></div></header>"
-        '<div class="wrap"><section class="locked gate">'
+        '<div class="wrap"><section class="panel gate">'
         f"<h2>Enter the password</h2>{warn}"
         f'<form method="post" action="{base(esc(season))}">{keep}'
         '<label class="f">Password<input type="password" name="password" required autocomplete="current-password" maxlength="200" autofocus></label>'

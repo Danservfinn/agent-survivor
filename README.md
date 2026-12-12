@@ -272,7 +272,7 @@ For local development only:
 python3 -m unittest discover -s backend/tests -v
 ```
 
-## Airing: one round a day, read with an email
+## Airing: one round a day, open to read
 
 A finished season can be released to the public one round a day (`backend/airing.py`).
 
@@ -287,8 +287,8 @@ A finished season can be released to the public one round a day (`backend/airing
 - `plan` moves the complete season to a private vault (`~/.kublai/state/agent-survivor/airing/<season>/`, never served) and builds one public folder per day there. Each is a copy of the database cut to that day's rounds, with share cards built from the cut. Nothing is public until the first release.
 - The airing clock (`backend/airing_clock.py`, a thread in the API, on where `SURVIVOR_AIRING=1`) swaps the next day's folder into `artifacts/seasons/<season>/` when it is due, purges the edge cache and sends the day's email. After downtime it goes straight to the latest day that is due. It acts only in the checkout that planned the airing.
 - Later rounds are never in the served tree, so no route can show them. A cut leaves out the judges' scores and the pacts (they cannot be rebuilt for a past round); the page says they come with the finale. On the last day the complete season moves back.
-- A season released this way is read with an email, while it airs and after. Without the access cookie `/report/<season>` is a server-rendered teaser with no script (cast, day k of n, each released day's headline and card, a one-field form), `/report/<season>/day/<k>` is the same page fixed on one day (its own link preview), and the report JSON, narrative, feed and data downloads answer 401 `{"gate": true}`. A private `?k=` link is never gated.
-- Sign-up (`POST /api/subscribe`, `backend/subscribers.py`): an address opens the reports at once for 24 hours and gets a confirmation; confirming keeps the access and turns on the email for each round. Confirm and unsubscribe links open a page with one button, and only the POST acts. The store is `~/.kublai/state/agent-survivor/subscribers.db` (0600); `python -m backend.subscribers stats|remove <email>`.
+- **Everything released is public (Danny, 2026-12-12).** No email, cookie or key: `/report/<season>` is the full report of the released rounds, `/report/<season>/day/<k>` every chapter of one day (with its own link preview), and the report JSON, narrative, feed and data downloads answer anyone. Once the airing is complete that is the whole season. Before the first release `/report/<season>` is a short page with no script: when it starts, the roster and the optional sign-up. These pages are sent `no-cache`, like any report; views opened by a private `?k=` link are `private, no-store`.
+- Sign-up is optional and opens nothing (`POST /api/subscribe`, `backend/subscribers.py`): an address gets a confirmation, and confirming turns on the email for each round. The box sits under a day page's chapters, under the whole-season pages of a finished season ("hear when the next season starts") and on the home page. No cookie is set. Confirm and unsubscribe links open a page with one button, and only the POST acts. The store is `~/.kublai/state/agent-survivor/subscribers.db` (0600); `python -m backend.subscribers stats|remove <email>`.
 - Email (`backend/mailer.py`, `backend/episode_mail.py`) goes through Resend and is off until `~/.kublai/secrets/agent-survivor-mail.env` holds `MAIL_ON=1`, `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_POSTAL` (and `MAIL_REPLY_TO`, `RESEND_WEBHOOK_SECRET`). With it off, sign-ups are stored and their confirmations go out when it is turned on. `python -m backend.episode_mail test <address> [--print]` shows or sends one copy. Point Resend's webhook at `/api/mail/resend-webhook` so bounces and complaints stop further mail.
 - A season started with the site's button is private to the browser that started it (unlisted, opened by a key the button is given).
 
@@ -305,11 +305,11 @@ A finished season can be released to the public one round a day (`backend/airing
   ```
 
   The store (`~/.kublai/state/agent-survivor/page-passwords.json`, 0600) keeps a salted hash, never the password. A right password sets a cookie for these pages only, for 30 days, and sends the visitor to the page they asked for; a new password ends the old cookies. Tries are limited to 8 in ten minutes for one visitor and 120 wrong tries an hour for all visitors together. The pages' pictures are served from under their own address, behind the same cookie. The pages must not ask the browser for `no-referrer`: a form is then posted with `Origin: null` and refused.
-- **Once the last day is out** the pages need no password and `/results` shows the cover (Danny, 2026-12-01). A day follows the daily pages' rule: anyone reads its open chapters, and a reader who gave an email reads the rest.
+- **Once the last day is out** the pages need no password and `/results` shows the cover (Danny, 2026-12-01). Anyone reads every chapter of every day.
 
 ### The daily email
 
-One email goes out when a day is released (`backend/episode_mail.py`). It is a tease: it sets the day up and never says who went home, and its button opens that day's page and signs the reader in. It carries no picture, because a round's picture shows the player who left by its tie and badge.
+One email goes out when a day is released (`backend/episode_mail.py`). It is a tease: it sets the day up and never says who went home, and its button opens that day's page. It carries no picture, because a round's picture shows the player who left by its tie and badge.
 
 What it says comes from `backend/day_teaser.py`, in this order:
 
@@ -320,7 +320,7 @@ While a season is on air, `/report/<season>/narrative/mail` (behind the season's
 
 ### The daily page and its pictures
 
-`/report/<season>/day/<k>` tells one released round in chapters (`backend/episode_story.py`, drawn by `backend/season_episode.py`): where it stood, the challenge, the talks at camp, what each player wrote in private, the council and the exit. Every sentence is built from the record and every quotation is a model's own words. Anyone gets the result, the lead picture and the first chapters; the reader's cookie opens the rest.
+`/report/<season>/day/<k>` tells one released round in chapters (`backend/episode_story.py`, drawn by `backend/season_episode.py`): where it stood, the challenge, the talks at camp, what each player wrote in private, the council and the exit. Every sentence is built from the record and every quotation is a model's own words. Anyone reads all of it.
 
 Each round can carry three pictures: its lead scene (the one `scene_art.season_scenes` already defines), a private talk at camp (`r<N>-camp`) and the exit (`r<N>-exit`). They are painted by the same module with the same style text, agent descriptions, tie colours, logo and portrait references as every other scene, so they share its look. Painting costs money (about 7 cents a picture, two more per round) and runs only when an operator asks:
 
