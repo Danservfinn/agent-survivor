@@ -443,16 +443,16 @@ export default function HistoryPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [narratives, setNarratives] = useState<Record<string, Narrative | "loading" | "error" | "gate">>({});
+  const [narratives, setNarratives] = useState<Record<string, Narrative | "loading" | "error">>({});
   const [openModel, setOpenModel] = useState<string | null>(null);
   const [roundModelFilter, setRoundModelFilter] = useState<Record<string, string | null>>({});
 
   const loadNarrative = useCallback((id: string) => {
     setNarratives((prev) => (prev[id] ? prev : { ...prev, [id]: "loading" }));
     fetch(`/api/live-season/narrative/${id}`)
-      .then((res) => (res.ok || res.status === 401 ? res.json() : null))
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        setNarratives((prev) => ({ ...prev, [id]: data?.gate ? "gate" : data && data.ok ? data : "error" }));
+        setNarratives((prev) => ({ ...prev, [id]: data && data.ok ? data : "error" }));
       })
       .catch(() => setNarratives((prev) => ({ ...prev, [id]: "error" })));
   }, []);
@@ -570,7 +570,7 @@ export default function HistoryPage() {
                   onSelect={(id) => setOpenModel((m) => (m === id ? null : id))}
                 />
 
-                {openModel && (narratives[s.season_id] && narratives[s.season_id] !== "loading" && narratives[s.season_id] !== "error" && narratives[s.season_id] !== "gate") &&
+                {openModel && (narratives[s.season_id] && narratives[s.season_id] !== "loading" && narratives[s.season_id] !== "error") &&
                   (() => {
                     const n = narratives[s.season_id] as Narrative;
                     const row = (s.rows ?? []).find((r) => r.agent_id === openModel);
@@ -582,13 +582,7 @@ export default function HistoryPage() {
                   <summary>Round by round</summary>
                 {narrative === "loading" && <p className="bench-meta">Loading the round-by-round record...</p>}
                 {narrative === "error" && <p className="bench-meta">This season has no round-by-round record.</p>}
-                {narrative === "gate" && (
-                  <p className="bench-meta">
-                    This season is read with an email. <a href={`/report/${s.season_id}`}>Get access on the season page</a>.
-                  </p>
-                )}
-
-                {narrative && narrative !== "loading" && narrative !== "error" && narrative !== "gate" && (
+                {narrative && narrative !== "loading" && narrative !== "error" && (
                   <div className="narrative">
                     {narrative.rounds.map((r) => (
                       <div key={r.round} className="narrative-round">

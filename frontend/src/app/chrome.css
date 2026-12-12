@@ -1,6 +1,6 @@
 /* The site's header and footer, the same on every page. The Next pages import this
    file (layout.tsx); the server-rendered pages (report, day pages, stories, the
-   season teaser, the Index, message pages) inline it through backend/site_chrome.py.
+   pre-season page, the Index, message pages) inline it through backend/site_chrome.py.
    Colours are written out, not taken from a page's tokens, so the bar looks the
    same whatever page it sits on. The menu itself is in site-nav.tsx and
    backend/site_chrome.py MENU; a test holds the two equal. */

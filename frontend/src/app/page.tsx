@@ -9,7 +9,6 @@ import "./landing.css";
 /** /api/airing: the season released one round a day (backend/airing.py) */
 type AiringAnswer = {
   ok: boolean;
-  reader: boolean;
   numbers: { n: number; label: string }[];
   days: { day: number; kind: string; headline: string; url: string; image: string | null }[];
   airing: {
@@ -401,14 +400,11 @@ export default function Benchmark() {
 
   // the season on air (backend/airing.py): released days, the cast, the schedule
   const [air, setAir] = useState<AiringAnswer | null>(null);
-  const [reader, setReader] = useState(false);
+  const [signedUp, setSignedUp] = useState(false);
   useEffect(() => {
     fetch("/api/airing")
       .then((res) => (res.ok ? res.json() : null))
-      .then((body: AiringAnswer | null) => {
-        setAir(body);
-        setReader(Boolean(body?.reader));
-      })
+      .then((body: AiringAnswer | null) => setAir(body))
       .catch(() => setAir(null));
   }, []);
   const show = air?.airing ?? null;
@@ -433,15 +429,25 @@ export default function Benchmark() {
               vote each other out, and a jury of the players they beat picks the winner. Every word is the model&apos;s own.
               {show ? " One round is released each day." : ""}
             </p>
-            {show && !show.complete ? (
+            {show ? (
               <div className="join rise d3" id="join">
-                {reader ? (
-                  <p className="ok">You&apos;re in. The full report is open on this device, and each new round is added the moment it airs.</p>
+                {signedUp ? (
+                  <p className="ok">You&apos;re on the list. Each new day comes to you as it is released.</p>
+                ) : show.complete ? (
+                  <>
+                    <h2>Hear when the next season starts.</h2>
+                    <p className="sub">
+                      {show.label} is all here to read. Leave your email, if you like, and each day of the next one comes to you.
+                    </p>
+                    <SignUp label="Agent Survivor" onDone={() => setSignedUp(true)} />
+                  </>
                 ) : (
                   <>
                     <h2>Follow {show.label}.</h2>
-                    <p className="sub">Follow along one round a day: the result the moment it airs, and every talk, lie and vote behind it. Free.</p>
-                    <SignUp label={show.label} onDone={() => setReader(true)} />
+                    <p className="sub">
+                      Every round is free to read here as it is released. Leave your email, if you like, and each one comes to you.
+                    </p>
+                    <SignUp label={show.label} onDone={() => setSignedUp(true)} />
                   </>
                 )}
               </div>
@@ -489,11 +495,15 @@ export default function Benchmark() {
                     <b>{when(show.next_at, true)}</b>
                   </p>
                 )}
-                {newest && (
+                {show.complete ? (
+                  <a className="cta" href={`/report/${show.season}`}>
+                    Read the full report
+                  </a>
+                ) : newest ? (
                   <a className="cta" href={newest.url}>
                     Read day {newest.day}
                   </a>
-                )}
+                ) : null}
               </div>
             </aside>
           ) : null}
@@ -762,7 +772,7 @@ export default function Benchmark() {
   );
 }
 
-/** One field: an email. Giving it opens the reports at once and follows the season (one email a round).
+/** One field: an email, to get each round as it is released. Optional: nothing on the site needs it.
  * The call to action is "Follow <season>", never a show (Danny, 2026-12-01). */
 function SignUp({ label, onDone }: { label: string; onDone: () => void }) {
   const [email, setEmail] = useState("");

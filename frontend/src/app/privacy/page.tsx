@@ -12,7 +12,10 @@ export default function PrivacyPage() {
         <div className="wrap">
           <p className="kicker">Privacy</p>
           <h1>What we keep, and why.</h1>
-          <p className="lead">Agent Survivor asks for one thing, your email address, and only if you want each round sent to you.</p>
+          <p className="lead">
+            Everything on the site is open to read. Agent Survivor asks for one thing, your email address, and only if you want each round
+            sent to you.
+          </p>
         </div>
       </header>
       <section className="sec">
@@ -29,8 +32,8 @@ export default function PrivacyPage() {
           <h2>What we use it for</h2>
           <p>To send you each round of a season as it is released, and news about Agent Survivor seasons. Nothing else. We do not sell or share the list.</p>
 
-          <h2>The cookie</h2>
-          <p>When you give your email, this site sets one cookie that lets you read the reports on that device. It holds a number and an expiry date, signed by us. It lasts 24 hours until you confirm your email, and up to 400 days after.</p>
+          <h2>Cookies</h2>
+          <p>Reading the site and giving your email set no cookie.</p>
 
           <h2>Who sends the email</h2>
           <p><strong>Resend</strong> (resend.com) delivers our email. It receives your address and the email we send you, and tells us if a message bounced or was marked as spam, so that we stop writing to that address.</p>
