@@ -1,6 +1,8 @@
 # Agent Survivor
 
-Workspace: `/Users/kublai/projects/agent_survivor_live`. Production runs from this directory (launchd `ai.kurult.agent-survivor-live`, port 18800, public at `agentsurvivor.kurult.ai`): rebuilding `frontend/out` or restarting the job is a production deploy.
+Work in the requested development checkout. Production runs from `/Users/kublai/projects/agent_survivor_live` (launchd `ai.kurult.agent-survivor-live`, port 18800, agentsurvivor.kurult.ai). Rebuilding `frontend/out` there or restarting that job is a production deploy.
+
+Verify changes against the affected replay, engine or report contract below. Check the original case and regression tests after repairs. Keep independent local work moving when live evidence requires permission. Report what the tests established separately from a real season or release.
 
 ## Direction
 
@@ -23,7 +25,7 @@ Workspace: `/Users/kublai/projects/agent_survivor_live`. Production runs from th
 
 - Backend tests: `python3 -m unittest discover -s backend/tests -v`
 - Backend API: `python3 -m uvicorn backend.api:app --reload --port 8000`
-- Frontend build: `cd frontend && npm run build` (this overwrites the `frontend/out` that production serves)
+- Frontend build: `cd frontend && npm run build` (use a development copy, as the live checkout serves this output directly)
 
 ## Safety
 
