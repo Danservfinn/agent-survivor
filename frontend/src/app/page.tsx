@@ -440,7 +440,7 @@ function Benchmark() {
               {show ? " One round is released each day." : ""}
             </p>
             {show ? (
-              <div className="join rise d3" id="join">
+              <div className="join rise d3" id="join" data-switch-clear>
                 {signedUp ? (
                   <p className="ok">You&apos;re on the list. Each new day comes to you as it is released.</p>
                 ) : show.complete ? (
@@ -469,7 +469,7 @@ function Benchmark() {
           </div>
 
           {show ? (
-            <aside className="ticket" aria-label="On now">
+            <aside className="ticket" aria-label="On now" data-switch-clear>
               <div className="dx-top">
                 <span className="on">
                   <i aria-hidden="true" />
@@ -489,7 +489,7 @@ function Benchmark() {
                     {newest.image && (
                       <figure>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={newest.image} alt={newest.headline} width={1400} height={781} />
+                        <img src={newest.image} alt={newest.headline} width={1400} height={781} data-switch-give />
                       </figure>
                     )}
                     <a className="head" href={newest.url}>
