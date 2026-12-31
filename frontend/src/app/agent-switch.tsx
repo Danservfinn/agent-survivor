@@ -54,7 +54,7 @@ function connect(root: HTMLElement): () => void {
   const isOpen = () => button.getAttribute("aria-checked") === "true";
   const hide = () => {
     view.hidden = true;
-    html.style.overflow = button.style.marginLeft = "";
+    html.style.overflow = button.style.marginRight = "";
   };
 
   function show(open: boolean) {
@@ -66,7 +66,7 @@ function connect(root: HTMLElement): () => void {
       view.hidden = false;
       scroll.scrollTop = 0;
       html.style.overflow = "hidden";
-      button.style.marginLeft = `${-bar / 2}px`; // the page's scroll bar goes; the switch stays where it was
+      button.style.marginRight = `${bar}px`; // the page's scroll bar goes; the switch stays where it was
       view.getBoundingClientRect(); // start the fade from nothing
     } else {
       button.focus({ preventScroll: true });
@@ -79,6 +79,9 @@ function connect(root: HTMLElement): () => void {
     }
   }
 
+  // the sign-up form and the ticket come with /api/airing, and the fonts change their height
+  const clear = () => scrollY < 1 && !isOpen() && keepClear(button);
+  const sized = new ResizeObserver(clear);
   const onClick = () => show(!isOpen());
   const onKey = (event: KeyboardEvent) => event.key === "Escape" && show(false);
   const onHash = () => show(location.hash === "#agent");
@@ -87,7 +90,9 @@ function connect(root: HTMLElement): () => void {
   addEventListener("keydown", onKey);
   addEventListener("hashchange", onHash);
   onHash();
+  sized.observe(document.body);
   return () => {
+    sized.disconnect();
     clearTimeout(closing);
     button.removeEventListener("click", onClick);
     removeEventListener("keydown", onKey);
@@ -97,6 +102,37 @@ function connect(root: HTMLElement): () => void {
     hide();
     rest().forEach((el) => (el.inert = false));
   };
+}
+
+/** On the first screen the switch covers no button or field of a `data-switch-clear` part. Where it would, the
+ * part's `data-switch-give` picture gets shorter, or a part without a picture moves down. */
+function keepClear(button: HTMLElement) {
+  const bar = button.getBoundingClientRect();
+  for (const part of document.querySelectorAll<HTMLElement>("[data-switch-clear]")) {
+    const give = part.querySelector<HTMLElement>("[data-switch-give]");
+    part.style.marginTop = "";
+    if (give) give.style.height = "";
+    let moved = 0;
+    const controls = [...part.querySelectorAll<HTMLElement>("button, input:not([tabindex='-1']), .cta")];
+    // twice: the first of the added margin can disappear into the margin above it
+    for (const control of [...controls, ...controls]) {
+      const { top, left } = place(control);
+      const bottom = top + control.offsetHeight;
+      if (bottom + 12 <= bar.top || top >= bar.bottom + 12 || left >= bar.right || left + control.offsetWidth + 12 <= bar.left) continue;
+      if (give) give.style.height = `${give.offsetHeight - (bottom + 12 - bar.top)}px`;
+      else part.style.marginTop = `${(moved += bar.bottom + 12 - top)}px`;
+    }
+  }
+}
+
+/** Where an element is on the page, without the movement of its entrance animation. */
+function place(el: HTMLElement): { top: number; left: number } {
+  let [top, left] = [0, 0];
+  for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) {
+    top += at.offsetTop;
+    left += at.offsetLeft;
+  }
+  return { top, left };
 }
 
 const Title = ({ children }: { children: string }) => (

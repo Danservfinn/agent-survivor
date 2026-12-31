@@ -1,6 +1,7 @@
 /* The Human and Agent switch, and the agent page it opens: the Kurultai standard, from rocketscience.ing
    (docs/agent-switch.md there). This site's colors and fonts are in the first rule; the rest is the shared file,
-   except that the picture's four colors are named here too. */
+   except that the picture's four colors are named here too, and the switch sits in the bottom right corner,
+   where it covers less of the first screen (Daniel, 2026-12-31). */
 .agent-mode{
   --as-human:#e3d5b2;--as-human-over:#d3c398;--as-human-thumb:#16130e;--as-human-on:#fbf6e9;--as-human-off:#3d362b;
   --as-agent:#2e281e;--as-agent-over:#443c2e;--as-agent-thumb:#f3ead6;--as-agent-on:#16130e;--as-agent-off:#e9dfc8;
@@ -10,7 +11,7 @@
   --as-label:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
   --as-mono:var(--mono);
 }
-.agent-switch{position:fixed;z-index:101;bottom:32px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border:0;border-radius:999px;
+.agent-switch{position:fixed;z-index:101;bottom:32px;right:32px;display:flex;gap:4px;padding:4px;border:0;border-radius:999px;
   background:var(--as-human);font:500 14px/1.6 var(--as-label);cursor:pointer;transition:background-color .25s ease-in-out;-webkit-tap-highlight-color:transparent}
 .agent-switch:focus-visible{outline:2px solid var(--as-agent-thumb);outline-offset:2px;border-radius:999px}
 .agent-switch-thumb{position:absolute;top:4px;bottom:4px;left:4px;width:104px;border-radius:999px;background:var(--as-human-thumb);
@@ -73,7 +74,7 @@ body:has(>.agent-mode)>footer{padding-bottom:80px}
   .agent-content{max-width:none}
 }
 @media(max-width:767px){
-  .agent-switch{bottom:24px}
+  .agent-switch{bottom:24px;right:16px}
   .agent-scroll{padding-top:64px;padding-bottom:216px;scroll-padding-block:24px 216px}
   .agent-fade{height:200px}
   .agent-content dl div{grid-template-columns:minmax(0,1fr);margin-bottom:16px}
