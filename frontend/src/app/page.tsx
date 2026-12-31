@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AgentFigure } from "./agent-figure";
+import { AgentSwitch } from "./agent-switch";
 import { ScoreRow, duration, friendlyDate, ordinal, usd } from "./score-table";
 import "./landing.css";
 
@@ -154,7 +155,16 @@ const KIND_LABEL: Record<string, string> = {
   jury_runoff: "jury",
 };
 
-export default function Benchmark() {
+export default function Home() {
+  return (
+    <>
+      <Benchmark />
+      <AgentSwitch />
+    </>
+  );
+}
+
+function Benchmark() {
   const [lines, setLines] = useState<Line[]>([]);
   const [scorecard, setScorecard] = useState<LiveScorecard | null>(null);
   const [report, setReport] = useState<ReportData | null>(null);

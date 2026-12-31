@@ -1,0 +1,83 @@
+/* The Human and Agent switch, and the agent page it opens: the Kurultai standard, from rocketscience.ing
+   (docs/agent-switch.md there). This site's colors and fonts are in the first rule; the rest is the shared file,
+   except that the picture's four colors are named here too. */
+.agent-mode{
+  --as-human:#e3d5b2;--as-human-over:#d3c398;--as-human-thumb:#16130e;--as-human-on:#fbf6e9;--as-human-off:#3d362b;
+  --as-agent:#2e281e;--as-agent-over:#443c2e;--as-agent-thumb:#f3ead6;--as-agent-on:#16130e;--as-agent-off:#e9dfc8;
+  --as-page:#12100b;--as-page-clear:#12100b00;--as-page-half:#12100be0;
+  --as-text:#b9ad93;--as-strong:#fbf6e9;--as-marker:#a08f6c;--as-link-over:#ffd76a;
+  --as-art-a:#8f826a;--as-art-b:#fbf6e9;--as-art-c:#ffd76a;--as-art-d:#e2531b;
+  --as-label:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --as-mono:var(--mono);
+}
+.agent-switch{position:fixed;z-index:101;bottom:32px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border:0;border-radius:999px;
+  background:var(--as-human);font:500 14px/1.6 var(--as-label);cursor:pointer;transition:background-color .25s ease-in-out;-webkit-tap-highlight-color:transparent}
+.agent-switch:focus-visible{outline:2px solid var(--as-agent-thumb);outline-offset:2px;border-radius:999px}
+.agent-switch-thumb{position:absolute;top:4px;bottom:4px;left:4px;width:104px;border-radius:999px;background:var(--as-human-thumb);
+  transition:transform .25s ease-in-out,background-color .25s ease-in-out}
+.agent-switch-item{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;width:104px;padding:8px 0;border-radius:999px;
+  color:var(--as-human-off);transition:color .25s ease-in-out,background-color .25s ease-in-out}
+.agent-switch-item svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.agent-switch[aria-checked=false] .is-human{color:var(--as-human-on)}
+.agent-switch[aria-checked=true]{background:var(--as-agent)}
+.agent-switch[aria-checked=true] .agent-switch-thumb{transform:translateX(108px);background:var(--as-agent-thumb)}
+.agent-switch[aria-checked=true] .is-human{color:var(--as-agent-off)}
+.agent-switch[aria-checked=true] .is-agent{color:var(--as-agent-on)}
+@media(hover:hover){
+  .agent-switch[aria-checked=false] .is-agent:hover{background:var(--as-human-over)}
+  .agent-switch[aria-checked=true] .is-human:hover{background:var(--as-agent-over)}
+}
+
+/* Room at the foot of the page, so the switch never covers its last links. */
+body:has(>.agent-mode)>footer{padding-bottom:80px}
+
+.agent-view{position:fixed;z-index:100;inset:0;overflow:hidden;background:var(--as-page);opacity:0;transition:opacity .4s ease-out}
+.agent-view.on{opacity:1}
+.agent-scroll{position:relative;z-index:1;height:100%;overflow:hidden auto;overscroll-behavior-y:contain;
+  padding:96px 120px 240px max(120px,50vw - 600px);scroll-padding-block:32px 240px}
+.agent-scroll:focus-visible{outline-offset:-3px}
+.agent-content{max-width:640px;color:var(--as-text);font:14px/22px var(--as-mono);overflow-wrap:anywhere;
+  opacity:0;transform:translateY(14px);transition:opacity .48s ease-out .1s,transform .48s ease-out .1s}
+.on .agent-content{opacity:1;transform:none}
+.agent-fade{position:absolute;z-index:2;inset:auto 0 0;height:220px;pointer-events:none;
+  background:linear-gradient(var(--as-page-clear),var(--as-page-half) 60%,var(--as-page))}
+.agent-content :is(h2,h3){display:flex;gap:8px;margin:40px 0 16px;color:var(--as-strong);font:500 14px/22px var(--as-mono)}
+.agent-content h2{margin:0 0 24px}
+.agent-content p{margin:0 0 16px}
+.agent-content b{color:var(--as-strong);font-weight:400}
+.agent-content a{color:var(--as-strong);text-decoration:underline;transition:color .2s}
+.agent-content a:hover{color:var(--as-link-over)}
+.agent-content .mark{flex:none;color:var(--as-marker);font-weight:400}
+.agent-content .summary{display:flex;gap:8px;margin-bottom:24px;color:var(--as-strong)}
+.agent-content dl{margin:0 0 16px}
+.agent-content dl div{display:grid;grid-template-columns:160px minmax(0,1fr);gap:0 16px;margin-bottom:8px}
+.agent-content dt{color:var(--as-strong)}
+.agent-content dd{margin:0}
+.agent-content ul{list-style:none;margin:0 0 16px;padding:0}
+.agent-content li{display:flex;gap:16px;margin:0 0 8px}
+.agent-content .item{display:flex;gap:16px;margin-bottom:24px}
+.agent-content :is(.item,.question) b{display:block}
+.agent-content .question{margin-bottom:24px}
+
+/* The picture, 106 letters by 90. Decoration only, and only on a wide screen. */
+.agent-art{--u:min(100vh / 90,(50vw - 84px) / 63.6,(100vw - 804px) / 63.6);position:absolute;z-index:0;right:0;bottom:0;margin:0;
+  width:calc(var(--u) * 63.6);font:400 calc(var(--u) * 1) / 1 var(--as-mono);pointer-events:none;user-select:none}
+.agent-art div{height:calc(var(--u) * 5);white-space:pre;opacity:0}
+.on .agent-art div{opacity:1;transition:opacity .35s ease-out calc(var(--n) * 70ms)}
+.agent-art b{font-weight:400}
+.agent-art .a{color:var(--as-art-a)}.agent-art .b{color:var(--as-art-b)}.agent-art .c{color:var(--as-art-c)}.agent-art .d{color:var(--as-art-d)}
+
+@media(max-width:1199px){
+  .agent-art{display:none}
+  .agent-scroll{padding-inline:24px}
+  .agent-content{max-width:none}
+}
+@media(max-width:767px){
+  .agent-switch{bottom:24px}
+  .agent-scroll{padding-top:64px;padding-bottom:216px;scroll-padding-block:24px 216px}
+  .agent-fade{height:200px}
+  .agent-content dl div{grid-template-columns:minmax(0,1fr);margin-bottom:16px}
+  .agent-content :is(li,.item){gap:8px}
+}
+@media(prefers-reduced-motion:reduce){.agent-mode *{transition:none!important}}
+@media print{.agent-mode{display:none}}
