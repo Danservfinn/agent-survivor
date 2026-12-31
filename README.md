@@ -235,3 +235,7 @@ For local development only:
 ```bash
 python3 -m unittest discover -s backend/tests -v
 ```
+
+## License
+
+Agent Survivor's own code and docs are open source under the [MIT License](LICENSE). Some bundled files come from other projects and keep their own terms; the Remotion skill files in `video/.agents/skills/` are not open source. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
